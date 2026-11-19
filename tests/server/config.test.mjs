@@ -99,6 +99,12 @@ describe('loadConfig', () => {
     assert.equal(loadConfig({ PAYPAL_CLIENT_ID: 'a', PAYPAL_CLIENT_SECRET: 'b', PAYPAL_ENV: 'Sandbox' }).payments.paypal.apiBase, 'https://api-m.sandbox.paypal.com');
   });
 
+  test('test payments are refused in production', () => {
+    assert.throws(() => loadConfig({ ...BANK_ENV, PAYMENTS_TEST_MODE: '1', NODE_ENV: 'production' }), /PAYMENTS_TEST_MODE.*NODE_ENV=production/);
+    assert.deepEqual(loadConfig({ ...BANK_ENV, PAYMENTS_TEST_MODE: '0', NODE_ENV: 'production' }).providers, ['bank']);
+    assert.deepEqual(loadConfig({ PAYMENTS_TEST_MODE: '1', NODE_ENV: 'development' }).providers, ['test']);
+  });
+
   test('SITE_URL', () => {
     assert.equal(loadConfig({ SITE_URL: 'pdf.example.com/' }).siteUrl, 'https://pdf.example.com');
     assert.equal(loadConfig({ SITE_URL: 'http://localhost:3000' }).siteUrl, 'http://localhost:3000');

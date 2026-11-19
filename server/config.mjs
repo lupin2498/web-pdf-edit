@@ -173,6 +173,12 @@ export function loadConfig(env = process.env) {
     logRequests: bool(env.LOG_REQUESTS, false),
   };
 
+  // Test payments give pages away: a production server refuses to start
+  // with them (NODE_ENV=production, as in the Docker image).
+  if (config.payments.test.enabled && String(env.NODE_ENV || '').trim() === 'production') {
+    throw new Error('PAYMENTS_TEST_MODE lets anyone complete orders without paying; it cannot be used with NODE_ENV=production');
+  }
+
   // Packs that can actually be bought with the enabled payment methods.
   config.providers = [];
   if (config.payments.bank.enabled && packs.some((p) => p.vnd > 0)) config.providers.push('bank');
