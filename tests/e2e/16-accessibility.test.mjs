@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, devices, appErrors } from './launch.mjs';
+import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, devices, openDoc, appErrors } from './launch.mjs';
 
 let server;
 before(async () => {
@@ -103,9 +103,35 @@ test('the editor text is readable in the light and the dark theme', async () => 
   try {
     const { page } = ctx;
     assert.deepEqual(await lowContrast(page), [], 'light');
-    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
-    await page.waitForTimeout(200);
+    // Saved as the visitor's choice and reloaded: no colour transition half-way.
+    await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('pdfedit.settings') || '{}');
+      localStorage.setItem('pdfedit.settings', JSON.stringify({ ...s, theme: 'dark' }));
+    });
+    await page.reload();
+    await page.waitForFunction(() => window.__app && window.__app.homeTab);
+    await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
     assert.deepEqual(await lowContrast(page), [], 'dark');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('the text of the public pages is readable in the light and the dark theme', async () => {
+  const ctx = await launchApp({ server, pagePath: '/' });
+  try {
+    const { page } = ctx;
+    // The theme is chosen before the page paints (as a visitor's saved
+    // choice), so no colour transition is caught half-way.
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((t) => localStorage.setItem('pdfedit.settings', JSON.stringify({ theme: t })), theme);
+      for (const p of ['/', '/bang-gia/', '/gop-pdf/', '/en/', '/chinh-sach-bao-mat/']) {
+        await page.goto(server.url + p, { waitUntil: 'load' });
+        assert.equal(await page.getAttribute('html', 'data-theme'), theme);
+        assert.deepEqual(await lowContrast(page), [], `${p} ${theme}`);
+      }
+    }
   } finally {
     await ctx.close();
   }

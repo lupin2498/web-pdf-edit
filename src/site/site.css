@@ -12,7 +12,7 @@
   --bg-glass: rgba(255, 255, 255, 0.72);
   --text: #0f172a;
   --text-2: #3b475e;
-  --muted: #64748b;
+  --muted: #5b6a80;
   --border: #e3e7f0;
   --border-strong: #cfd6e4;
   --primary: #3563ff;
@@ -20,6 +20,8 @@
   --primary-soft: #eef2ff;
   --accent: #ff5a5f;
   --success: #16a34a;
+  /* Green text (the "files stay on your device" lines): 4.5:1 on its backgrounds. */
+  --success-ink: #15803d;
   --danger: #e5484d;
   --ring: 0 0 0 4px rgba(53, 99, 255, 0.22);
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.06);
@@ -44,7 +46,8 @@
   --bg-glass: rgba(19, 27, 49, 0.72);
   --text: #e8ecf6;
   --text-2: #b9c2d6;
-  --muted: #8b96ad;
+  --muted: #a3adc2;
+  --success-ink: #4ade80;
   --border: #222d48;
   --border-strong: #2f3b5c;
   --primary: #5b82ff;
@@ -177,7 +180,8 @@ svg.ico {
   z-index: 100;
   padding: 10px 16px;
   border-radius: 10px;
-  background: var(--primary);
+  /* The light-theme blue in both themes: white text stays readable. */
+  background: #3563ff;
   color: #fff;
   font-weight: 600;
   transition: top 0.2s;
@@ -745,7 +749,7 @@ body.dragging .dropzone {
   align-items: center;
   gap: 6px;
   margin: 2px 0 0;
-  color: var(--success);
+  color: var(--success-ink);
   font-size: 0.84rem;
   font-weight: 600;
 }
@@ -1520,7 +1524,7 @@ body.dragging .dropzone {
   align-items: center;
   gap: 8px;
   margin-top: 26px;
-  color: var(--success);
+  color: var(--success-ink);
   font-weight: 600;
 }
 .methods {
