@@ -286,11 +286,37 @@ test('the restore code brings the purchased pages to another browser', async () 
     await p2.click('.modal.account-dialog .modal-footer .link-btn');
     await p2.fill(`${top} >> input.input`, 'AAAA-BBBB-CCCC-DDDD-EEEE');
     await p2.click(`${top} >> .btn.primary`);
+    // This browser now holds purchased pages: their code is shown first.
+    await p2.waitForFunction((c) => [...document.querySelectorAll('.modal')].some((m) => m.textContent.includes(c) && /Hãy lưu mã này trước khi tiếp tục/.test(m.textContent)), code, { timeout: 10000 });
+    await p2.click(`${top} >> .btn.primary`);
     await p2.waitForFunction(() => [...document.querySelectorAll('.toast.error')].some((t) => /không đúng/i.test(t.textContent)), null, { timeout: 10000 });
     assert.deepEqual(appErrors(other.logs).filter((l) => !/404/.test(l)), []);
   } finally {
     await other.close();
   }
+});
+
+test('restoring another code where pages were bought first shows the code that keeps them', async () => {
+  const { page } = ctx;
+  const before = await account(page);
+  assert.ok(before.credits > 0);
+  const top = '.modal >> nth=-1';
+  await page.click('.quota-pill');
+  await page.waitForSelector('.modal.account-dialog');
+  await page.click('.modal.account-dialog .modal-footer .link-btn');
+  const sent = [];
+  page.on('request', (r) => r.url().includes('/api/account/restore') && sent.push(r.url()));
+  await page.fill(`${top} >> input.input`, 'ZZZZ-YYYY-XXXX-WWWW-VVVV');
+  await page.click(`${top} >> .btn.primary`);
+  await page.waitForFunction((c) => [...document.querySelectorAll('.modal')].some((m) => m.textContent.includes(c) && /Hãy lưu mã này trước khi tiếp tục/.test(m.textContent)), before.restoreCode, { timeout: 10000 });
+  // Cancelled: the code is not even sent, the pages stay.
+  await page.click(`${top} >> .btn:not(.primary)`);
+  await page.waitForTimeout(300);
+  assert.deepEqual(sent, []);
+  const after = await account(page);
+  assert.deepEqual([after.id, after.credits], [before.id, before.credits]);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal', { state: 'detached' });
 });
 
 test('when the server refuses the charge the paywall opens again', async () => {

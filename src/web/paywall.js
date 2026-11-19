@@ -3,7 +3,7 @@
 import qrcode from 'qrcode-generator';
 import { h, clear } from '../renderer/js/ui/dom.js';
 import { icon } from '../renderer/js/ui/icons.js';
-import { openDialog, toast, promptDialog } from '../renderer/js/ui/dialogs.js';
+import { openDialog, toast, promptDialog, confirmDialog } from '../renderer/js/ui/dialogs.js';
 import { t, getLanguage, formatDate, errorMessage } from '../renderer/js/i18n.js';
 import { billing, setPaywall, setOfflineNotice } from './billing.js';
 import { formatMoney, packPrice } from './config.js';
@@ -77,6 +77,14 @@ export async function restoreDialog() {
     validate: (v) => (v.replace(/[^A-Za-z0-9]/g, '').length === 20 ? '' : t('account.restoreInvalid')),
   });
   if (!code) return false;
+  // The browser then uses the other account: pages bought here stay behind
+  // and only come back with this account's own code.
+  const current = billing.account;
+  const plain = (c) => String(c || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (current && current.credits > 0 && current.restoreCode && plain(code) !== plain(current.restoreCode)) {
+    const go = await confirmDialog(t('account.restoreSwitch', { n: current.credits, code: current.restoreCode }), { title: t('account.enterCodeTitle'), okLabel: t('account.restore') });
+    if (!go) return false;
+  }
   try {
     const account = await billing.restore(code);
     toast(t('account.restored', { n: account.available }), { type: 'success', timeout: 5000 });
