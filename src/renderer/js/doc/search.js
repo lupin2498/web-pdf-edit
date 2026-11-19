@@ -10,11 +10,15 @@ function itemGeometry(item, styles) {
   return { angle, size, asc, desc, x: e, y: f, width: item.width || 0 };
 }
 
+// Width units of a piece of text: combining marks (decomposed accents) take
+// no room of their own, they sit on the letter before them.
+const widthUnits = (s) => s.replace(/\p{M}/gu, '').length;
+
 export function partialRect(item, styles, from, to) {
   const g = itemGeometry(item, styles);
-  const len = Math.max(1, item.str.length);
-  const u0 = (g.width * from) / len;
-  const u1 = (g.width * to) / len;
+  const len = Math.max(1, widthUnits(item.str));
+  const u0 = (g.width * widthUnits(item.str.slice(0, from))) / len;
+  const u1 = (g.width * widthUnits(item.str.slice(0, to))) / len;
   const cos = Math.cos(g.angle);
   const sin = Math.sin(g.angle);
   const pts = [
@@ -46,10 +50,30 @@ function normalizeForSearch(s, matchCase) {
   return matchCase ? n : n.toLocaleLowerCase('vi');
 }
 
+/**
+ * The page text as it is compared (NFC, lower case) plus, for every unit of
+ * it, the position in the original text. Text in decomposed form (an accent
+ * stored after its letter, as some PDF producers do) gets shorter when
+ * composed, so matches are mapped back per letter-with-accents.
+ */
+function searchableText(text, matchCase) {
+  let hay = '';
+  const pos = [];
+  const cluster = /\P{M}\p{M}*|\p{M}+/gu;
+  let m;
+  while ((m = cluster.exec(text))) {
+    const n = normalizeForSearch(m[0], matchCase);
+    for (let k = 0; k < n.length; k++) pos.push(m.index);
+    hay += n;
+  }
+  pos.push(text.length);
+  return { hay, pos };
+}
+
 export function findInPage(textContent, query, { matchCase = false, wholeWord = false } = {}) {
   if (!query) return [];
   const { text, map } = buildPageText(textContent);
-  const hay = normalizeForSearch(text, matchCase);
+  const { hay, pos } = searchableText(text, matchCase);
   const needle = normalizeForSearch(query, matchCase);
   const results = [];
   let from = 0;
@@ -59,20 +83,23 @@ export function findInPage(textContent, query, { matchCase = false, wholeWord = 
     const end = idx + needle.length;
     const isWordChar = (ch) => !!ch && /[\p{L}\p{N}_]/u.test(ch);
     if (!wholeWord || (!isWordChar(hay[idx - 1]) && !isWordChar(hay[end]))) {
+      // Positions in the page text (and its items), not in the compared text.
+      const start = pos[idx];
+      const stop = pos[end];
       const rects = [];
       for (const m of map) {
-        if (m.end <= idx || m.start >= end) continue;
-        const a = Math.max(idx, m.start) - m.start;
-        const b = Math.min(end, m.end) - m.start;
+        if (m.end <= start || m.start >= stop) continue;
+        const a = Math.max(start, m.start) - m.start;
+        const b = Math.min(stop, m.end) - m.start;
         if (b > a) rects.push(partialRect(m.item, textContent.styles || {}, a, b));
       }
       results.push({
-        start: idx,
-        end,
+        start,
+        end: stop,
         rects,
-        before: text.slice(Math.max(0, idx - 30), idx),
-        match: text.slice(idx, end),
-        after: text.slice(end, end + 30),
+        before: text.slice(Math.max(0, start - 30), start),
+        match: text.slice(start, stop),
+        after: text.slice(stop, stop + 30),
       });
     }
     from = idx + Math.max(1, needle.length);
