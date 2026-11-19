@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { PDFDocument } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
 import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ROOT, ACTIVE, queueDialog, openDoc, downloadCount, waitNewDownload, unzipDownload, clearToasts, appErrors } from './launch.mjs';
 import { hasPoppler } from '../unit/helpers.mjs';
 
@@ -103,6 +103,48 @@ test('a rotated photo placed on a page stays upright in the downloaded file', { 
   assert.ok(isRed(at(0.5, 0.8)), `upper part red: ${at(0.5, 0.8)}`);
   assert.ok(isBlue(at(0.5, 0.2)), `lower part blue: ${at(0.5, 0.2)}`);
   assert.deepEqual([isRed(at(0.15, 0.75)), isRed(at(0.85, 0.75))], [true, true], 'the upper half is red from left to right');
+});
+
+test('a photo kept in a PDF with its EXIF rotation looks the same after compression and in HTML', { skip: !hasPoppler() && 'needs pdftoppm (poppler-utils)' }, async () => {
+  // Phone apps often put photos into PDFs as they are. PDF viewers ignore
+  // EXIF, so this page shows the picture as stored: red left, blue right.
+  const file = path.join(OUT, '15-exif-in-pdf.pdf');
+  const doc = await PDFDocument.create();
+  const img = await doc.embedJpg(fs.readFileSync(PHOTO));
+  doc.addPage([200, 100]).drawImage(img, { x: 0, y: 0, width: 200, height: 100 });
+  fs.writeFileSync(file, await doc.save());
+  const { page } = ctx;
+  await openDoc(page, file);
+  await page.click('.ribbon-tab[data-rtab="tools"]');
+  await queueDialog(page, path.join(OUT, '15-exif-compressed.pdf'));
+  await page.click('.rb-btn[data-cmd="compress"]');
+  await page.selectOption('.modal select', 'high');
+  await page.click('.modal .btn.primary');
+  const compressed = await waitNewDownload(ctx, '15-exif-compressed.pdf', 0);
+  // The picture was re-encoded at 96 dpi (or the check below proves nothing).
+  const out = await PDFDocument.load(fs.readFileSync(compressed));
+  const xobjects = out.getPage(0).node.Resources().lookup(PDFName.of('XObject'));
+  const image = out.context.lookup(xobjects.get(xobjects.keys()[0]));
+  assert.ok(image.dict.lookup(PDFName.of('Width')).asNumber() < 300, 'the picture was made smaller');
+  const px = rendered(compressed);
+  assert.ok(isRed(px(0.25, 0.5)), `left is red: ${px(0.25, 0.5)}`);
+  assert.ok(isBlue(px(0.75, 0.5)), `right is blue: ${px(0.75, 0.5)}`);
+  assert.deepEqual([isRed(px(0.25, 0.1)), isRed(px(0.25, 0.9))], [true, true], 'red from top to bottom');
+  // HTML: the browser shows the picture as wide as on the page, not turned.
+  await page.click('.ribbon-tab[data-rtab="convert"]');
+  await queueDialog(page, path.join(OUT, '15-exif-in-pdf.html'));
+  await page.click('.rb-btn[data-cmd="toHtml"]');
+  const html = await waitNewDownload(ctx, '15-exif-in-pdf.html', 0);
+  const view = await ctx.context.newPage();
+  try {
+    await view.goto(`file://${html}`);
+    await view.waitForFunction(() => document.querySelector('img')?.complete);
+    const [w, h] = await view.$eval('img', (i) => [i.naturalWidth, i.naturalHeight]);
+    assert.deepEqual([w, h], [400, 200]);
+  } finally {
+    await view.close();
+  }
+  await page.click('.ribbon-tab[data-rtab="home"]');
 });
 
 test('a picture can be placed right where the hint toast is shown', async () => {

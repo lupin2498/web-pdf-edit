@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { jpegOrientation } from '../../src/renderer/js/doc/image-tools.js';
+import { jpegOrientation, jpegAsStored } from '../../src/renderer/js/doc/image-tools.js';
 import { ROOT } from './helpers.mjs';
 
 const SOI = [0xff, 0xd8];
@@ -46,4 +46,19 @@ test('files without a usable orientation count as upright', () => {
   assert.equal(jpegOrientation(jpeg(exif([[0x0112, 6]])).subarray(0, 20)), 1);
   // The fixture photo of the test suite.
   assert.equal(jpegOrientation(new Uint8Array(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'sample.jpg')))), 1);
+});
+
+test('a JPEG taken out of a PDF is marked to be shown as stored', () => {
+  for (const littleEndian of [false, true]) {
+    const src = jpeg(jfif, exif([[0x0112, 6]], { littleEndian, prefixTags: [[0x010f, 0]] }));
+    const out = jpegAsStored(src);
+    assert.equal(jpegOrientation(out), 1);
+    assert.equal(jpegOrientation(src), 6, 'the original bytes are left alone');
+    // Only the orientation value changes.
+    assert.equal(out.length, src.length);
+    assert.equal([...out].filter((b, i) => b !== src[i]).length, 1);
+  }
+  const plain = jpeg(jfif);
+  assert.equal(jpegAsStored(plain), plain);
+  assert.equal(jpegAsStored(jpeg(exif([[0x0112, 1]]))).length, jpeg(exif([[0x0112, 1]])).length);
 });

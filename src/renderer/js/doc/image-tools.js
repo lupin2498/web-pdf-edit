@@ -77,7 +77,7 @@ export function canvasBitmap(canvas) {
 }
 
 async function blobToImageData(bytes, mime) {
-  const bmp = await createImageBitmap(new Blob([bytes], { type: mime }));
+  const bmp = await createImageBitmap(new Blob([mime === 'image/jpeg' ? jpegAsStored(bytes) : bytes], { type: mime }));
   const canvas = createCanvas(bmp.width, bmp.height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(bmp, 0, 0);
@@ -248,39 +248,56 @@ export async function prepareImageFile(bytes, fileName = '') {
  * is no EXIF), 2-8 when viewers must mirror and/or rotate them.
  */
 export function jpegOrientation(bytes) {
-  if (!bytes || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
+  const tag = orientationTag(bytes);
+  return tag && tag.value >= 1 && tag.value <= 8 ? tag.value : 1;
+}
+
+/**
+ * The JPEG with its EXIF orientation set to 1 ("as stored"). Browsers turn a
+ * picture by that tag when they decode or show it, PDF viewers never do: a
+ * JPEG taken out of a PDF must be decoded and shown as the PDF shows it.
+ */
+export function jpegAsStored(bytes) {
+  const tag = orientationTag(bytes);
+  if (!tag || tag.value === 1) return bytes;
+  const out = bytes.slice();
+  out[tag.offset] = tag.le ? 1 : 0;
+  out[tag.offset + 1] = tag.le ? 0 : 1;
+  return out;
+}
+
+/** The orientation entry of a JPEG's EXIF block: { value, offset of the value, le }, or null. */
+function orientationTag(bytes) {
+  if (!bytes || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   let i = 2;
   while (i + 4 <= bytes.length) {
-    if (bytes[i] !== 0xff) return 1;
+    if (bytes[i] !== 0xff) return null;
     const marker = bytes[i + 1];
     // Image data starts: no EXIF segment came before it.
-    if (marker === 0xda || marker === 0xd9) return 1;
+    if (marker === 0xda || marker === 0xd9) return null;
     const len = (bytes[i + 2] << 8) | bytes[i + 3];
-    if (len < 2) return 1;
+    if (len < 2) return null;
     const end = Math.min(bytes.length, i + 2 + len);
     // APP1 "Exif\0\0" followed by a TIFF header (II = little endian, MM = big endian).
     if (marker === 0xe1 && len >= 16 && String.fromCharCode(bytes[i + 4], bytes[i + 5], bytes[i + 6], bytes[i + 7]) === 'Exif' && bytes[i + 8] === 0 && bytes[i + 9] === 0) {
       const t = i + 10;
       const le = bytes[t] === 0x49 && bytes[t + 1] === 0x49;
-      if (!le && !(bytes[t] === 0x4d && bytes[t + 1] === 0x4d)) return 1;
+      if (!le && !(bytes[t] === 0x4d && bytes[t + 1] === 0x4d)) return null;
       const u16 = (o) => (le ? bytes[o] | (bytes[o + 1] << 8) : (bytes[o] << 8) | bytes[o + 1]);
       const u32 = (o) => (le ? (bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24)) >>> 0 : ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0);
       const ifd = t + u32(t + 4);
-      if (ifd + 2 > end) return 1;
+      if (ifd + 2 > end) return null;
       const count = u16(ifd);
       for (let k = 0; k < count; k++) {
         const e = ifd + 2 + k * 12;
         if (e + 12 > end) break;
-        if (u16(e) === 0x0112) {
-          const v = u16(e + 8);
-          return v >= 1 && v <= 8 ? v : 1;
-        }
+        if (u16(e) === 0x0112) return { value: u16(e + 8), offset: e + 8, le };
       }
-      return 1;
+      return null;
     }
     i += 2 + len;
   }
-  return 1;
+  return null;
 }
 
 // JPEGs that pdf-lib embeds directly (baseline/progressive with 1 or 3 components).

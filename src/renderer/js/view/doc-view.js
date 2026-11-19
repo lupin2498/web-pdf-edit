@@ -15,7 +15,7 @@ import { viewRect } from './viewport.js';
 import { getShaper } from '../pdf/fonts.js';
 import { layoutTextBox, frameForRect, rectFromLocal } from '../../../core/text-layout.js';
 import { searchDocument } from '../doc/search.js';
-import { prepareImageFile, decodeImageXObject, imageDataToBytes } from '../doc/image-tools.js';
+import { prepareImageFile, decodeImageXObject, imageDataToBytes, jpegAsStored } from '../doc/image-tools.js';
 import { settings } from '../settings.js';
 import { t, errorMessage, hasKey } from '../i18n.js';
 import { getCurrentStamp } from '../features/signature.js';
@@ -970,7 +970,7 @@ export class DocView {
       const doc = await this.session.getLibDoc(this.session.page(data.pv.entry.uid).src.doc);
       const { imageData, jpeg } = await decodeImageXObject(doc.context, img.image.stream);
       const ext = jpeg ? 'jpg' : 'png';
-      const bytes = jpeg ? img.image.stream.contents : await imageDataToBytes(imageData, 'image/png');
+      const bytes = jpeg ? jpegAsStored(img.image.stream.contents) : await imageDataToBytes(imageData, 'image/png');
       const p = await window.api.dialog.save({ defaultPath: `${stripExt(this.session.name)}_image.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
       if (!p) return;
       await window.api.file.write(p, bytes);
