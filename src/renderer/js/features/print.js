@@ -90,6 +90,8 @@ export async function open(doc) {
     if (!(await ticket.commit())) return;
     clear(container);
     container.append(...sheets);
+    // Decoded before the print dialog takes its snapshot of the page.
+    await Promise.all([...container.querySelectorAll('img')].map((img) => (img.decode ? img.decode().catch(() => {}) : null)));
     const result = await window.api.print({});
     if (result && !result.success && result.reason && !/cancel/i.test(result.reason)) alertDialog(t('print.failed', { reason: result.reason }));
   } catch (e) {
