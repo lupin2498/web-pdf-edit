@@ -130,6 +130,52 @@ test('the paywall fits the phone screen', async () => {
   await page.waitForSelector('.modal.paywall', { state: 'detached' });
 });
 
+test('with a notch and a home indicator the controls stay in the safe area', async () => {
+  // iPhone 13 in landscape: notch and rounded corners left and right, home indicator below.
+  const other = await launchApp({ context: { ...devices['iPhone 13 landscape'] }, files: [path.join(FIXTURES, 'standard.pdf')] });
+  try {
+    const { page } = other;
+    const s = await other.context.newCDPSession(page);
+    const check = async (insets) => {
+      await s.send('Emulation.setSafeAreaInsetsOverride', { insets });
+      await page.waitForTimeout(200);
+      const r = await page.evaluate(() => {
+        // The part of a control that can be seen: clipped by scrolling bars (the ribbon scrolls sideways).
+        const visible = (e) => {
+          if (getComputedStyle(e).visibility === 'hidden') return null;
+          let { left, top, right, bottom } = e.getBoundingClientRect();
+          for (let a = e.parentElement; a; a = a.parentElement) {
+            const st = getComputedStyle(a);
+            if (st.overflowX !== 'visible' || st.overflowY !== 'visible') {
+              const c = a.getBoundingClientRect();
+              left = Math.max(left, c.left);
+              top = Math.max(top, c.top);
+              right = Math.min(right, c.right);
+              bottom = Math.min(bottom, c.bottom);
+            }
+          }
+          return right - left > 1 && bottom - top > 1 ? { left, top, right, bottom } : null;
+        };
+        const sel = '.titlebar a, .titlebar button, .ribbon button, .doc-view:not(.hidden) .rail-btn, .doc-view:not(.hidden) .statusbar button, .doc-view:not(.hidden) .statusbar input, .doc-view:not(.hidden) .statusbar select';
+        const boxes = [...document.querySelectorAll(sel)].map((e) => ({ name: e.getAttribute('aria-label') || e.textContent.trim().slice(0, 20) || e.className, b: visible(e) })).filter((x) => x.b);
+        return { w: innerWidth, h: innerHeight, boxes: boxes.map(({ name, b }) => ({ name, l: b.left, t: b.top, r: b.right, btm: b.bottom })) };
+      });
+      const out = r.boxes.filter((b) => b.l < insets.left - 0.5 || b.r > r.w - insets.right + 0.5 || b.t < insets.top - 0.5 || b.btm > r.h - insets.bottom + 0.5);
+      assert.deepEqual(out.map((b) => b.name), [], JSON.stringify(insets));
+      assert.ok(r.boxes.length > 15, `checked ${r.boxes.length} controls`);
+    };
+    await check({ top: 0, left: 47, right: 47, bottom: 21 });
+    // Portrait, installed as an app: the status bar area at the top.
+    await page.setViewportSize({ width: 390, height: 664 });
+    await check({ top: 47, left: 0, right: 0, bottom: 34 });
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    assert.ok(sw <= cw, `${sw} > ${cw}`);
+    assert.deepEqual(appErrors(other.logs), []);
+  } finally {
+    await other.close();
+  }
+});
+
 test('no errors were logged', () => {
   assert.deepEqual(appErrors(ctx.logs), []);
 });

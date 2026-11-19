@@ -1227,3 +1227,32 @@ body {
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------- safe areas */
+/* The editor page uses viewport-fit=cover: on phones with a notch, rounded
+   corners or a home indicator the controls stay out of those areas, while
+   the title bar and status bar backgrounds still reach the screen edges. */
+
+.titlebar {
+  height: calc(46px + env(safe-area-inset-top, 0px));
+  min-height: calc(46px + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: max(8px, env(safe-area-inset-left, 0px));
+  padding-right: max(10px, env(safe-area-inset-right, 0px));
+}
+.ribbon {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+.workspace > .view {
+  left: env(safe-area-inset-left, 0px);
+  right: env(safe-area-inset-right, 0px);
+}
+.statusbar {
+  height: calc(32px + env(safe-area-inset-bottom, 0px));
+  min-height: calc(32px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.toasts {
+  bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+}
