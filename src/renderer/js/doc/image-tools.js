@@ -58,9 +58,27 @@ function colorSpaceInfo(ctx, cs) {
   return null;
 }
 
+/**
+ * A 2D drawing surface outside the page: an OffscreenCanvas, or a detached
+ * <canvas> where OffscreenCanvas is missing (Safari before 16.4, Firefox
+ * before 105). Both work with drawImage, pdf.js and canvasToBytes().
+ */
+export function createCanvas(width, height) {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+/** An ImageBitmap of what was drawn on a canvas from createCanvas(). */
+export function canvasBitmap(canvas) {
+  return canvas.transferToImageBitmap ? Promise.resolve(canvas.transferToImageBitmap()) : createImageBitmap(canvas);
+}
+
 async function blobToImageData(bytes, mime) {
   const bmp = await createImageBitmap(new Blob([bytes], { type: mime }));
-  const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+  const canvas = createCanvas(bmp.width, bmp.height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(bmp, 0, 0);
   bmp.close && bmp.close();
@@ -144,10 +162,9 @@ export async function decodeImageXObject(ctx, stream) {
 }
 
 export async function imageDataToBytes(imageData, type = 'image/png', quality = 0.9) {
-  const canvas = new OffscreenCanvas(imageData.width, imageData.height);
+  const canvas = createCanvas(imageData.width, imageData.height);
   canvas.getContext('2d').putImageData(imageData, 0, 0);
-  const blob = await canvas.convertToBlob({ type, quality });
-  return new Uint8Array(await blob.arrayBuffer());
+  return canvasToBytes(canvas, type, quality);
 }
 
 /**
@@ -209,11 +226,10 @@ export async function prepareImageFile(bytes, fileName = '') {
   // a JPEG is redrawn upright instead of being embedded as it is.
   const rotated = mime === 'image/jpeg' && jpegOrientation(bytes) !== 1;
   if ((mime !== 'image/png' && mime !== 'image/jpeg') || isProgressiveOrCmyk || rotated) {
-    const canvas = new OffscreenCanvas(width, height);
+    const canvas = createCanvas(width, height);
     canvas.getContext('2d').drawImage(bmp, 0, 0);
-    const out = await canvas.convertToBlob({ type: mime === 'image/jpeg' ? 'image/jpeg' : 'image/png', quality: 0.92 });
-    outBytes = new Uint8Array(await out.arrayBuffer());
-    outMime = out.type;
+    outMime = mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+    outBytes = await canvasToBytes(canvas, outMime, 0.92);
   }
   bmp.close && bmp.close();
   return { bytes: outBytes, mime: outMime, width, height };

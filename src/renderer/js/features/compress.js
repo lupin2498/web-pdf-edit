@@ -7,7 +7,7 @@ import { loadPdf } from '../../../core/builder.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { allImages } from '../../../core/interpreter.js';
 import { collectGarbage } from '../../../core/pdf-gc.js';
-import { decodeImageXObject } from '../doc/image-tools.js';
+import { decodeImageXObject, createCanvas, canvasToBytes } from '../doc/image-tools.js';
 import { t, errorMessage } from '../i18n.js';
 import { authorize } from '../../../web/billing.js';
 
@@ -62,16 +62,15 @@ export async function compressBytes(bytes, level, onProgress) {
     }
     const nw = Math.max(1, Math.round(width * scale));
     const nh = Math.max(1, Math.round(height * scale));
-    const src = new OffscreenCanvas(width, height);
+    const src = createCanvas(width, height);
     src.getContext('2d').putImageData(decoded.imageData, 0, 0);
-    const dst = new OffscreenCanvas(nw, nh);
+    const dst = createCanvas(nw, nh);
     const dctx = dst.getContext('2d');
     dctx.imageSmoothingQuality = 'high';
     dctx.fillStyle = '#fff';
     dctx.fillRect(0, 0, nw, nh);
     dctx.drawImage(src, 0, 0, nw, nh);
-    const blob = await dst.convertToBlob({ type: 'image/jpeg', quality });
-    const jpg = new Uint8Array(await blob.arrayBuffer());
+    const jpg = await canvasToBytes(dst, 'image/jpeg', quality);
     if (jpg.length >= stream.contents.length * 0.95) continue;
     const newDict = ctx.obj({ Type: 'XObject', Subtype: 'Image', Width: nw, Height: nh, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode', Length: jpg.length });
     const smask = dict.get(PDFName.of('SMask'));

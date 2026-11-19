@@ -1,12 +1,13 @@
 // Image files as users have them: phone photos that store their rotation in
-// EXIF.
+// EXIF, and browsers without OffscreenCanvas (Safari before 16.4, Firefox
+// before 105).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, queueDialog, openDoc, downloadCount, waitNewDownload, clearToasts, appErrors } from './launch.mjs';
+import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, queueDialog, openDoc, downloadCount, waitNewDownload, unzipDownload, clearToasts, appErrors } from './launch.mjs';
 import { hasPoppler } from '../unit/helpers.mjs';
 
 const PHOTO = path.join(OUT, '15-photo-exif6.jpg');
@@ -102,6 +103,58 @@ test('a rotated photo placed on a page stays upright in the downloaded file', { 
   assert.ok(isRed(at(0.5, 0.8)), `upper part red: ${at(0.5, 0.8)}`);
   assert.ok(isBlue(at(0.5, 0.2)), `lower part blue: ${at(0.5, 0.2)}`);
   assert.deepEqual([isRed(at(0.15, 0.75)), isRed(at(0.85, 0.75))], [true, true], 'the upper half is red from left to right');
+});
+
+test('without OffscreenCanvas thumbnails, images, conversion and compression still work', async () => {
+  const other = await launchApp({ server });
+  try {
+    const { page } = other;
+    await page.addInitScript(() => {
+      delete window.OffscreenCanvas;
+      delete globalThis.OffscreenCanvas;
+    });
+    await page.reload();
+    await page.waitForFunction(() => window.__app && window.__app.homeTab);
+    assert.equal(await page.evaluate(() => typeof OffscreenCanvas), 'undefined');
+    await openDoc(page, path.join(FIXTURES, 'images.pdf'));
+    // Thumbnails are drawn (not left blank).
+    await page.waitForFunction(
+      () => {
+        const c = document.querySelector(`.doc-view:not(.hidden) .thumb canvas`);
+        if (!c || !c.width) return false;
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        for (let i = 0; i < d.length; i += 4) if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) return true;
+        return false;
+      },
+      null,
+      { timeout: 20000 },
+    );
+    // A photo that has to be redrawn (EXIF rotation).
+    await queueDialog(page, [PHOTO]);
+    await page.click('.rb-btn[data-cmd="addImage"]');
+    await page.waitForTimeout(400);
+    await clearToasts(page);
+    const pb = await pageBox(page);
+    await page.mouse.click(pb.x + pb.width / 2, pb.y + 250);
+    await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'image'));
+    // Pages to PNG images (ZIP) and compression.
+    await page.click('.ribbon-tab[data-rtab="convert"]');
+    await page.click('.rb-btn[data-cmd="toImage"]');
+    await page.waitForSelector('.modal .btn.primary');
+    await page.click('.modal .btn.primary');
+    const names = await unzipDownload(other, 'images_png.zip', path.join(OUT, '15-images'));
+    assert.equal(names.length, 3);
+    await page.click('.ribbon-tab[data-rtab="tools"]');
+    await queueDialog(page, path.join(OUT, '15-compressed.pdf'));
+    await page.click('.rb-btn[data-cmd="compress"]');
+    await page.waitForSelector('.modal .btn.primary');
+    await page.click('.modal .btn.primary');
+    const file = await waitNewDownload(other, '15-compressed.pdf', 0);
+    assert.equal((await PDFDocument.load(fs.readFileSync(file))).getPageCount(), 3);
+    assert.deepEqual(appErrors(other.logs), []);
+  } finally {
+    await other.close();
+  }
 });
 
 test('no errors were logged', () => {

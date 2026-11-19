@@ -1,6 +1,7 @@
 // Thumbnail rendering with a small cache and limited concurrency.
 import { makeViewport, pdfjsLib, openPdfjs, destroyPdf } from '../pdf/pdfjs.js';
 import { needsPreview } from '../doc/session.js';
+import { createCanvas, canvasBitmap } from '../doc/image-tools.js';
 
 export class ThumbnailService {
   constructor(session) {
@@ -57,7 +58,7 @@ export class ThumbnailService {
     const w = Math.max(1, Math.round(geom.width * scale));
     const hgt = Math.max(1, Math.round(geom.height * scale));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const canvas = new OffscreenCanvas(Math.round(w * dpr), Math.round(hgt * dpr));
+    const canvas = createCanvas(Math.round(w * dpr), Math.round(hgt * dpr));
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -78,7 +79,7 @@ export class ThumbnailService {
       // Thumbnails have no form layer: draw fields with their current values.
       await page.render({ canvasContext: ctx, canvas, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE }).promise;
     }
-    const bitmap = canvas.transferToImageBitmap();
+    const bitmap = await canvasBitmap(canvas);
     if (this.cache.size > 400) {
       const first = this.cache.keys().next().value;
       const old = this.cache.get(first);

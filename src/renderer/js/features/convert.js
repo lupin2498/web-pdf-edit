@@ -7,7 +7,7 @@ import { loadPdf } from '../../../core/builder.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { allImages } from '../../../core/interpreter.js';
 import { buildTextBlocks } from '../doc/text-blocks.js';
-import { decodeImageXObject, imageDataToBytes, canvasToBytes } from '../doc/image-tools.js';
+import { decodeImageXObject, imageDataToBytes, canvasToBytes, createCanvas } from '../doc/image-tools.js';
 import { buildHtml } from '../../../core/html-writer.js';
 import { convertPdfToDocx, PDFJS_CONVERT_OPTIONS } from '../../../core/convert/index.js';
 import { mapFont } from '../../../core/convert/font-map.js';
@@ -59,7 +59,7 @@ export async function toImages(doc) {
           const i = res.idx[k];
           const page = await pdf.getPage(i + 1);
           const vp = makeViewport(page, { scale: res.dpi / 72, rotation: page.rotate });
-          const canvas = new OffscreenCanvas(Math.max(1, Math.round(vp.width)), Math.max(1, Math.round(vp.height)));
+          const canvas = createCanvas(Math.max(1, Math.round(vp.width)), Math.max(1, Math.round(vp.height)));
           const ctx = canvas.getContext('2d');
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -248,7 +248,7 @@ function wordFontHooks() {
 // drawings and anything with transparency stay lossless.
 async function encodePhoto(raw) {
   const { width, height, data, kind } = raw;
-  if (!data || kind === 1 || width * height < 160 * 160 || typeof OffscreenCanvas === 'undefined') return null;
+  if (!data || kind === 1 || width * height < 160 * 160) return null;
   const n = width * height;
   const bpp = data.length >= n * 4 ? 4 : data.length >= n * 3 ? 3 : 0;
   if (!bpp) return null;
@@ -270,7 +270,7 @@ async function encodePhoto(raw) {
       rgba[j + 3] = 255;
     }
   }
-  const canvas = new OffscreenCanvas(width, height);
+  const canvas = createCanvas(width, height);
   canvas.getContext('2d').putImageData(new ImageData(rgba, width, height), 0, 0);
   const bytes = await canvasToBytes(canvas, 'image/jpeg', 0.9);
   return bytes && bytes.length ? { bytes, ext: 'jpeg', width, height } : null;
@@ -280,7 +280,7 @@ async function encodePhoto(raw) {
 async function renderPagePicture(page, viewport) {
   const scale = Math.min(150 / 72, 4000 / Math.max(viewport.width, viewport.height));
   const vp = makeViewport(page, { scale, rotation: page.rotate });
-  const canvas = new OffscreenCanvas(Math.max(1, Math.round(vp.width)), Math.max(1, Math.round(vp.height)));
+  const canvas = createCanvas(Math.max(1, Math.round(vp.width)), Math.max(1, Math.round(vp.height)));
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
