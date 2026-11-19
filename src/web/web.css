@@ -756,6 +756,18 @@ body {
   flex: none;
   color: var(--muted);
 }
+.pw-offline {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  line-height: 1.5;
+}
+.pw-offline svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  color: var(--danger, #d4423a);
+}
 .pw-head {
   display: flex;
   align-items: center;

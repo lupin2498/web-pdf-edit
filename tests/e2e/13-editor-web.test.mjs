@@ -72,7 +72,7 @@ test('recently opened files can be opened again after a reload', async () => {
   assert.equal(await page.$eval('.home-recent', (e) => e.classList.contains('hidden')), true);
 });
 
-test('working offline: downloads use the remembered balance and are reported later', async () => {
+test('working offline: a download that costs pages is refused, nothing is charged or queued', async () => {
   const { page, context } = ctx;
   await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
   await page.waitForFunction(() => Number(document.querySelector('.quota-pill')?.dataset.available) === 5);
@@ -80,19 +80,62 @@ test('working offline: downloads use the remembered balance and are reported lat
   await touchDoc(page);
   const before = downloadCount(ctx, 'standard.pdf');
   await pressInDoc(page, 'Control+s');
-  await waitNewDownload(ctx, 'standard.pdf', before);
-  await page.waitForFunction(() => Number(document.querySelector('.quota-pill').dataset.available) === 2);
-  await context.unroute('**/api/**');
-  assert.equal((await account(page)).free.remaining, 5);
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await page.waitForFunction(() => fetch('/api/me').then((r) => r.json()).then((d) => d.account.free.remaining === 2), null, { timeout: 10000, polling: 300 });
-  await page.waitForFunction(() => Number(document.querySelector('.quota-pill').dataset.available) === 2);
-  // Reported once only, also when the page reloads.
+  await page.waitForSelector('.modal.offline-notice', { timeout: 15000 });
+  assert.match(await page.textContent('.modal.offline-notice'), /Không kết nối được máy chủ.*chưa được tải xuống/);
+  await page.click('.modal.offline-notice .btn.primary');
+  await page.waitForTimeout(300);
+  assert.equal(downloadCount(ctx, 'standard.pdf'), before);
+  assert.equal(await quota(page), 5);
+  assert.equal(await page.evaluate(() => localStorage.getItem('pdfedit.pendingUsage')), null);
+  assert.equal(await page.evaluate(() => window.__app.activeDoc.session.dirty), true);
+  // A balance raised in the browser's storage, then the editor reloaded
+  // while the server cannot be reached: still nothing to download.
+  await page.evaluate(() => {
+    const a = JSON.parse(localStorage.getItem('pdfedit.account'));
+    localStorage.setItem('pdfedit.account', JSON.stringify({ ...a, credits: 999 }));
+    window.__app.skipLeaveGuard = true;
+  });
   await page.reload();
   await page.waitForFunction(() => window.__app && window.__app.homeTab);
-  await page.waitForTimeout(800);
+  await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+  await touchDoc(page);
+  await pressInDoc(page, 'Control+s');
+  await page.waitForSelector('.modal.offline-notice', { timeout: 15000 });
+  await page.click('.modal.offline-notice .btn.primary');
+  await page.waitForTimeout(300);
+  assert.equal(downloadCount(ctx, 'standard.pdf'), before);
+  await context.unroute('**/api/**');
+  assert.equal((await account(page)).free.remaining, 5);
+  // Back online: the same download goes through and is charged once.
+  await pressInDoc(page, 'Control+s');
+  await waitNewDownload(ctx, 'standard.pdf', before);
+  await page.waitForFunction(() => Number(document.querySelector('.quota-pill').dataset.available) === 2);
   assert.equal((await account(page)).free.remaining, 2);
-  assert.equal(await quota(page), 2);
+});
+
+test('working offline: pages already paid for and unchanged documents still download', async () => {
+  const { page, context } = ctx;
+  await context.route('**/api/**', (route) => route.abort());
+  try {
+    // Only pages that were paid for: rotated again, downloaded offline.
+    await touchDoc(page);
+    const before = downloadCount(ctx, 'standard.pdf');
+    await pressInDoc(page, 'Control+s');
+    await waitNewDownload(ctx, 'standard.pdf', before);
+    // A document without changes costs nothing.
+    await openDoc(page, path.join(FIXTURES, 'images.pdf'));
+    const beforeImages = downloadCount(ctx, 'images.pdf');
+    await pressInDoc(page, 'Control+s');
+    await waitNewDownload(ctx, 'images.pdf', beforeImages);
+    assert.equal(await page.$('.modal.offline-notice'), null);
+  } finally {
+    await context.unroute('**/api/**');
+  }
+  assert.equal((await account(page)).free.remaining, 2);
+  await page.reload();
+  await page.waitForFunction(() => window.__app && window.__app.homeTab);
+  await page.waitForFunction(() => Number(document.querySelector('.quota-pill')?.dataset.available) === 2);
+  assert.equal((await account(page)).free.remaining, 2);
 });
 
 test('without payment methods the paywall says how to get in touch', async () => {

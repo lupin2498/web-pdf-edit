@@ -4,10 +4,15 @@
 // One page of an exported document costs one page of the allowance. A page
 // that was already paid for in this editing session is not charged again, so
 // downloading a document a second time or in another format is free.
+//
+// The balance kept in the browser is only a display copy: a charge counts
+// once the server has confirmed it, and no file that costs pages is handed
+// over before that (offline, nothing that costs pages can be exported).
 import { readConfig } from './config.js';
 
 const CACHE_KEY = 'pdfedit.account';
-const PENDING_KEY = 'pdfedit.pendingUsage';
+// Charges queued by older versions while offline; no longer used.
+const LEGACY_PENDING_KEY = 'pdfedit.pendingUsage';
 const STALE_MS = 30 * 1000;
 
 function loadJson(key, fallback) {
@@ -110,7 +115,12 @@ class BillingClient extends EventTarget {
 
   init() {
     if (!this.ready) {
-      this.ready = this.refresh().then(() => this.flushPending());
+      try {
+        localStorage.removeItem(LEGACY_PENDING_KEY);
+      } catch {
+        /* storage unavailable */
+      }
+      this.ready = this.refresh();
       try {
         this.channel = new BroadcastChannel('pdfedit-billing');
         this.channel.onmessage = () => this.refresh();
@@ -121,7 +131,7 @@ class BillingClient extends EventTarget {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') this.refreshIfStale();
       });
-      window.addEventListener('online', () => this.refresh().then(() => this.flushPending()));
+      window.addEventListener('online', () => this.refresh());
     }
     return this.ready;
   }
@@ -139,16 +149,18 @@ class BillingClient extends EventTarget {
     return this.account;
   }
 
+  /** Asks the server again when the balance is old or the last request failed. */
   refreshIfStale() {
-    return Date.now() - this.loadedAt > STALE_MS ? this.refresh() : Promise.resolve(this.account);
+    return !this.online || Date.now() - this.loadedAt > STALE_MS ? this.refresh() : Promise.resolve(this.account);
   }
 
   // ------------------------------------------------------------------ usage
 
   /**
-   * Charges pages. Resolves to { ok: true, charged } or
-   * { ok: false, missing }. When the server cannot be reached the charge is
-   * taken from the cached balance and reported later.
+   * Charges pages on the server. Resolves to { ok: true, charged },
+   * { ok: false, missing } when the balance is too low, or
+   * { ok: false, offline: true } when the server cannot be reached: nothing
+   * is charged then, and the export must not go ahead.
    */
   async consume(pages, action, opId = newOpId()) {
     try {
@@ -159,37 +171,17 @@ class BillingClient extends EventTarget {
       return { ok: true, charged: data.charged };
     } catch (e) {
       if (e.status === 402 && e.data) {
-        if (e.data.account) this.setAccount(e.data.account);
+        this.online = true;
+        if (e.data.account) {
+          this.loadedAt = Date.now();
+          this.setAccount(e.data.account);
+        }
         return { ok: false, missing: e.data.missing || Math.max(1, pages - this.available) };
       }
       if (e.status !== 0) throw e;
       this.online = false;
-      if (this.available < pages) return { ok: false, missing: pages - this.available, offline: true };
-      const fromFree = Math.min(pages, this.account.free.remaining);
-      const fromPaid = pages - fromFree;
-      this.setAccount({ ...this.account, free: { ...this.account.free, remaining: this.account.free.remaining - fromFree }, credits: this.account.credits - fromPaid });
-      const pending = loadJson(PENDING_KEY, []);
-      pending.push({ opId, pages, action, at: Date.now() });
-      saveJson(PENDING_KEY, pending.slice(-50));
-      return { ok: true, charged: { free: fromFree, paid: fromPaid }, offline: true };
+      return { ok: false, offline: true };
     }
-  }
-
-  /** Reports charges that were made while the server was unreachable. */
-  async flushPending() {
-    const pending = loadJson(PENDING_KEY, []);
-    if (!pending.length || !this.online) return;
-    const left = [];
-    for (const op of pending) {
-      try {
-        const data = await this.request('usage/consume', { method: 'POST', body: { pages: op.pages, action: op.action, opId: op.opId } });
-        this.setAccount(data.account);
-      } catch (e) {
-        if (e.status === 0) left.push(op);
-        else if (e.data && e.data.account) this.setAccount(e.data.account);
-      }
-    }
-    saveJson(PENDING_KEY, left);
   }
 
   // ------------------------------------------------------------------ orders
@@ -272,15 +264,30 @@ export function setPaywall(fn) {
   paywallOpener = fn;
 }
 
+let offlineNotice = null;
+/** Tells the user that pages cannot be charged without the server. */
+export function setOfflineNotice(fn) {
+  offlineNotice = fn;
+}
+
+function blockedOffline(info) {
+  billing.dispatchEvent(new CustomEvent('blocked', { detail: { reason: 'offline', ...info } }));
+  if (offlineNotice) offlineNotice(info);
+}
+
 /**
  * Checks that the user can afford to export `entries` and returns a ticket;
- * `await ticket.commit()` charges right before the file is handed over.
- * Resolves to null when the user closes the paywall without buying.
+ * `await ticket.commit()` charges right before the file is handed over and
+ * resolves to false when nothing may be handed over (the paywall was closed
+ * without buying, or the server could not be reached).
+ * Resolves to null when the export cannot go ahead at all.
  *
  * The pages to charge are worked out again when the ticket is committed, and
  * the commits of one document run one after the other: two exports started
  * at the same time (a double click, a download during a conversion) never
- * charge the same page twice.
+ * charge the same page twice. A charge whose answer was lost (a dropped
+ * connection) is sent again with the same operation id when the same pages
+ * are exported again, so the server does not charge it twice.
  */
 export async function authorize(session, entries, action) {
   const keys = [...new Set(entries.map(pageKey))];
@@ -296,14 +303,32 @@ export async function authorize(session, entries, action) {
         if (ticket.committed) return true;
         const todo = unpaid();
         if (todo.length) {
-          const opId = newOpId();
+          if (!session.pendingOps) session.pendingOps = new Map();
+          const sig = [...todo].sort().join(',');
+          const opId = session.pendingOps.get(sig) || newOpId();
+          session.pendingOps.set(sig, opId);
           for (;;) {
-            const r = await billing.consume(todo.length, action, opId);
+            let r;
+            try {
+              r = await billing.consume(todo.length, action, opId);
+            } catch (e) {
+              session.pendingOps.delete(sig);
+              throw e;
+            }
             if (r.ok) {
+              session.pendingOps.delete(sig);
               ticket.charged = r.charged;
               break;
             }
-            if (!paywallOpener || !(await paywallOpener({ ...info, pages: todo.length, missing: r.missing }))) return false;
+            // The id is kept: the charge may have reached the server.
+            if (r.offline) {
+              blockedOffline({ ...info, pages: todo.length });
+              return false;
+            }
+            if (!paywallOpener || !(await paywallOpener({ ...info, pages: todo.length, missing: r.missing }))) {
+              session.pendingOps.delete(sig);
+              return false;
+            }
           }
         }
         for (const k of keys) paid.add(k);
@@ -320,6 +345,11 @@ export async function authorize(session, entries, action) {
   };
   if (!ticket.pages) return ticket;
   await billing.refreshIfStale();
+  // Without the server nothing can be charged: say so before any work is done.
+  if (!billing.online) {
+    blockedOffline({ ...info, pages: ticket.pages });
+    return null;
+  }
   if (billing.available < ticket.pages) {
     if (!paywallOpener || !(await paywallOpener({ ...info, pages: ticket.pages, missing: ticket.pages - billing.available }))) return null;
   }

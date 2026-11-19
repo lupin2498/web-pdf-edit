@@ -47,7 +47,8 @@ export const vi = {
   'quota.tip': 'Số trang bạn còn có thể xuất. Bấm để xem tài khoản.',
   'quota.charged': 'Đã dùng {n} trang · còn lại {left} trang',
   'quota.chargedFree': 'Đã dùng {n} trang miễn phí · còn {left} trang',
-  'quota.offline': 'Không kết nối được máy chủ. Số trang sẽ được đồng bộ sau.',
+  'quota.offlineTitle': 'Chưa tải xuống được',
+  'quota.offline': 'Không kết nối được máy chủ nên chưa trừ được trang, tệp chưa được tải xuống. Hãy kiểm tra kết nối mạng rồi thử lại. Tài liệu chưa thay đổi hoặc chỉ gồm các trang đã trả vẫn tải xuống được khi mất mạng.',
 
   'account.title': 'Tài khoản',
   'account.freeLeft': 'Trang miễn phí còn lại',
@@ -183,7 +184,8 @@ export const en = {
   'quota.tip': 'Pages you can still export. Click to see your account.',
   'quota.charged': 'Used {n} pages · {left} pages left',
   'quota.chargedFree': 'Used {n} free pages · {left} pages left',
-  'quota.offline': 'The server cannot be reached. Your page count will sync later.',
+  'quota.offlineTitle': 'Not downloaded',
+  'quota.offline': 'The server cannot be reached, so the pages could not be charged and the file was not downloaded. Check your connection and try again. A document without changes, or with only pages you already paid for, still downloads offline.',
 
   'account.title': 'Account',
   'account.freeLeft': 'Free pages left',

@@ -139,7 +139,6 @@ export class App {
       this.quotaEl.classList.remove('bump');
       void this.quotaEl.offsetWidth;
       this.quotaEl.classList.add('bump');
-      if (!billing.online) toast(t('quota.offline'), { type: 'error', timeout: 5000 });
     });
     this.renderQuota();
     billing.init();

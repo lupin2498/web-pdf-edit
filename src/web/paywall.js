@@ -5,7 +5,7 @@ import { h, clear } from '../renderer/js/ui/dom.js';
 import { icon } from '../renderer/js/ui/icons.js';
 import { openDialog, toast, promptDialog } from '../renderer/js/ui/dialogs.js';
 import { t, getLanguage, formatDate } from '../renderer/js/i18n.js';
-import { billing, setPaywall } from './billing.js';
+import { billing, setPaywall, setOfflineNotice } from './billing.js';
 import { formatMoney, packPrice } from './config.js';
 
 const POLL_MS = 2500;
@@ -455,3 +455,21 @@ export async function openAccount() {
 }
 
 setPaywall((need) => openPaywall(need));
+
+// Pages are charged by the server: without it, an export that costs pages
+// stops and the user is told why (documents without unpaid pages still
+// download).
+let offlineOpen = false;
+setOfflineNotice(() => {
+  if (offlineOpen) return;
+  offlineOpen = true;
+  openDialog({
+    title: t('quota.offlineTitle'),
+    className: 'offline-notice',
+    width: 460,
+    content: h('div', { class: 'pw-offline' }, icon('info'), h('div', null, t('quota.offline'))),
+    buttons: [{ label: t('common.ok'), primary: true, value: true }],
+  }).promise.finally(() => {
+    offlineOpen = false;
+  });
+});
