@@ -189,6 +189,51 @@ test('phones: pages fit the screen and the menu opens', async () => {
   assert.deepEqual(errorsOf(ctx), []);
 });
 
+test('every page has a title, a description, one h1, valid structured data and working links', async () => {
+  const build = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'build.json'), 'utf8'));
+  const pages = new Map();
+  for (const { path: p } of build.pages) {
+    const html = await fetch(server.url + p).then((r) => r.text());
+    const tags = (tag) => [...html.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))].map((m) => m[0]);
+    const attr = (tag, name) => (new RegExp(`\\b${name}="([^"]*)"`).exec(tag) || [])[1];
+    const meta = (name) => attr(tags('meta').find((m) => attr(m, 'name') === name) || '', 'content');
+    const links = tags('link');
+    pages.set(p, {
+      html,
+      noindex: /noindex/.test(meta('robots') || ''),
+      // Relative without SITE_URL (as here), absolute with it.
+      canonical: links.filter((l) => attr(l, 'rel') === 'canonical').map((l) => attr(l, 'href').replace(server.url, '')),
+      alternates: links.filter((l) => attr(l, 'rel') === 'alternate' && attr(l, 'hreflang')).map((l) => attr(l, 'href').replace(server.url, '')),
+    });
+    assert.match(html, /<title>[^<]+<\/title>/, `${p}: title`);
+    for (const m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => JSON.parse(m[1]), `${p}: JSON-LD`);
+    if (pages.get(p).noindex) continue;
+    // Pages that search engines show: a description (results cut it after
+    // about 160 characters; the shortest today has 47) and one main heading
+    // (the editor builds its screen in script).
+    const desc = meta('description');
+    assert.ok(desc && desc.length >= 40 && desc.length <= 170, `${p}: description of ${desc ? desc.length : 0} characters`);
+    if (p !== '/app/') assert.equal((html.match(/<h1\b/g) || []).length, 1, `${p}: h1`);
+  }
+  const status = new Map();
+  for (const [p, info] of pages) {
+    if (!info.noindex) assert.deepEqual(info.canonical, [p], `${p}: canonical`);
+    // Language versions point at existing pages that point back.
+    for (const alt of info.alternates) {
+      assert.ok(pages.has(alt), `${p}: alternate ${alt}`);
+      assert.ok(pages.get(alt).alternates.includes(p), `${alt} does not point back to ${p}`);
+    }
+    for (const m of info.html.matchAll(/(?:href|src)="(\/[^"#?]*|https?:\/\/127\.0\.0\.1:\d+\/[^"#?]*)[^"]*"/g)) {
+      const u = m[1].replace(server.url, '');
+      if (u.startsWith('//')) continue;
+      if (!status.has(u)) status.set(u, (await fetch(server.url + u, { redirect: 'manual' })).status);
+      assert.ok(status.get(u) < 400, `${p}: link ${u} answers ${status.get(u)}`);
+    }
+  }
+  // The pages link to each other and to their assets (42 addresses today).
+  assert.ok(status.size > 30, `${status.size} addresses checked`);
+});
+
 test('unknown addresses answer 404 with the 404 page', async () => {
   const { page } = await open('/');
   const res = await page.goto(`${server.url}/khong-co-trang-nay/`);
