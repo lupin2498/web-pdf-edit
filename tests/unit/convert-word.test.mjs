@@ -204,8 +204,12 @@ test('page model: character code 32 of a subset font is a letter, sizes follow t
   assert.equal(model.fonts[0].bold, true);
 });
 
-test('subset fonts: letters at character code 32 are not spaces, sizes follow the em', { skip: !hasLibreOfficeFixture() && 'LibreOffice (soffice) is not installed' }, async () => {
+test('subset fonts: letters at character code 32 are not spaces, sizes follow the em', async (t) => {
+  // The fixture is made by ensureFixtures() when LibreOffice is installed:
+  // checked after it ran, not when the file is loaded (a fresh checkout has
+  // no fixtures yet).
   await ensureFixtures();
+  if (!hasLibreOfficeFixture()) return t.skip('LibreOffice (soffice) is not installed');
   const { document } = unzipDocx(await pdfToDocx(fixture('libreoffice.pdf')));
   const paras = find(document, 'w:body')[0].children.filter((p) => p.name === 'w:p');
   const all = paras.map(textOf).join('\n');
