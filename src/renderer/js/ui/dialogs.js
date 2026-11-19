@@ -54,6 +54,22 @@ export function openDialog({ title, content, buttons = [], width, onClose, class
   if (footer) btnEls.forEach((b) => footer.appendChild(b));
   const onKey = (e) => {
     if (openStack[openStack.length - 1] !== api) return;
+    // Tab and Shift+Tab stay inside the dialog (not on the editor behind it).
+    if (e.key === 'Tab') {
+      const items = [...modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const inside = modal.contains(document.activeElement);
+      if (e.shiftKey && (!inside || document.activeElement === first)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (!inside || document.activeElement === last)) {
+        e.preventDefault();
+        first.focus();
+      }
+      return;
+    }
     if (e.key === 'Escape' && closable) {
       e.preventDefault();
       e.stopPropagation();

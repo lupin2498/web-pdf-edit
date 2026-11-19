@@ -56,6 +56,29 @@ for (const [label, context] of [
   });
 }
 
+test('keyboard focus stays inside an open dialog', async () => {
+  const ctx = await launchApp({ server, files: [path.join(FIXTURES, 'standard.pdf')] });
+  try {
+    const { page } = ctx;
+    for (const open of [() => page.click('.buy-btn'), () => page.click('.ribbon-tabs .icon-btn[data-tip="Cài đặt"]')]) {
+      await open();
+      await page.waitForSelector('.modal');
+      await page.waitForTimeout(200);
+      for (const key of ['Tab', 'Shift+Tab']) {
+        for (let i = 0; i < 25; i++) {
+          await page.keyboard.press(key);
+          assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.modal')), true, `${key} #${i + 1} left the dialog`);
+        }
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.modal', { state: 'detached' });
+    }
+    assert.deepEqual(appErrors(ctx.logs), []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('public pages, payment result and admin login have names for every control', async () => {
   const ctx = await launchApp({ server, pagePath: '/' });
   try {
