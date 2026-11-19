@@ -305,13 +305,38 @@ export async function authorize(session, entries, action) {
       if (ticket.committed) return Promise.resolve(true);
       const run = async () => {
         if (ticket.committed) return true;
-        const todo = unpaid();
-        if (todo.length) {
+        const total = unpaid().length;
+        const charged = { free: 0, paid: 0 };
+        const add = (c) => {
+          charged.free += (c && c.free) || 0;
+          charged.paid += (c && c.paid) || 0;
+        };
+        if (total) {
           if (!session.pendingOps) session.pendingOps = new Map();
+          // A charge whose answer was lost may have gone through before the
+          // document changed (pages added): it is sent again with its own id
+          // first, so that its pages are not charged a second time. Larger
+          // ones first; one whose pages are all settled by then is left.
+          const lost = [...session.pendingOps.keys()].map((sig) => sig.split(',')).sort((a, b) => b.length - a.length);
+          for (const uids of lost) {
+            const now = unpaid();
+            if (uids.length === now.length || !uids.every((k) => now.includes(k))) continue;
+            const sig = uids.join(',');
+            const r = await billing.consume(uids.length, action, session.pendingOps.get(sig));
+            if (r.offline) {
+              blockedOffline({ ...info, pages: now.length });
+              return false;
+            }
+            session.pendingOps.delete(sig);
+            if (!r.ok) continue;
+            add(r.charged);
+            for (const k of uids) paid.add(k);
+          }
+          const todo = unpaid();
           const sig = [...todo].sort().join(',');
           const opId = session.pendingOps.get(sig) || newOpId();
-          session.pendingOps.set(sig, opId);
-          for (;;) {
+          if (todo.length) session.pendingOps.set(sig, opId);
+          while (todo.length) {
             let r;
             try {
               r = await billing.consume(todo.length, action, opId);
@@ -321,7 +346,7 @@ export async function authorize(session, entries, action) {
             }
             if (r.ok) {
               session.pendingOps.delete(sig);
-              ticket.charged = r.charged;
+              add(r.charged);
               break;
             }
             // The id is kept: the charge may have reached the server.
@@ -337,8 +362,11 @@ export async function authorize(session, entries, action) {
         }
         for (const k of keys) paid.add(k);
         ticket.committed = true;
-        ticket.pages = todo.length;
-        if (todo.length) billing.dispatchEvent(new CustomEvent('charged', { detail: { pages: todo.length, charged: ticket.charged, action, account: billing.account } }));
+        ticket.pages = total;
+        if (total) {
+          ticket.charged = charged;
+          billing.dispatchEvent(new CustomEvent('charged', { detail: { pages: total, charged, action, account: billing.account } }));
+        }
         return true;
       };
       const result = (session.commitChain || Promise.resolve()).then(run, run);

@@ -125,6 +125,34 @@ test('the connection drops while charging: no file, the same charge is retried o
   assert.equal(again.pages, 2);
 });
 
+test('the answer was lost and a page was added before trying again: the lost charge is not made twice', async () => {
+  for (const reached of [true, false]) {
+    server.free = 5;
+    server.ops.clear();
+    server.calls = [];
+    const session = { name: 'a.pdf' };
+    const pages = [page(), page({ doc: 's1', index: 1 })];
+    const ticket = await authorize(session, pages, 'download');
+    server.down = true;
+    assert.equal(await ticket.commit(), false);
+    const lost = consumeCalls()[0].body;
+    server.down = false;
+    if (reached) {
+      // The request reached the server, only the answer was lost.
+      server.ops.set(lost.opId, { free: 2, paid: 0 });
+      server.free = 3;
+    }
+    const more = [...pages, page({ doc: 's1', index: 2 })];
+    const again = await authorize(session, more, 'download');
+    assert.equal(await again.commit(), true);
+    assert.equal(server.free, 2, `three pages in all (reached: ${reached})`);
+    assert.equal(again.pages, 3);
+    assert.deepEqual(again.charged, { free: 3, paid: 0 });
+    // The lost charge again with its own id, then the added page alone.
+    assert.deepEqual(consumeCalls().slice(-2).map((c) => [c.body.opId === lost.opId, c.body.pages]), [[true, 2], [false, 1]]);
+  }
+});
+
 test('pages already paid for are exported offline at no cost', async () => {
   const session = { name: 'a.pdf' };
   const pages = [page(), page({ doc: 's1', index: 1 })];
