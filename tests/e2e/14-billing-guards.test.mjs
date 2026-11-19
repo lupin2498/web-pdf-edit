@@ -7,6 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, account, openDoc, touchDoc, pressInDoc, downloadCount, waitNewDownload, unzipDownload, quota, appErrors } from './launch.mjs';
+import { pdfText, hasPoppler } from '../unit/helpers.mjs';
 
 const ITEM = `${ACTIVE} .org-item`;
 let server;
@@ -119,6 +120,19 @@ test('printing: the pages reach the print area only after the charge', async () 
   await page.waitForFunction(() => window.__printed >= 3, null, { timeout: 20000 });
   await page.waitForFunction(() => document.getElementById('print-container').children.length === 0, null, { timeout: 20000 });
   assert.equal(await free(page), 21);
+});
+
+test("the browser's own Print command prints none of the document", { skip: !hasPoppler() && 'needs pdftotext (poppler-utils)' }, async () => {
+  const { page } = ctx;
+  await page.click('.tab:has-text("standard.pdf")');
+  await page.waitForSelector(`${ACTIVE} .textLayer span`, { timeout: 15000 });
+  // Printed by the browser (print media): the open, changed document must
+  // not appear, only the app's own print prepares pages.
+  const pdf = await page.pdf({ printBackground: true });
+  fs.writeFileSync(path.join(OUT, '14-browser-print.pdf'), pdf);
+  const text = pdfText(pdf);
+  assert.doesNotMatch(text, /Image page|quick brown fox/i, text.slice(0, 200));
+  assert.equal(text.trim(), '');
 });
 
 test('no errors were logged', () => {
