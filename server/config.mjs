@@ -192,6 +192,10 @@ export function loadConfig(env = process.env) {
     if (bankEnabled && bankAccount === EXAMPLE_BANK_ACCOUNT) left.push('BANK_ACCOUNT');
     if (siteUrl && exampleHost(siteUrl)) left.push('SITE_URL');
     if (left.length) throw new Error(`${left.join(' and ')} still ${left.length > 1 ? 'have' : 'has'} the sample value of .env.example: set the real value before running in production`);
+    // Without it the pages only have relative addresses (canonical, sharing
+    // previews), and behind a proxy that does not pass the Host header PayPal
+    // sends buyers back to the proxy's internal address.
+    if (!siteUrl) config.warnings.push('SITE_URL is not set: search engines and sharing previews get relative page addresses, and PayPal returns buyers to the address the request came in on');
   }
   if (/@example\.(com|org|net)$/i.test(config.contactEmail)) config.warnings.push('CONTACT_EMAIL is still the sample address of .env.example');
   if (bankEnabled && config.payments.bank.accountName === EXAMPLE_BANK_ACCOUNT_NAME) config.warnings.push('BANK_ACCOUNT_NAME is still the sample name of .env.example');

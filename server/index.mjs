@@ -45,7 +45,7 @@ server.listen(config.port, config.host, () => {
   if (bank.enabled && !(bank.sepayApiKey || bank.sepayWebhookSecret)) console.log('  bank transfers are confirmed by hand in /admin (set SEPAY_API_KEY for automatic confirmation)');
   console.log(`  ads: ${config.ads.adsenseClient ? `AdSense ${config.ads.adsenseClient}` : Object.keys(config.ads.customSlots).length ? 'custom network' : config.ads.house ? 'house ads only' : 'off'}`);
   if (!config.adminToken) console.log('  admin page is off (set ADMIN_TOKEN to enable /admin)');
-  if (!config.siteUrl) console.log('  SITE_URL is not set: canonical links, sitemap and PayPal return URLs use the request host');
+  if (!config.siteUrl && !config.warnings.some((w) => w.startsWith('SITE_URL'))) console.log('  SITE_URL is not set: the pages link to relative addresses; the sitemap and PayPal return URLs use the request host');
   if (config.payments.test.enabled) console.warn('  WARNING: PAYMENTS_TEST_MODE is on - orders can be completed without paying. Never use this in production.');
   for (const w of config.warnings) console.warn(`  WARNING: ${w}`);
 });

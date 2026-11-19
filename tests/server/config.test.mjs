@@ -107,6 +107,8 @@ describe('loadConfig', () => {
     const real = loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', SITE_URL: 'https://pdf.mysite.vn', NODE_ENV: 'production' });
     assert.deepEqual(real.warnings, ['CONTACT_EMAIL is still the sample address of .env.example', 'BANK_ACCOUNT_NAME is still the sample name of .env.example']);
     assert.deepEqual(loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', BANK_ACCOUNT_NAME: 'TRAN THI B', SITE_URL: 'https://pdf.mysite.vn', CONTACT_EMAIL: 'hotro@mysite.vn', NODE_ENV: 'production' }).warnings, []);
+    // SITE_URL left out: relative page addresses and PayPal returns that follow the Host header.
+    assert.match(loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', BANK_ACCOUNT_NAME: 'TRAN THI B', SITE_URL: '', CONTACT_EMAIL: 'hotro@mysite.vn', NODE_ENV: 'production' }).warnings.join('\n'), /^SITE_URL is not set/);
     // Outside production (tests, trying it out) the samples are fine.
     assert.equal(loadConfig(sample).payments.bank.account, '0123456789');
   });
