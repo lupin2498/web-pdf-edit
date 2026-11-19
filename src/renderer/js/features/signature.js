@@ -1,5 +1,5 @@
 // Signatures (draw / type / image) and stamps.
-import { h, clear, uid, hexToRgb, rgbToHex } from '../ui/dom.js';
+import { h, clear, uid, hexToRgb, rgbToHex, basename } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { openDialog, alertDialog, toast, promptDialog } from '../ui/dialogs.js';
 import { prepareImageFile, canvasToBytes } from '../doc/image-tools.js';
@@ -141,8 +141,12 @@ async function createSignature(doc) {
   const pickImg = h('button', { class: 'btn small', onclick: async () => {
     const p = await window.api.dialog.open({ filters: [{ name: t('filter.images'), extensions: IMAGE_EXTENSIONS }] });
     if (!p.length) return;
-    imageSig = await prepareImageFile(await window.api.file.read(p[0]), p[0]);
-    imgLabel.textContent = p[0];
+    try {
+      imageSig = await prepareImageFile(await window.api.file.read(p[0]), p[0]);
+      imgLabel.textContent = basename(p[0]);
+    } catch (e) {
+      alertDialog(t('error.imageFailed', { message: errorMessage(e) }));
+    }
   } }, t('marks.chooseImage'));
   const panes = {
     draw: h('div', null, pad, h('div', { class: 'form-inline' }, h('span', null, t('props.color')), colorInput, h('span', null, t('props.width')), widthInput, clearBtn)),

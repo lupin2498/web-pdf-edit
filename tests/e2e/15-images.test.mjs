@@ -157,6 +157,50 @@ test('without OffscreenCanvas thumbnails, images, conversion and compression sti
   }
 });
 
+test('an image the browser cannot read is reported in the page language, wherever it is picked', async () => {
+  const { page } = ctx;
+  const broken = path.join(OUT, '15-broken.png');
+  fs.writeFileSync(broken, Buffer.from('this is not really a PNG file'));
+  const expectAlert = async () => {
+    await page.waitForFunction(() => [...document.querySelectorAll('.modal')].some((m) => /không đọc được ảnh/.test(m.textContent)), null, { timeout: 15000 });
+    const text = await page.evaluate(() => [...document.querySelectorAll('.modal')].map((m) => m.textContent).find((x) => /không đọc được ảnh/.test(x)));
+    assert.doesNotMatch(text, /could not be decoded|InvalidStateError/i);
+    // Close the alert (the top-most dialog).
+    await page.click('.modal-backdrop >> nth=-1 >> .btn.primary');
+  };
+  // Images to PDF.
+  await page.click('.tab-home');
+  await queueDialog(page, [broken]);
+  await page.click('.home-card[data-action="images"]');
+  await page.waitForSelector('.modal .btn.primary');
+  await page.click('.modal .btn.primary');
+  await expectAlert();
+  // Background image of the pages.
+  await openDoc(page, path.join(FIXTURES, 'images.pdf'));
+  await page.click('.ribbon-tab[data-rtab="edit"]');
+  await page.click('.rb-btn[data-cmd="background"]');
+  await page.click('.menu-item >> nth=0');
+  await page.waitForSelector('.modal .btn.small');
+  await queueDialog(page, [broken]);
+  await page.click('.modal .btn.small');
+  await expectAlert();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal', { state: 'detached' });
+  // Picture signature.
+  await page.click('.ribbon-tab[data-rtab="comment"]');
+  await page.click('.rb-btn[data-cmd="signature"]');
+  await page.click('.menu-item >> nth=-1');
+  await page.waitForSelector('.modal .seg button');
+  await page.click('.modal .seg button >> nth=2');
+  await queueDialog(page, [broken]);
+  await page.click('.modal .btn.small:visible');
+  await expectAlert();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal', { state: 'detached' });
+  await page.click('.ribbon-tab[data-rtab="home"]');
+});
+
 test('no errors were logged', () => {
-  assert.deepEqual(appErrors(ctx.logs), []);
+  // The unreadable test image is logged once by Images to PDF.
+  assert.deepEqual(appErrors(ctx.logs).filter((l) => !/Cannot read the image/.test(l)), []);
 });

@@ -216,7 +216,15 @@ export async function prepareImageFile(bytes, fileName = '') {
   const blob = new Blob([bytes], { type: mime });
   // Browsers decode with the EXIF orientation applied (as they show it), so
   // width/height are those of the upright picture.
-  const bmp = await createImageBitmap(blob);
+  let bmp;
+  try {
+    bmp = await createImageBitmap(blob);
+  } catch {
+    // A damaged file, or a format this browser cannot read (TIFF outside Safari).
+    const err = new Error(`Cannot read the image ${fileName}`);
+    err.code = 'imageUnsupported';
+    throw err;
+  }
   const width = bmp.width;
   const height = bmp.height;
   let outBytes = bytes;

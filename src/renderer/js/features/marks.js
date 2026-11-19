@@ -65,8 +65,12 @@ async function openMarkDialog(doc, kind) {
     const pick = h('button', { class: 'btn small', onclick: async () => {
       const p = await window.api.dialog.open({ filters: [{ name: t('filter.images'), extensions: IMAGE_EXTENSIONS }] });
       if (!p.length) return;
-      image = await prepareImageFile(await window.api.file.read(p[0]), p[0]);
-      imgName.textContent = basename(p[0]);
+      try {
+        image = await prepareImageFile(await window.api.file.read(p[0]), p[0]);
+        imgName.textContent = basename(p[0]);
+      } catch (e) {
+        alertDialog(t('error.imageFailed', { message: errorMessage(e) }));
+      }
     } }, t('marks.chooseImage'));
     const textBox = h('div', null, row(t('marks.text'), text), h('div', { class: 'form-grid three' }, row(t('props.font'), font), row(t('props.size'), size), row(t('props.color'), color)), h('label', { class: 'check' }, bold, t('props.bold')));
     const imageBox = h('div', { class: 'hidden' }, h('div', { class: 'form-inline' }, pick, imgName), row(t('marks.scale'), scale));
@@ -94,8 +98,12 @@ async function openMarkDialog(doc, kind) {
     const pick = h('button', { class: 'btn small', onclick: async () => {
       const p = await window.api.dialog.open({ filters: [{ name: t('filter.images'), extensions: IMAGE_EXTENSIONS }] });
       if (!p.length) return;
-      image = await prepareImageFile(await window.api.file.read(p[0]), p[0]);
-      imgName.textContent = basename(p[0]);
+      try {
+        image = await prepareImageFile(await window.api.file.read(p[0]), p[0]);
+        imgName.textContent = basename(p[0]);
+      } catch (e) {
+        alertDialog(t('error.imageFailed', { message: errorMessage(e) }));
+      }
     } }, t('marks.chooseImage'));
     content = [h('div', { class: 'form-grid' }, row(t('marks.color'), color), row(t('marks.opacity'), opacity)), h('div', { class: 'form-inline' }, pick, imgName), pages.el];
     collect = () => {
