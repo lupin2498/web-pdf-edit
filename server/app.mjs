@@ -216,7 +216,10 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
   // ------------------------------------------------------------------ API
 
   async function api(ctx) {
-    const { req, res, path: p } = ctx;
+    const { req, res } = ctx;
+    // A trailing slash is ignored: webhook addresses are typed by hand in the
+    // provider's dashboard ("/api/pay/sepay/webhook/" must not be a 404).
+    const p = ctx.path.length > 5 ? ctx.path.replace(/\/+$/, '') : ctx.path;
     const method = req.method;
 
     if (p === '/api/me' && method === 'GET') {

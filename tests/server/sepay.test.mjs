@@ -76,6 +76,17 @@ describe('SePay webhook with an API key', () => {
     assert.equal(o.paidAt, clock());
   });
 
+  test('the webhook address also works with a trailing slash', async () => {
+    const { c, order } = await bankOrder(srv);
+    const r = await srv.client().request('POST', '/api/pay/sepay/webhook/', {
+      body: JSON.stringify(tx({ content: order.code, amount: 39000 })),
+      headers: { 'content-type': 'application/json', authorization: 'Apikey sepay-key-123' },
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { success: true, status: 'paid' });
+    assert.equal((await me(c)).credits, 100);
+  });
+
   test('the same notification twice credits once', async () => {
     const { c, order } = await bankOrder(srv, 'p20');
     const body = tx({ content: order.code, amount: 10000 });
