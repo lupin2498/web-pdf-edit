@@ -31,7 +31,11 @@
 - [ ] Đề xuất cho chủ dự án (chưa làm vì là quyết định kinh doanh): giới hạn trang miễn phí theo IP mặc định 100/ngày cho phép mở cửa sổ ẩn danh để lấy thêm trang; chuyển khoản thiếu rồi bù không tự cộng dồn; chuyển thừa không được đánh dấu cần xem.
 
 ## Ghi nhanh
-- (trống)
+- Đợt mở rộng (không giới hạn thời gian): lỗi mới tìm thấy và đã sửa: ảnh EXIF xoay (dc430d8), thiếu OffscreenCanvas trên Safari < 16.4 (dee0d17), giá trị mẫu .env trong production (d2ffe86), nút chỉ có biểu tượng không có tên (b16940a), vùng an toàn tai thỏ (a709fea), tìm kiếm chữ tổ hợp NFD (003582c), ảnh không đọc được (f4647fe), cộng trang hai lần ở trang quản trị (3caf1cc).
+- CI run 9 đỏ vì test quảng cáo AdSense nhảy thẳng xuống cuối trang (site có `scroll-behavior: smooth`): cuộn từng đoạn bằng `scrollTo({ behavior: 'instant' })` (0ac9d1a). Kho artifact của repo đã đầy: bước upload để `continue-on-error`, giữ 3 ngày.
+- Giả lập vùng an toàn: CDP `Emulation.setSafeAreaInsetsOverride` chạy được trên Chromium của máy cloud.
+- Ảnh thử (CMYK, 16 bit, xen kẽ, bảng màu trong suốt, GIF, WebP, BMP) đều ra đúng màu; TIFF thì Chromium không đọc được (chỉ báo lỗi rõ).
+- Sinh PDF có lớp chữ NFD bằng pdf-lib không được (fontkit tự ghép dấu); sửa ToUnicode thủ công thì pdf.js tính độ rộng mục chữ khác → chỉ giữ unit test cho tìm kiếm NFD.
 
 ## Nhật ký
 - 2026-11-19 | nhánh ccr-fb72b1a3-sbp81b | phạm vi: 3 lỗi lọt (mất mạng, nhân bản, window.__app) + săn lỗi tính tiền/thanh toán/bảo mật | unit 45/45, API 133/133, e2e 130/130 | sửa 11 lỗi (2 nghiêm trọng, 3 cao) | 0 lần đỏ do môi trường | ~1 giờ
