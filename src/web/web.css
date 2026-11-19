@@ -6,6 +6,8 @@
   --font-ui: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
   --accent: #3563ff;
   --accent-hover: #2a52e6;
+  /* Accent-coloured text (selected tab and tool): readable on its backgrounds (WCAG AA). */
+  --accent-ink: #2650e0;
   --accent-2: #7a4dff;
   --titlebar: #151d33;
   --gold: #ffd166;
@@ -14,6 +16,7 @@
 :root[data-theme='dark'] {
   --accent: #5b82ff;
   --accent-hover: #7a9aff;
+  --accent-ink: #8aa6ff;
   --titlebar: #0d121f;
 }
 
@@ -1255,4 +1258,11 @@ body {
 }
 .toasts {
   bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ---------------------------------------------------------------- selected states */
+
+.ribbon-tab.active,
+.rb-btn.active {
+  color: var(--accent-ink);
 }
