@@ -223,6 +223,39 @@ test('a bank transfer reported by SePay completes the order in the open dialog',
   await waitQuota(page, bankCredits + 100);
 });
 
+test('a transfer that reaches the bank after the order ran out still completes it in the open dialog', async () => {
+  // The server's clock can be moved on: the order (60 minutes) runs out
+  // while the buyer's transfer is still on its way between banks.
+  let late = 0;
+  const srv = await startServer(ENV, { clock: () => Date.now() + late });
+  const other = await launchApp({ server: srv });
+  try {
+    const { page } = other;
+    await page.click('.buy-btn');
+    await page.waitForSelector(`${paywall} .pw-pack.active`);
+    await page.click(`${paywall} .pw-method[data-provider="bank"]`);
+    await page.click(`${paywall} [data-id="pay"]`);
+    await page.waitForSelector(`${paywall} .pw-qr svg`);
+    const code = (await page.textContent(`${paywall} .pw-row.code .pw-row-value`)).trim();
+    late = 61 * 60 * 1000;
+    await page.waitForSelector(`${paywall} .pw-status.expired`, { timeout: 15000 });
+    // The buyer who already paid is told not to pay a second time.
+    assert.match(await page.textContent(`${paywall} .pw-status`), /đừng chuyển lại/);
+    const res = await sepayWebhook(
+      srv,
+      { id: 92800, gateway: 'MBBank', transactionDate: '2026-11-12 11:01:00', accountNumber: '0123456789', code: null, content: `${code} chuyen tien`, transferType: 'in', transferAmount: 39000, accumulated: 1000000, subAccount: null, referenceCode: 'FT124', description: '' },
+      SEPAY_KEY,
+    );
+    assert.equal(res.status, 200);
+    await page.waitForSelector(`${paywall} .pw-success`, { timeout: 15000 });
+    assert.equal((await account(page)).credits, 100);
+    assert.deepEqual(appErrors(other.logs), []);
+  } finally {
+    await other.close();
+    await srv.close();
+  }
+});
+
 test('the restore code brings the purchased pages to another browser', async () => {
   const { page } = ctx;
   await page.click('.quota-pill');

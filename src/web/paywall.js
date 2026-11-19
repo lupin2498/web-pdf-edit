@@ -261,14 +261,17 @@ async function runPaywall(need, packId = null) {
     );
 
   const watchOrder = (order, statusEl) => {
+    let ended = false;
     const tick = async () => {
       if (closed) return;
       try {
         const data = await billing.getOrder(order.id);
         if (closed || currentOrder !== order) return;
         if (data.order.status === 'paid') return renderSuccess(data.order.pages);
-        if (data.order.status === 'expired' || data.order.status === 'cancelled') {
-          stopTimers();
+        // A transfer sent in time can reach the bank after the order ran
+        // out: it still completes the order, so the dialog keeps watching.
+        if (!ended && (data.order.status === 'expired' || data.order.status === 'cancelled')) {
+          ended = true;
           statusEl.className = 'pw-status expired';
           clear(statusEl).append(icon('info'), h('span', null, t('pay.expired')));
         }
