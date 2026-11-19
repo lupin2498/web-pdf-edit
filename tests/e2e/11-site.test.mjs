@@ -304,6 +304,16 @@ test('the admin page confirms a bank transfer by hand', async () => {
   assert.match(await page.textContent('.notice.ok'), new RegExp(order.code));
   assert.equal(billing.getOrder(order.id).status, 'paid');
   assert.equal(billing.getAccount(acc.id).credits, 50);
+  // Pages added by hand: a double click adds them once.
+  await page.click('.admin-tabs button:has-text("Tài khoản")');
+  await page.fill('.panel input.input', billing.getAccount(acc.id).public_id);
+  await page.click('.panel form button[type=submit]');
+  await page.waitForSelector('.panel input[type=number]');
+  await page.fill('.panel input[type=number]', '7');
+  await page.dblclick('.panel .grid-2 button[type=submit]');
+  await page.waitForSelector('.notice.ok:has-text("cộng 7 trang")');
+  await page.waitForTimeout(300);
+  assert.equal(billing.getAccount(acc.id).credits, 57);
   // Stays logged in for this tab.
   await page.reload();
   await page.waitForSelector('.stat-grid .stat');

@@ -257,10 +257,14 @@ function renderAccount(panel) {
       h('div', { class: 'field', style: 'flex:2' }, h('label', null, 'Ghi chú'), note),
       h('button', { class: 'btn btn-primary', type: 'submit' }, 'Áp dụng'),
     );
+    const apply = grant.querySelector('button[type=submit]');
     grant.addEventListener('submit', async (e) => {
       e.preventDefault();
+      // A double click or a second Enter must not add the pages twice.
+      if (apply.disabled) return;
       const n = parseInt(pages.value, 10);
       if (!Number.isInteger(n) || n === 0) return;
+      apply.disabled = true;
       try {
         await api('grant', { method: 'POST', body: { account: acc.id, pages: n, note: note.value } });
         notice = { ok: true, text: `Đã ${n > 0 ? 'cộng' : 'trừ'} ${Math.abs(n)} trang cho ${acc.id}.` };
