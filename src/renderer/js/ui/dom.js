@@ -19,6 +19,9 @@ export function h(tag, props = null, ...children) {
     }
   }
   append(el, children);
+  // Icon-only controls get their tooltip as accessible name (screen readers,
+  // voice control and tests find them by it).
+  if (props && props['data-tip'] && !props['aria-label'] && !props.title && !el.textContent.trim()) el.setAttribute('aria-label', String(props['data-tip']));
   return el;
 }
 

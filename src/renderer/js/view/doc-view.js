@@ -80,7 +80,7 @@ export class DocView {
       return b;
     };
     this.rail = h('div', { class: 'rail' }, railBtn('thumbnails', 'thumbnails', t('panel.thumbnails')), railBtn('bookmarks', 'bookmark', t('panel.bookmarks')), railBtn('comments', 'comments', t('panel.comments')), railBtn('search', 'search', t('panel.search')), railBtn('attachments', 'paperclip', t('panel.attachments')));
-    this.pageInput = h('input', { class: 'page-input', value: '1' });
+    this.pageInput = h('input', { class: 'page-input', value: '1', inputmode: 'numeric', 'aria-label': t('page.pageNumber') });
     this.pageTotal = h('span', null, '/ 0');
     this.zoomSelect = h('select', null);
     this.statusMsg = h('span', { class: 'sb-msg' });
