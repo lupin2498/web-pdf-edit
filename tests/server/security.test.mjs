@@ -133,6 +133,7 @@ describe('secure cookies', () => {
     try {
       const r = await srv.client().get('/api/me');
       assert.match(r.setCookies[0], /; Secure/);
+      assert.equal(r.headers.get('strict-transport-security'), 'max-age=15552000');
     } finally {
       await srv.close();
     }
@@ -141,8 +142,13 @@ describe('secure cookies', () => {
   test('behind a trusted proxy that terminates TLS', async () => {
     const srv = await startApp({ TRUST_PROXY: '1' });
     try {
-      assert.match((await srv.client().get('/api/me', { headers: { 'x-forwarded-proto': 'https' } })).setCookies[0], /; Secure/);
-      assert.doesNotMatch((await srv.client().get('/api/me', { headers: { 'x-forwarded-proto': 'http' } })).setCookies[0], /Secure/);
+      const https = await srv.client().get('/api/me', { headers: { 'x-forwarded-proto': 'https' } });
+      assert.match(https.setCookies[0], /; Secure/);
+      assert.equal(https.headers.get('strict-transport-security'), 'max-age=15552000');
+      const http = await srv.client().get('/api/me', { headers: { 'x-forwarded-proto': 'http' } });
+      assert.doesNotMatch(http.setCookies[0], /Secure/);
+      // Plain HTTP never gets the header (browsers would ignore it).
+      assert.equal(http.headers.get('strict-transport-security'), null);
     } finally {
       await srv.close();
     }

@@ -459,6 +459,9 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     } catch {
       return sendText(res, 400, 'Bad request');
     }
+    // Served over HTTPS (directly, through a trusted proxy or as SITE_URL
+    // says): browsers keep using HTTPS for this site.
+    if (ctx.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
     try {
       const p = ctx.path;
       if (p.startsWith('/api/')) {
