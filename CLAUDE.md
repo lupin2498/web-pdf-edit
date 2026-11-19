@@ -18,4 +18,5 @@ PDF editor in the browser (`src/renderer`, `src/core`), web layer with page mete
 ## Browser support
 - The build targets Chrome 100, Firefox 100 and Safari 15.4: esbuild lowers syntax only, not APIs. Use `createCanvas()` / `canvasBitmap()` from `src/renderer/js/doc/image-tools.js`, never `new OffscreenCanvas()` (Safari 16.4+ only).
 - Picture files go through `prepareImageFile()` (EXIF rotation, formats pdf-lib cannot embed); its errors carry `code: 'imageUnsupported'`.
+- A canvas sized to a picture or a page (not a thumbnail) comes from `drawableCanvas()`: iOS Safari silently draws nothing above 4096 x 4096 pixels, so it may return a smaller canvas (`scale`). JPEG bytes taken out of a PDF go through `jpegAsStored()` before they are decoded or handed out (PDF viewers ignore EXIF, browsers do not).
 - The editor page uses `viewport-fit=cover`: keep controls inside `env(safe-area-inset-*)` (see the end of `src/web/web.css`).
