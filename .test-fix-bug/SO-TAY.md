@@ -31,7 +31,7 @@
 - [2026-11-19] Tạo PDF có lớp chữ NFD bằng pdf-lib không được (fontkit ghép dấu kể cả khi tắt `ccmp`); sửa ToUnicode thủ công thì pdf.js tính độ rộng mục chữ khác → tìm kiếm NFD chỉ có unit test.
 
 ## Bản đồ phủ
-- Tính trang phía client (`src/web/billing.js`): unit `billing-client`; e2e 10, 13, 14 (mất mạng, bản sao trang, in, lệnh In của trình duyệt, hook test, lỗi máy chủ).
+- Tính trang phía client (`src/web/billing.js`): unit `billing-client` (kể cả mất câu trả lời rồi thêm trang); e2e 10, 13, 14 (mất mạng, bản sao trang, in, lệnh In của trình duyệt, hook test, lỗi máy chủ).
 - Máy chủ: API 134 test. Đồng thời: 20 lệnh trừ song song → đúng 5 thành công, 5 lần hoàn tất cùng một đơn thử → cộng 1 lần (đã thử tay, chưa thành test).
 - Ảnh: unit `image-orientation`, `image-shrink`; e2e 15 (EXIF khi nhúng và JPEG EXIF nằm sẵn trong PDF khi nén/xuất HTML, thiếu OffscreenCanvas, giới hạn canvas iOS cho ảnh lớn/nén/chuyển ảnh/in, ảnh hỏng ở 3 nút chọn ảnh, toast). Đã thử tay: CMYK, 16 bit, xen kẽ, bảng màu trong suốt, RGBA, GIF, WebP, BMP đều đúng; TIFF chỉ Safari đọc được.
 - Tìm kiếm/biên tập: unit `search` (NFD, hoa/thường, nguyên từ, hai mục chữ); e2e 05.
@@ -51,5 +51,5 @@
 - (trống)
 
 ## Nhật ký
-- 2026-11-19 (tiếp) | nhánh ccr-fb72b1a3-sbp81b | phạm vi: SEO/trang công khai, Docker, cấu hình, vòng đời, biểu mẫu, ảnh trong PDF, giới hạn canvas iOS, thanh toán hết hạn | unit 55, API 134, e2e 147 | sửa thêm 4 lỗi (2 cao) + 1 test cấu trúc trang | 0 lần đỏ do môi trường | ~1 giờ
+- 2026-11-19 (tiếp) | nhánh ccr-fb72b1a3-sbp81b | phạm vi: SEO/trang công khai, Docker, cấu hình, vòng đời, biểu mẫu, ảnh trong PDF, giới hạn canvas iOS, thanh toán hết hạn | unit 56, API 134, e2e 147 | sửa thêm 5 lỗi (2 cao) + 1 test cấu trúc trang | 0 lần đỏ do môi trường | ~1 giờ
 - 2026-11-19 | nhánh ccr-fb72b1a3-sbp81b | phạm vi: 3 lỗi lọt (mất mạng, nhân bản, window.__app) + đợt mở rộng toàn bộ danh mục (tính tiền, thanh toán, bảo mật, ảnh, trình duyệt cũ, truy cập, điện thoại, CI) | unit 52, API 134, e2e 140+ đều xanh | sửa 25 lỗi (2 nghiêm trọng, 6 cao) | 1 lần đỏ do test chập chờn (quảng cáo, đã làm bền), 0 do môi trường | ~2 giờ
