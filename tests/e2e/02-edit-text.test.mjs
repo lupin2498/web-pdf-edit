@@ -143,7 +143,9 @@ test('typing continues when the page re-renders during editing', async () => {
   assert.ok(texts.includes('Dòng thứ ba giữ nguyên. ABC'), texts.join('|'));
 });
 
-test('edits a paragraph of a LibreOffice document', { skip: !fs.existsSync(path.join(FIXTURES, 'libreoffice.pdf')) && 'fixture missing' }, async () => {
+test('edits a paragraph of a LibreOffice document', async (t) => {
+  // The fixture exists once before() made the fixtures (LibreOffice installed).
+  if (!fs.existsSync(path.join(FIXTURES, 'libreoffice.pdf'))) return t.skip('LibreOffice (soffice) is not installed');
   const { page } = ctx;
   await queueDialog(page, [path.join(FIXTURES, 'libreoffice.pdf')]);
   await page.keyboard.press('Control+o');
