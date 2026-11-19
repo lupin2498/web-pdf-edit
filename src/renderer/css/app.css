@@ -1687,11 +1687,14 @@ input[type='radio'] {
   box-shadow: var(--shadow);
   font-size: 13px;
   max-width: 520px;
-  pointer-events: auto;
+  pointer-events: none;
   display: flex;
   align-items: center;
   gap: 10px;
   animation: pop 0.12s ease;
+}
+.toast.has-action {
+  pointer-events: auto;
 }
 .toast.error {
   background: #b4232a;

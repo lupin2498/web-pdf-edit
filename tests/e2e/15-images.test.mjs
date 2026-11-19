@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, queueDialog, openDoc, downloadCount, waitNewDownload, unzipDownload, clearToasts, appErrors } from './launch.mjs';
+import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ROOT, ACTIVE, queueDialog, openDoc, downloadCount, waitNewDownload, unzipDownload, clearToasts, appErrors } from './launch.mjs';
 import { hasPoppler } from '../unit/helpers.mjs';
 
 const PHOTO = path.join(OUT, '15-photo-exif6.jpg');
@@ -103,6 +103,23 @@ test('a rotated photo placed on a page stays upright in the downloaded file', { 
   assert.ok(isRed(at(0.5, 0.8)), `upper part red: ${at(0.5, 0.8)}`);
   assert.ok(isBlue(at(0.5, 0.2)), `lower part blue: ${at(0.5, 0.2)}`);
   assert.deepEqual([isRed(at(0.15, 0.75)), isRed(at(0.85, 0.75))], [true, true], 'the upper half is red from left to right');
+});
+
+test('a picture can be placed right where the hint toast is shown', async () => {
+  const { page } = ctx;
+  await openDoc(page, path.join(FIXTURES, 'unicode.pdf'));
+  await clearToasts(page);
+  await queueDialog(page, [path.join(ROOT, 'tests', 'fixtures', 'sample.png')]);
+  await page.click('.rb-btn[data-cmd="addImage"]');
+  const hint = page.locator('.toast', { hasText: /Nhấp vào trang/ });
+  await hint.waitFor();
+  const b = await hint.boundingBox();
+  const pb = await pageBox(page);
+  assert.ok(b.y > pb.y && b.y + b.height < pb.y + pb.height, 'the hint lies over the page');
+  // The hint does not swallow the click: the picture is placed under it.
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'image'), null, { timeout: 5000 });
+  assert.equal(await page.$eval('.toasts', (e) => e.getAttribute('aria-live')), 'polite');
 });
 
 test('without OffscreenCanvas thumbnails, images, conversion and compression still work', async () => {

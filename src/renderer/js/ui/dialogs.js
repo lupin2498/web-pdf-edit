@@ -218,14 +218,17 @@ export async function withBusy(label, fn) {
 let toastsEl = null;
 export function toast(message, { type = 'info', timeout = 3200, action = null } = {}) {
   if (!toastsEl) {
-    toastsEl = h('div', { class: 'toasts' });
+    // Read out by screen readers as it changes.
+    toastsEl = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
     document.body.appendChild(toastsEl);
   }
   // The same message again replaces the previous toast instead of stacking.
   for (const old of toastsEl.querySelectorAll(`.toast.${type}`)) {
     if (old.firstChild && old.firstChild.textContent === message) old.remove();
   }
-  const el = h('div', { class: `toast ${type}` }, h('span', null, message));
+  // Only a toast with a button takes clicks; the others let clicks through to
+  // the page below ("click on the page to place the picture").
+  const el = h('div', { class: `toast ${type} ${action ? 'has-action' : ''}` }, h('span', null, message));
   if (action) el.appendChild(h('button', { onclick: () => { action.onClick(); el.remove(); } }, action.label));
   toastsEl.appendChild(el);
   setTimeout(() => el.remove(), timeout);
