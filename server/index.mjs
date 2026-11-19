@@ -47,6 +47,7 @@ server.listen(config.port, config.host, () => {
   if (!config.adminToken) console.log('  admin page is off (set ADMIN_TOKEN to enable /admin)');
   if (!config.siteUrl) console.log('  SITE_URL is not set: canonical links, sitemap and PayPal return URLs use the request host');
   if (config.payments.test.enabled) console.warn('  WARNING: PAYMENTS_TEST_MODE is on - orders can be completed without paying. Never use this in production.');
+  for (const w of config.warnings) console.warn(`  WARNING: ${w}`);
 });
 
 function shutdown() {

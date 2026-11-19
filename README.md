@@ -129,7 +129,7 @@ Test giao diện điều khiển trình chỉnh sửa qua `window.__app` và `wi
 ## Lưu ý
 
 - Việc chỉnh sửa diễn ra trong trình duyệt nên giới hạn trang được kiểm soát ở phía người dùng và máy chủ; người rành kỹ thuật vẫn có thể can thiệp mã trên trình duyệt của họ. Đây là đánh đổi để tệp không phải tải lên máy chủ.
-- `PAYMENTS_TEST_MODE` cho phép hoàn tất đơn không cần trả tiền; máy chủ từ chối khởi động nếu bật nó cùng `NODE_ENV=production` (image Docker đặt sẵn `NODE_ENV=production`).
+- `PAYMENTS_TEST_MODE` cho phép hoàn tất đơn không cần trả tiền; máy chủ từ chối khởi động nếu bật nó cùng `NODE_ENV=production` (image Docker đặt sẵn `NODE_ENV=production`). Tương tự khi `SITE_URL` hoặc `BANK_ACCOUNT` còn là giá trị mẫu của `.env.example`; email liên hệ và tên chủ tài khoản mẫu thì được cảnh báo lúc khởi động.
 - Đứng sau reverse proxy mà quên `TRUST_PROXY`, mọi người dùng chung địa chỉ của proxy và chung giới hạn trang miễn phí theo IP; máy chủ ghi một cảnh báo khi thấy tình huống này.
 - Chính sách bảo mật và điều khoản trong `src/site/content.mjs` là bản mẫu — hãy rà soát cho phù hợp trước khi chạy thật (AdSense yêu cầu trang có chính sách bảo mật nêu việc dùng cookie quảng cáo).
 

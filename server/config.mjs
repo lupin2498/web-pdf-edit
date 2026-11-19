@@ -14,6 +14,10 @@ export const DEFAULT_PACKS = [
 
 export const AD_PLACEMENTS = ['landing_top', 'landing_mid', 'landing_bottom', 'app_home', 'app_side'];
 
+// Sample values of .env.example that must not reach a production server.
+const EXAMPLE_BANK_ACCOUNT = '0123456789';
+const EXAMPLE_BANK_ACCOUNT_NAME = 'NGUYEN VAN A';
+
 function bool(v, def = false) {
   if (v === undefined || v === null || v === '') return def;
   return /^(1|true|yes|on)$/i.test(String(v).trim());
@@ -173,11 +177,24 @@ export function loadConfig(env = process.env) {
     logRequests: bool(env.LOG_REQUESTS, false),
   };
 
+  const production = String(env.NODE_ENV || '').trim() === 'production';
   // Test payments give pages away: a production server refuses to start
   // with them (NODE_ENV=production, as in the Docker image).
-  if (config.payments.test.enabled && String(env.NODE_ENV || '').trim() === 'production') {
+  if (config.payments.test.enabled && production) {
     throw new Error('PAYMENTS_TEST_MODE lets anyone complete orders without paying; it cannot be used with NODE_ENV=production');
   }
+  // Values copied unchanged from .env.example: buyers would transfer money to
+  // the sample account, or PayPal would send them back to example.com.
+  const exampleHost = (u) => /(^|\.)example\.(com|org|net)$/i.test(new URL(u).hostname);
+  config.warnings = [];
+  if (production) {
+    const left = [];
+    if (bankEnabled && bankAccount === EXAMPLE_BANK_ACCOUNT) left.push('BANK_ACCOUNT');
+    if (siteUrl && exampleHost(siteUrl)) left.push('SITE_URL');
+    if (left.length) throw new Error(`${left.join(' and ')} still ${left.length > 1 ? 'have' : 'has'} the sample value of .env.example: set the real value before running in production`);
+  }
+  if (/@example\.(com|org|net)$/i.test(config.contactEmail)) config.warnings.push('CONTACT_EMAIL is still the sample address of .env.example');
+  if (bankEnabled && config.payments.bank.accountName === EXAMPLE_BANK_ACCOUNT_NAME) config.warnings.push('BANK_ACCOUNT_NAME is still the sample name of .env.example');
 
   // Packs that can actually be bought with the enabled payment methods.
   config.providers = [];

@@ -99,9 +99,21 @@ describe('loadConfig', () => {
     assert.equal(loadConfig({ PAYPAL_CLIENT_ID: 'a', PAYPAL_CLIENT_SECRET: 'b', PAYPAL_ENV: 'Sandbox' }).payments.paypal.apiBase, 'https://api-m.sandbox.paypal.com');
   });
 
+  test('sample values of .env.example are refused in production', () => {
+    const sample = { BANK_CODE: 'MB', BANK_ACCOUNT: '0123456789', BANK_ACCOUNT_NAME: 'NGUYEN VAN A', SITE_URL: 'https://pdf.example.com', CONTACT_EMAIL: 'hotro@example.com' };
+    assert.throws(() => loadConfig({ ...sample, NODE_ENV: 'production' }), /BANK_ACCOUNT and SITE_URL still have the sample value/);
+    assert.throws(() => loadConfig({ ...sample, SITE_URL: 'https://pdf.mysite.vn', NODE_ENV: 'production' }), /BANK_ACCOUNT still has the sample value/);
+    assert.throws(() => loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', NODE_ENV: 'production' }), /SITE_URL still has the sample value/);
+    const real = loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', SITE_URL: 'https://pdf.mysite.vn', NODE_ENV: 'production' });
+    assert.deepEqual(real.warnings, ['CONTACT_EMAIL is still the sample address of .env.example', 'BANK_ACCOUNT_NAME is still the sample name of .env.example']);
+    assert.deepEqual(loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', BANK_ACCOUNT_NAME: 'TRAN THI B', SITE_URL: 'https://pdf.mysite.vn', CONTACT_EMAIL: 'hotro@mysite.vn', NODE_ENV: 'production' }).warnings, []);
+    // Outside production (tests, trying it out) the samples are fine.
+    assert.equal(loadConfig(sample).payments.bank.account, '0123456789');
+  });
+
   test('test payments are refused in production', () => {
     assert.throws(() => loadConfig({ ...BANK_ENV, PAYMENTS_TEST_MODE: '1', NODE_ENV: 'production' }), /PAYMENTS_TEST_MODE.*NODE_ENV=production/);
-    assert.deepEqual(loadConfig({ ...BANK_ENV, PAYMENTS_TEST_MODE: '0', NODE_ENV: 'production' }).providers, ['bank']);
+    assert.deepEqual(loadConfig({ ...BANK_ENV, BANK_ACCOUNT: '1903456789012', PAYMENTS_TEST_MODE: '0', NODE_ENV: 'production' }).providers, ['bank']);
     assert.deepEqual(loadConfig({ PAYMENTS_TEST_MODE: '1', NODE_ENV: 'development' }).providers, ['test']);
   });
 
