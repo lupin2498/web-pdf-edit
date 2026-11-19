@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, account, openDoc, touchDoc, pressInDoc, downloadCount, waitNewDownload, unzipDownload, quota, appErrors } from './launch.mjs';
+import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, account, openDoc, touchDoc, pressInDoc, downloadCount, waitNewDownload, unzipDownload, quota, appErrors, queueDialog, fileUrl } from './launch.mjs';
 import { pdfText, hasPoppler } from '../unit/helpers.mjs';
 
 const ITEM = `${ACTIVE} .org-item`;
@@ -162,6 +162,50 @@ test('a payment provider error is explained in the page language', async () => {
   } finally {
     await context.unroute('**/api/orders');
   }
+});
+
+test('pages inserted twice from one file, a replaced page and a file merged twice are all charged', async () => {
+  const { page } = ctx;
+  const url = fileUrl(path.join(FIXTURES, 'standard.pdf'));
+  // The same 3-page file inserted twice (as when it is dropped on the document).
+  await page.click('.tab:has-text("standard.pdf")');
+  let start = await free(page);
+  await page.evaluate(async (u) => {
+    const doc = window.__app.activeDoc;
+    const bytes = new Uint8Array(await (await fetch(u)).arrayBuffer());
+    await window.__app.features.pages.insertPdfBytes(doc, bytes.slice(), 'standard.pdf', 0);
+    await window.__app.features.pages.insertPdfBytes(doc, bytes.slice(), 'standard.pdf', 0);
+  }, url);
+  // One page replaced by page 1 of the same file.
+  await queueDialog(page, [path.join(FIXTURES, 'standard.pdf')]);
+  await page.evaluate(() => {
+    const doc = window.__app.activeDoc;
+    window.__app.features.pages.replace(doc, [doc.session.state.pages.at(-1).uid]);
+  });
+  await page.waitForSelector('.modal input.input');
+  await page.fill('.modal input.input', '1');
+  await page.click('.modal .btn.primary');
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages.length === 12);
+  let before = downloadCount(ctx, 'standard.pdf');
+  await page.click('.download-btn');
+  await waitNewDownload(ctx, 'standard.pdf', before);
+  await waitQuota(page, start - 7);
+  assert.equal(await free(page), start - 7);
+  // The same file merged twice: a new 2-page document. (A file that was
+  // not downloaded in this browser: a download replaces the kept copy.)
+  start = await free(page);
+  const one = fileUrl(path.join(FIXTURES, 'unicode.pdf'));
+  await page.evaluate((u) => window.__app.features.combine.open(window.__app, { paths: [u, u] }), one);
+  await page.waitForFunction(() => document.querySelectorAll('.modal .file-row').length === 2);
+  await page.click('.modal .btn.primary');
+  await page.waitForFunction(() => window.__app.activeDoc?.session.state.pages.length === 2, null, { timeout: 20000 });
+  const name = await page.evaluate(() => window.__app.activeDoc.session.name);
+  before = downloadCount(ctx, name);
+  await page.click('.download-btn');
+  const file = await waitNewDownload(ctx, name, before);
+  assert.equal(await pageCount(file), 2);
+  await waitQuota(page, start - 2);
+  assert.equal(await free(page), start - 2);
 });
 
 test("the browser's own Print command prints none of the document", { skip: !hasPoppler() && 'needs pdftotext (poppler-utils)' }, async () => {
