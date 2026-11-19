@@ -257,6 +257,8 @@ describe('generated files', () => {
       try {
         const page = await srv.raw({ path: '/' });
         assert.equal(page.headers['content-security-policy'], "frame-ancestors 'self'", JSON.stringify(env));
+        // Pages without third-party code keep the strict policy.
+        for (const p of ['/admin/', '/pay/done/']) assert.match((await srv.raw({ path: p })).headers['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/, p);
         if (env.GA_MEASUREMENT_ID) assert.match(page.body.toString(), /googletagmanager\.com\/gtag\/js\?id=G-ABC1234/);
         if (env.ADS_CUSTOM_HEAD) assert.match(page.body.toString(), /ads\.example\/x\.js/);
       } finally {

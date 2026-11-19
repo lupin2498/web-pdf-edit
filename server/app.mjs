@@ -81,6 +81,9 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     },
   });
   const csp = hasThirdParty(config) ? "frame-ancestors 'self'" : STRICT_CSP;
+  // The admin and payment pages never load ad or analytics code, so they keep
+  // the strict policy: the admin token lives in that page's storage.
+  const cspFor = (p) => (p.startsWith('/admin') || p.startsWith('/pay/') ? STRICT_CSP : csp);
 
   const hashIp = (ip) => (ip ? crypto.createHmac('sha256', secret).update(`ip:${ip}`).digest('base64url').slice(0, 22) : null);
 
@@ -481,7 +484,7 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
       } else if (p === '/sitemap.xml') {
         sendText(res, 200, sitemapXml(ctx), 'application/xml; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
       } else {
-        res.setHeader('Content-Security-Policy', csp);
+        res.setHeader('Content-Security-Policy', cspFor(p));
         if (!statics.serve(req, res, p)) {
           if (!statics.serve(req, res, '/404.html', { status: 404 })) sendText(res, 404, 'Not found');
         }
