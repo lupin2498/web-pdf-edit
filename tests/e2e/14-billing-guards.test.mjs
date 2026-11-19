@@ -122,6 +122,48 @@ test('printing: the pages reach the print area only after the charge', async () 
   assert.equal(await free(page), 21);
 });
 
+test('a charge the server refuses (rate limit) hands nothing over and says why in the page language', async () => {
+  const { page, context } = ctx;
+  await page.click('.tab:has-text("images.pdf")');
+  await touchDoc(page);
+  await page.evaluate(() => window.__app.activeDoc.session.insertBlank(0, 595, 842, 1));
+  await context.route('**/api/usage/consume', (route) => route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'rate_limited', message: 'Too many requests, please try again later' }) }));
+  const before = downloadCount(ctx, 'images.pdf');
+  try {
+    await page.click('.download-btn');
+    await page.waitForSelector('.modal', { timeout: 15000 });
+    const text = await page.textContent('.modal');
+    assert.match(text, /thao tác quá nhiều lần/);
+    assert.doesNotMatch(text, /Too many requests/);
+    await page.click('.modal .btn.primary');
+  } finally {
+    await context.unroute('**/api/usage/consume');
+  }
+  await page.waitForTimeout(300);
+  assert.equal(downloadCount(ctx, 'images.pdf'), before);
+  assert.equal(await free(page), 21);
+});
+
+test('a payment provider error is explained in the page language', async () => {
+  const { page, context } = ctx;
+  await context.route('**/api/orders', (route) =>
+    route.request().method() === 'POST' ? route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'provider_error', message: 'PayPal is not available right now' }) }) : route.continue(),
+  );
+  try {
+    await page.click('.buy-btn');
+    await page.waitForSelector('.modal.paywall [data-id="pay"]');
+    await page.click('.modal.paywall [data-id="pay"]');
+    await page.waitForSelector('.modal.paywall .pw-error', { timeout: 15000 });
+    const text = await page.textContent('.modal.paywall .pw-error');
+    assert.match(text, /Cổng thanh toán đang tạm thời không dùng được/);
+    assert.doesNotMatch(text, /PayPal is not available/);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.modal.paywall', { state: 'detached' });
+  } finally {
+    await context.unroute('**/api/orders');
+  }
+});
+
 test("the browser's own Print command prints none of the document", { skip: !hasPoppler() && 'needs pdftotext (poppler-utils)' }, async () => {
   const { page } = ctx;
   await page.click('.tab:has-text("standard.pdf")');
@@ -136,8 +178,9 @@ test("the browser's own Print command prints none of the document", { skip: !has
 });
 
 test('no errors were logged', () => {
-  // Refused requests are expected while the server is unreachable.
-  assert.deepEqual(appErrors(ctx.logs).filter((l) => !/ERR_FAILED/.test(l)), []);
+  // Refused requests are expected while the server is unreachable or refuses
+  // (the editor logs the refused download).
+  assert.deepEqual(appErrors(ctx.logs).filter((l) => !/ERR_FAILED|status of (429|502)|Error: Too many requests/.test(l)), []);
 });
 
 test('a server not started by the tests gives the editor no test handles', async () => {

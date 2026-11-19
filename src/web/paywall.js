@@ -4,7 +4,7 @@ import qrcode from 'qrcode-generator';
 import { h, clear } from '../renderer/js/ui/dom.js';
 import { icon } from '../renderer/js/ui/icons.js';
 import { openDialog, toast, promptDialog } from '../renderer/js/ui/dialogs.js';
-import { t, getLanguage, formatDate } from '../renderer/js/i18n.js';
+import { t, getLanguage, formatDate, errorMessage } from '../renderer/js/i18n.js';
 import { billing, setPaywall, setOfflineNotice } from './billing.js';
 import { formatMoney, packPrice } from './config.js';
 
@@ -248,7 +248,7 @@ async function runPaywall(need, packId = null) {
       if (provider === 'bank') renderBank(data.order, data.pay);
       else renderTest(data.order);
     } catch (e) {
-      if (!closed) renderSelect(e.status === 0 ? t('pay.offline') : t('pay.error', { message: e.message }));
+      if (!closed) renderSelect(e.status === 0 ? t('pay.offline') : t('pay.error', { message: errorMessage(e) }));
     }
   };
 
@@ -328,7 +328,7 @@ async function runPaywall(need, packId = null) {
         const data = await billing.completeTestOrder(order.id);
         if (!closed) renderSuccess(data.order.pages);
       } catch (e) {
-        if (!closed) renderSelect(t('pay.error', { message: e.message }));
+        if (!closed) renderSelect(t('pay.error', { message: errorMessage(e) }));
       }
     });
     body.append(header(order), h('div', { class: 'pw-test' }, icon('flask'), h('div', null, h('b', null, t('pay.orderCode', { code: order.code })), h('div', { class: 'hint' }, t('pay.testNote')))), h('div', { class: 'pw-actions' }, h('div', { class: 'pw-spacer' }), h('button', { class: 'btn', type: 'button', onclick: finish }, t('common.close')), btn));
