@@ -34,9 +34,12 @@ Tệp PDF được xử lý hoàn toàn trên máy người dùng (không tải 
 | Xem, chỉnh sửa, chú thích | Miễn phí, không giới hạn |
 | Tải xuống tệp đã chỉnh sửa | Số trang của tệp |
 | In, chuyển sang Word/ảnh/văn bản/HTML, nén, trích xuất, tách | Số trang được xuất |
-| Tải lại cùng tài liệu, tải tệp chưa thay đổi | Không tính |
+| Tải lại cùng tài liệu (kể cả sau khi sửa thêm, xoay, sắp xếp trang), tải tệp chưa thay đổi | Không tính |
+| Trang nhân bản, chèn thêm, thay thế | Mỗi bản sao là một trang riêng |
 
 Trang miễn phí được dùng trước, sau đó đến trang đã mua. Thiếu trang thì hộp thoại mua gói hiện ra, gợi ý gói đủ cho tài liệu đang xuất; mua xong, tệp được tải xuống tiếp.
+
+Trang chỉ được trừ khi máy chủ xác nhận, và tệp chỉ được giao sau đó. Mất kết nối tới máy chủ thì thao tác có trang chưa trả dừng lại kèm thông báo (không trừ, không giao tệp); tài liệu chưa thay đổi hoặc chỉ gồm trang đã trả vẫn tải xuống được.
 
 ## Chạy thử
 
@@ -109,7 +112,9 @@ npm run test:e2e     # build rồi chạy test giao diện trên Chromium (Playw
 npm run test:all
 ```
 
-Một số kiểm tra cần `pdftotext` (gói `poppler-utils`). Test giao diện dùng Chromium của Playwright (`npx playwright-core install chromium`). Workflow `.github/workflows/ci.yml` chạy toàn bộ test và build image Docker cho mỗi lần push.
+Một số kiểm tra cần `pdftotext` (gói `poppler-utils`); test chuyển Word bằng LibreOffice chạy khi có `soffice`. Test giao diện dùng Chromium của Playwright (`npx playwright-core install chromium`; `tests/e2e/launch.mjs` tự dùng `/opt/pw-browsers/chromium` hoặc `PW_CHROMIUM` nếu có). Chạy riêng một tệp: `node --test --test-concurrency=1 tests/e2e/14-billing-guards.test.mjs` (sau `npm run build`). Workflow `.github/workflows/ci.yml` chạy toàn bộ test và build image Docker cho mỗi lần push.
+
+Test giao diện điều khiển trình chỉnh sửa qua `window.__app` và `window.api.test`. Hai thứ này chỉ có khi máy chủ được tạo bằng `createApp(config, { testHooks: true })` (bộ test tự truyền); biến môi trường, địa chỉ trang hay `NODE_ENV=production` không bật được chúng, nên bản chạy thật không có lối gọi thẳng hàm xuất tệp.
 
 ## Kiến trúc
 
@@ -124,6 +129,8 @@ Một số kiểm tra cần `pdftotext` (gói `poppler-utils`). Test giao diện
 ## Lưu ý
 
 - Việc chỉnh sửa diễn ra trong trình duyệt nên giới hạn trang được kiểm soát ở phía người dùng và máy chủ; người rành kỹ thuật vẫn có thể can thiệp mã trên trình duyệt của họ. Đây là đánh đổi để tệp không phải tải lên máy chủ.
+- `PAYMENTS_TEST_MODE` cho phép hoàn tất đơn không cần trả tiền; máy chủ từ chối khởi động nếu bật nó cùng `NODE_ENV=production` (image Docker đặt sẵn `NODE_ENV=production`).
+- Đứng sau reverse proxy mà quên `TRUST_PROXY`, mọi người dùng chung địa chỉ của proxy và chung giới hạn trang miễn phí theo IP; máy chủ ghi một cảnh báo khi thấy tình huống này.
 - Chính sách bảo mật và điều khoản trong `src/site/content.mjs` là bản mẫu — hãy rà soát cho phù hợp trước khi chạy thật (AdSense yêu cầu trang có chính sách bảo mật nêu việc dùng cookie quảng cáo).
 
 ## Giấy phép
