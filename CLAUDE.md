@@ -14,3 +14,8 @@ PDF editor in the browser (`src/renderer`, `src/core`), web layer with page mete
 - Pages are identified by their page entry (`entry.uid`): a copy of a page is charged again, rotating/moving/editing is not.
 - `window.__app` and `window.api.test` exist only when the server was created with `createApp(config, { testHooks: true })` (the e2e harness passes it); never expose export functions globally in production code.
 - `PAYMENTS_TEST_MODE` is refused with `NODE_ENV=production`.
+
+## Browser support
+- The build targets Chrome 100, Firefox 100 and Safari 15.4: esbuild lowers syntax only, not APIs. Use `createCanvas()` / `canvasBitmap()` from `src/renderer/js/doc/image-tools.js`, never `new OffscreenCanvas()` (Safari 16.4+ only).
+- Picture files go through `prepareImageFile()` (EXIF rotation, formats pdf-lib cannot embed); its errors carry `code: 'imageUnsupported'`.
+- The editor page uses `viewport-fit=cover`: keep controls inside `env(safe-area-inset-*)` (see the end of `src/web/web.css`).
