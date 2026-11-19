@@ -1,6 +1,6 @@
 // Ways around the page allowance that must not work: copies of a page
-// charged once, and the test handles of the editor on a server that was not
-// started by the test suite.
+// charged once, printing before the charge, and the test handles of the
+// editor on a server that was not started by the test suite.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -87,8 +87,43 @@ test('a copy brought back with undo and redo is still charged', async () => {
   await page.click('.ribbon-tab[data-rtab="home"]');
 });
 
+test('printing: the pages reach the print area only after the charge', async () => {
+  const { page, context } = ctx;
+  await openDoc(page, path.join(FIXTURES, 'images.pdf'));
+  await touchDoc(page);
+  // Watch the area that the browser's own Print command prints.
+  await page.evaluate(() => {
+    window.__printed = 0;
+    new MutationObserver((records) => {
+      for (const r of records) window.__printed += r.addedNodes.length;
+    }).observe(document.getElementById('print-container'), { childList: true, subtree: true });
+  });
+  // The charge cannot be made: nothing may be printed.
+  await context.route('**/api/usage/consume', (route) => route.abort());
+  try {
+    await page.click('.rb-btn[data-cmd="print"]');
+    await page.waitForSelector('.modal .btn.primary');
+    await page.click('.modal .btn.primary');
+    await page.waitForSelector('.modal.offline-notice', { timeout: 20000 });
+    await page.click('.modal.offline-notice .btn.primary');
+  } finally {
+    await context.unroute('**/api/usage/consume');
+  }
+  assert.equal(await page.evaluate(() => window.__printed), 0);
+  assert.equal(await free(page), 24);
+  // With the server answering, the pages are charged, then printed.
+  await page.click('.rb-btn[data-cmd="print"]');
+  await page.waitForSelector('.modal .btn.primary');
+  await page.click('.modal .btn.primary');
+  await waitQuota(page, 21);
+  await page.waitForFunction(() => window.__printed >= 3, null, { timeout: 20000 });
+  await page.waitForFunction(() => document.getElementById('print-container').children.length === 0, null, { timeout: 20000 });
+  assert.equal(await free(page), 21);
+});
+
 test('no errors were logged', () => {
-  assert.deepEqual(appErrors(ctx.logs), []);
+  // Refused requests are expected while the server is unreachable.
+  assert.deepEqual(appErrors(ctx.logs).filter((l) => !/ERR_FAILED/.test(l)), []);
 });
 
 test('a server not started by the tests gives the editor no test handles', async () => {

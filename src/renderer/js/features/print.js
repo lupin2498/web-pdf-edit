@@ -47,12 +47,15 @@ export async function open(doc) {
   if (!ticket) return;
   const container = document.getElementById('print-container');
   const urls = [];
+  // The pages are prepared outside the document: the browser's own Print
+  // command prints #print-container, which must stay empty until the pages
+  // have been paid for.
+  const sheets = [];
   try {
     await withBusy(t('print.preparing'), async (busy) => {
       doc.overlay.commitEditing();
       const { bytes } = await doc.session.buildBytes({ security: null });
       const pdf = await openPdfjs(bytes);
-      clear(container);
       let style = document.getElementById('print-page-style');
       if (!style) {
         style = document.createElement('style');
@@ -76,15 +79,17 @@ export async function open(doc) {
           const url = URL.createObjectURL(blob);
           urls.push(url);
           const img = h('img', { src: url, style: { width: `${vp1.width}pt`, height: `${vp1.height}pt` } });
-          container.appendChild(h('div', { class: 'print-page', style: { width: `${vp1.width}pt`, height: `${vp1.height}pt` } }, img));
+          sheets.push(h('div', { class: 'print-page', style: { width: `${vp1.width}pt`, height: `${vp1.height}pt` } }, img));
           busy.set((k + 1) / res.idx.length);
         }
       } finally {
         destroyPdf(pdf);
       }
-      await Promise.all([...container.querySelectorAll('img')].map((img) => (img.complete ? Promise.resolve() : new Promise((r) => (img.onload = img.onerror = r)))));
+      await Promise.all(sheets.map((sheet) => sheet.querySelector('img')).map((img) => (img.complete ? Promise.resolve() : new Promise((r) => (img.onload = img.onerror = r)))));
     });
     if (!(await ticket.commit())) return;
+    clear(container);
+    container.append(...sheets);
     const result = await window.api.print({});
     if (result && !result.success && result.reason && !/cancel/i.test(result.reason)) alertDialog(t('print.failed', { reason: result.reason }));
   } catch (e) {
