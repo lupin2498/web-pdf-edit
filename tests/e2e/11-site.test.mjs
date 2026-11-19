@@ -230,8 +230,12 @@ test('the page-pack promotion shows once, and no ads at all for buyers', async (
 async function scrollThrough(page) {
   const { total, step } = await page.evaluate(() => ({ total: document.documentElement.scrollHeight, step: Math.round(window.innerHeight * 0.6) }));
   for (let y = 0; y <= total; y += step) {
-    await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), y);
-    await page.waitForTimeout(80);
+    // Two frames: the page is laid out (and intersections computed) at this position.
+    await page.evaluate((top) => new Promise((done) => {
+      window.scrollTo({ top, behavior: 'instant' });
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }), y);
+    await page.waitForTimeout(50);
   }
 }
 
