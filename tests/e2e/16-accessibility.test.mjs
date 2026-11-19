@@ -124,10 +124,13 @@ test('the text of the public pages is readable in the light and the dark theme',
     const { page } = ctx;
     // The theme is chosen before the page paints (as a visitor's saved
     // choice), so no colour transition is caught half-way.
+    // One page used, so that the payment result page has a restore code to show.
+    await page.evaluate(() => fetch('/api/usage/consume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pages: 1, opId: 'contrast-check-1', action: 'download' }) }));
     for (const theme of ['light', 'dark']) {
       await page.evaluate((t) => localStorage.setItem('pdfedit.settings', JSON.stringify({ theme: t })), theme);
-      for (const p of ['/', '/bang-gia/', '/gop-pdf/', '/en/', '/chinh-sach-bao-mat/']) {
+      for (const p of ['/', '/bang-gia/', '/gop-pdf/', '/en/', '/chinh-sach-bao-mat/', '/pay/done/?status=paid']) {
         await page.goto(server.url + p, { waitUntil: 'load' });
+        if (p.startsWith('/pay/')) await page.waitForSelector('.pay-restore-code');
         assert.equal(await page.getAttribute('html', 'data-theme'), theme);
         assert.deepEqual(await lowContrast(page), [], `${p} ${theme}`);
       }
