@@ -89,7 +89,17 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
 
   // ------------------------------------------------------------------ context
 
+  // Behind a reverse proxy without TRUST_PROXY every visitor has the proxy's
+  // address, so the daily cap of free pages per IP is shared by all of them.
+  let proxyWarned = false;
+  function warnUntrustedProxy(req) {
+    if (proxyWarned || config.trustProxy || !(req.headers['x-forwarded-for'] || req.headers['cf-connecting-ip'])) return;
+    proxyWarned = true;
+    log.warn('Requests arrive through a reverse proxy (X-Forwarded-For / CF-Connecting-IP) but TRUST_PROXY is 0: all visitors count as the proxy address and share one daily cap of free pages. Set TRUST_PROXY=1 (or "cloudflare").');
+  }
+
   function context(req, res) {
+    warnUntrustedProxy(req);
     const url = new URL(req.url, 'http://localhost');
     // Per-address limits count IPv4 addresses and IPv6 /64 networks.
     const ip = ipKey(clientIp(req, config.trustProxy));
