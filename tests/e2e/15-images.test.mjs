@@ -1,0 +1,109 @@
+// Image files as users have them: phone photos that store their rotation in
+// EXIF.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { PDFDocument } from '@cantoo/pdf-lib';
+import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, queueDialog, openDoc, downloadCount, waitNewDownload, clearToasts, appErrors } from './launch.mjs';
+import { hasPoppler } from '../unit/helpers.mjs';
+
+const PHOTO = path.join(OUT, '15-photo-exif6.jpg');
+let server;
+let ctx;
+before(async () => {
+  await ensureFixtures();
+  server = await startServer({ FREE_PAGES: '1000' });
+  ctx = await launchApp({ server });
+  // A 400x200 JPEG, left half red, right half blue, tagged "rotate 90°
+  // clockwise" (EXIF orientation 6) as phones do: shown upright it is 200x400,
+  // red on top and blue below.
+  const bytes = await ctx.page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 400;
+    c.height = 200;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ff0000';
+    g.fillRect(0, 0, 200, 200);
+    g.fillStyle = '#0000ff';
+    g.fillRect(200, 0, 200, 200);
+    const jpg = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95))).arrayBuffer());
+    const tiff = [0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0];
+    const body = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+    const app1 = [0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 255, ...body];
+    return [...jpg.subarray(0, 2), ...app1, ...jpg.subarray(2)];
+  });
+  fs.writeFileSync(PHOTO, Buffer.from(bytes));
+});
+after(async () => {
+  await ctx?.close();
+  await server?.close();
+  await closeBrowser();
+});
+
+/** Renders page 1 of a PDF and returns a function giving the colour at (x, y) in 0..1 coordinates. */
+function rendered(file) {
+  const prefix = file.replace(/\.pdf$/, '');
+  execFileSync('pdftoppm', ['-r', '36', '-singlefile', file, prefix]);
+  const ppm = fs.readFileSync(`${prefix}.ppm`);
+  const m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(ppm.toString('latin1', 0, 40));
+  const [w, h, off] = [Number(m[1]), Number(m[2]), m[0].length];
+  return (x, y) => {
+    const o = off + (Math.min(h - 1, Math.round(y * h)) * w + Math.min(w - 1, Math.round(x * w))) * 3;
+    return [ppm[o], ppm[o + 1], ppm[o + 2]];
+  };
+}
+// The first page of the document on screen (other tabs stay in the page, hidden).
+const pageBox = async (page) => (await page.$(`${ACTIVE} .page`)).boundingBox();
+const isRed = ([r, g, b]) => r > 180 && g < 80 && b < 80;
+const isBlue = ([r, g, b]) => b > 180 && r < 80 && g < 80;
+
+test('a phone photo with EXIF rotation becomes an upright page (Images to PDF)', { skip: !hasPoppler() && 'needs pdftoppm (poppler-utils)' }, async () => {
+  const { page } = ctx;
+  await queueDialog(page, [PHOTO]);
+  await page.click('.home-card[data-action="images"]');
+  await page.waitForSelector('.modal .btn.primary');
+  await page.click('.modal .btn.primary');
+  await page.waitForFunction(() => window.__app.activeDoc?.session.name === '15-photo-exif6.pdf', null, { timeout: 20000 });
+  const before = downloadCount(ctx, '15-photo-exif6.pdf');
+  await page.click('.download-btn');
+  const file = await waitNewDownload(ctx, '15-photo-exif6.pdf', before);
+  const doc = await PDFDocument.load(fs.readFileSync(file));
+  const { width, height } = doc.getPage(0).getSize();
+  assert.ok(height > width * 1.9, `portrait page (${width}x${height})`);
+  const px = rendered(file);
+  assert.ok(isRed(px(0.5, 0.2)), `top is red: ${px(0.5, 0.2)}`);
+  assert.ok(isBlue(px(0.5, 0.8)), `bottom is blue: ${px(0.5, 0.8)}`);
+  assert.deepEqual([isRed(px(0.1, 0.25)), isRed(px(0.9, 0.25))], [true, true], 'the top half is red from left to right');
+});
+
+test('a rotated photo placed on a page stays upright in the downloaded file', { skip: !hasPoppler() && 'needs pdftoppm (poppler-utils)' }, async () => {
+  const { page } = ctx;
+  await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+  await queueDialog(page, [PHOTO]);
+  await page.click('.rb-btn[data-cmd="addImage"]');
+  await page.waitForTimeout(400);
+  // Toasts sit at the bottom of the window: place the picture higher up.
+  await clearToasts(page);
+  const pb = await pageBox(page);
+  await page.mouse.click(pb.x + pb.width / 2, pb.y + 250);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'image'));
+  const obj = await page.evaluate(() => window.__app.activeDoc.session.state.pages[0].objects.find((o) => o.type === 'image'));
+  const [x0, y0, x1, y1] = obj.rect;
+  assert.ok(Math.abs(y1 - y0) > Math.abs(x1 - x0) * 1.9, `placed upright (${obj.rect})`);
+  const before = downloadCount(ctx, 'standard.pdf');
+  await page.click('.download-btn');
+  const file = await waitNewDownload(ctx, 'standard.pdf', before);
+  const size = (await PDFDocument.load(fs.readFileSync(file))).getPage(0).getSize();
+  const px = rendered(file);
+  // Inside the placed picture: its upper part red, its lower part blue.
+  const at = (fx, fy) => px((x0 + (x1 - x0) * fx) / size.width, 1 - (y0 + (y1 - y0) * fy) / size.height);
+  assert.ok(isRed(at(0.5, 0.8)), `upper part red: ${at(0.5, 0.8)}`);
+  assert.ok(isBlue(at(0.5, 0.2)), `lower part blue: ${at(0.5, 0.2)}`);
+  assert.deepEqual([isRed(at(0.15, 0.75)), isRed(at(0.85, 0.75))], [true, true], 'the upper half is red from left to right');
+});
+
+test('no errors were logged', () => {
+  assert.deepEqual(appErrors(ctx.logs), []);
+});

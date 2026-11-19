@@ -197,13 +197,18 @@ export async function prepareImageFile(bytes, fileName = '') {
   else if (/\.bmp$/.test(lower)) mime = 'image/bmp';
   else if (/\.tiff?$/.test(lower)) mime = 'image/tiff';
   const blob = new Blob([bytes], { type: mime });
+  // Browsers decode with the EXIF orientation applied (as they show it), so
+  // width/height are those of the upright picture.
   const bmp = await createImageBitmap(blob);
   const width = bmp.width;
   const height = bmp.height;
   let outBytes = bytes;
   let outMime = mime;
   const isProgressiveOrCmyk = mime === 'image/jpeg' && !isSimpleJpeg(bytes);
-  if ((mime !== 'image/png' && mime !== 'image/jpeg') || isProgressiveOrCmyk) {
+  // Phone photos store their rotation in EXIF, which PDF viewers ignore: such
+  // a JPEG is redrawn upright instead of being embedded as it is.
+  const rotated = mime === 'image/jpeg' && jpegOrientation(bytes) !== 1;
+  if ((mime !== 'image/png' && mime !== 'image/jpeg') || isProgressiveOrCmyk || rotated) {
     const canvas = new OffscreenCanvas(width, height);
     canvas.getContext('2d').drawImage(bmp, 0, 0);
     const out = await canvas.convertToBlob({ type: mime === 'image/jpeg' ? 'image/jpeg' : 'image/png', quality: 0.92 });
@@ -212,6 +217,46 @@ export async function prepareImageFile(bytes, fileName = '') {
   }
   bmp.close && bmp.close();
   return { bytes: outBytes, mime: outMime, width, height };
+}
+
+/**
+ * EXIF orientation of a JPEG: 1 when the pixels are stored upright (or there
+ * is no EXIF), 2-8 when viewers must mirror and/or rotate them.
+ */
+export function jpegOrientation(bytes) {
+  if (!bytes || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
+  let i = 2;
+  while (i + 4 <= bytes.length) {
+    if (bytes[i] !== 0xff) return 1;
+    const marker = bytes[i + 1];
+    // Image data starts: no EXIF segment came before it.
+    if (marker === 0xda || marker === 0xd9) return 1;
+    const len = (bytes[i + 2] << 8) | bytes[i + 3];
+    if (len < 2) return 1;
+    const end = Math.min(bytes.length, i + 2 + len);
+    // APP1 "Exif\0\0" followed by a TIFF header (II = little endian, MM = big endian).
+    if (marker === 0xe1 && len >= 16 && String.fromCharCode(bytes[i + 4], bytes[i + 5], bytes[i + 6], bytes[i + 7]) === 'Exif' && bytes[i + 8] === 0 && bytes[i + 9] === 0) {
+      const t = i + 10;
+      const le = bytes[t] === 0x49 && bytes[t + 1] === 0x49;
+      if (!le && !(bytes[t] === 0x4d && bytes[t + 1] === 0x4d)) return 1;
+      const u16 = (o) => (le ? bytes[o] | (bytes[o + 1] << 8) : (bytes[o] << 8) | bytes[o + 1]);
+      const u32 = (o) => (le ? (bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24)) >>> 0 : ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0);
+      const ifd = t + u32(t + 4);
+      if (ifd + 2 > end) return 1;
+      const count = u16(ifd);
+      for (let k = 0; k < count; k++) {
+        const e = ifd + 2 + k * 12;
+        if (e + 12 > end) break;
+        if (u16(e) === 0x0112) {
+          const v = u16(e + 8);
+          return v >= 1 && v <= 8 ? v : 1;
+        }
+      }
+      return 1;
+    }
+    i += 2 + len;
+  }
+  return 1;
 }
 
 // JPEGs that pdf-lib embeds directly (baseline/progressive with 1 or 3 components).
