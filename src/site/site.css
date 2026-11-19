@@ -1906,6 +1906,30 @@ body.dragging .dropzone {
   color: var(--muted);
   font-size: 0.9rem;
 }
+.pay-restore {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 440px;
+  margin: 4px auto 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+}
+.pay-restore p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.pay-restore-code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  user-select: all;
+}
 
 /* ---------------------------------------------------------------- admin */
 

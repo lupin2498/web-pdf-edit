@@ -390,8 +390,12 @@ async function runPaywall(need, packId = null) {
     const still = need ? missingNow() : 0;
     const btn = h('button', { class: 'btn primary', type: 'button', dataset: { id: 'done' } }, still > 0 ? t('quota.buy') : t('pay.done'));
     btn.addEventListener('click', () => (still > 0 ? renderSelect() : finish()));
+    // The pages belong to this browser: its restore code brings them back
+    // elsewhere or after the browser data is cleared (a private window).
+    const code = billing.account && billing.account.restoreCode;
     body.append(
       h('div', { class: 'pw-success' }, h('div', { class: 'pw-check' }, icon('check')), h('h3', null, t('pay.success')), h('div', null, t('pay.successDetail', { n: pages, total: billing.available })), still > 0 ? h('div', { class: 'error-text' }, t('pay.stillMissing', { missing: still })) : null),
+      code ? h('div', { class: 'acct-code pw-keep-code' }, h('b', null, t('account.restoreCode')), h('div', { class: 'acct-code-row' }, h('code', { dataset: { id: 'restore-code' } }, code), copyButton(code)), h('div', { class: 'hint' }, t('pay.keepCode'))) : null,
       h('div', { class: 'pw-actions center' }, btn),
     );
     requestAnimationFrame(() => btn.focus());

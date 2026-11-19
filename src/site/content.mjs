@@ -157,6 +157,8 @@ export const T = {
       back: 'Quay lại trình chỉnh sửa',
       close: 'Đóng thẻ này',
       order: 'Mã đơn',
+      restoreCode: 'Mã khôi phục',
+      keepCode: 'Hãy lưu mã này: nó đưa số trang đã mua sang trình duyệt hoặc thiết bị khác, hoặc lấy lại khi dữ liệu trình duyệt bị xóa.',
     },
   },
 
@@ -275,6 +277,8 @@ export const T = {
       back: 'Back to the editor',
       close: 'Close this tab',
       order: 'Order',
+      restoreCode: 'Restore code',
+      keepCode: 'Keep this code: it takes your purchased pages to another browser or device, or brings them back after the browser data is cleared.',
     },
   },
 };

@@ -157,6 +157,9 @@ test('buying a pack lets the long download finish', async () => {
   await page.click(`${paywall} [data-id="pay"]`);
   await page.click(`${paywall} [data-id="test-complete"]`);
   await page.waitForSelector(`${paywall} .pw-success`);
+  // The restore code that keeps the pages is shown with the purchase.
+  assert.equal((await page.textContent(`${paywall} [data-id="restore-code"]`)).trim(), (await account(page)).restoreCode);
+  assert.match(await page.textContent(`${paywall} .pw-keep-code`), /Hãy lưu mã này/);
   await page.click(`${paywall} [data-id="done"]`);
   const file = await waitNewDownload(ctx, 'ten-pages.pdf', before);
   assert.equal((await PDFDocument.load(fs.readFileSync(file))).getPageCount(), 10);

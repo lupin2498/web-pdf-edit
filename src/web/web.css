@@ -910,6 +910,10 @@ body {
   margin: 8px 0 0;
   font-size: 20px;
 }
+.pw-keep-code {
+  max-width: 460px;
+  margin: 10px auto 0;
+}
 .pw-check {
   display: grid;
   place-items: center;

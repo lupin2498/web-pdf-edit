@@ -418,6 +418,9 @@ test('PayPal: checkout goes to PayPal and the return adds the pages', async () =
     await page.waitForSelector('.pay-icon:not(.failed)');
     const a = await account(page);
     assert.equal(a.credits, 10);
+    // The restore code that keeps the pages is shown with the receipt.
+    assert.equal((await page.textContent('.pay-restore-code')).trim(), a.restoreCode);
+    assert.match(await page.textContent('.pay-restore'), /Hãy lưu mã này|Keep this code/);
     // Reloading the return address does not add the pages twice.
     await page.goto(`${ppServer.url}/api/pay/paypal/return?token=5O190127TN3647101&PayerID=X`);
     await page.waitForURL(/status=paid/);

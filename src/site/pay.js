@@ -62,7 +62,7 @@ function backButtons() {
   return row;
 }
 
-function show({ icon = null, kind = '', title, text, code = null, buttons = true }) {
+function show({ icon = null, kind = '', title, text, code = null, restoreCode = null, buttons = true }) {
   state.replaceChildren();
   if (icon) {
     const i = el('div', `pay-icon ${kind}`);
@@ -72,6 +72,11 @@ function show({ icon = null, kind = '', title, text, code = null, buttons = true
   state.appendChild(el('h1', '', title));
   if (text) state.appendChild(el('p', '', text));
   if (code) state.appendChild(el('div', 'pay-code', `${s.order}: ${code}`));
+  if (restoreCode) {
+    const box = el('div', 'pay-restore');
+    box.append(el('b', '', s.restoreCode), el('code', 'pay-restore-code', restoreCode), el('p', '', s.keepCode));
+    state.appendChild(box);
+  }
   if (buttons) state.appendChild(backButtons());
 }
 
@@ -117,8 +122,10 @@ async function done() {
     }
   }
   if (status === 'paid') {
+    let restoreCode = null;
     try {
       const me = await api('me');
+      restoreCode = me.account.restoreCode || null;
       localStorage.setItem('pdfedit.account', JSON.stringify(me.account));
     } catch {
       /* offline */
@@ -129,7 +136,7 @@ async function done() {
     } catch {
       /* not supported */
     }
-    show({ icon: 'check', title: s.paidTitle, text: s.paidText, code });
+    show({ icon: 'check', title: s.paidTitle, text: s.paidText, code, restoreCode });
   } else if (status === 'cancelled') {
     show({ icon: 'minus', kind: 'cancelled', title: s.cancelledTitle, text: s.cancelledText, code });
   } else {
