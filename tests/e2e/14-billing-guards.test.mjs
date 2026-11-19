@@ -1,5 +1,6 @@
 // Ways around the page allowance that must not work: copies of a page
-// charged once.
+// charged once, and the test handles of the editor on a server that was not
+// started by the test suite.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -88,4 +89,26 @@ test('a copy brought back with undo and redo is still charged', async () => {
 
 test('no errors were logged', () => {
   assert.deepEqual(appErrors(ctx.logs), []);
+});
+
+test('a server not started by the tests gives the editor no test handles', async () => {
+  const other = await launchApp({ serverOptions: { testHooks: false }, pagePath: '/app/?e2e=1' });
+  try {
+    const { page } = other;
+    await page.waitForSelector('.home-card[data-action="open"]', { timeout: 30000 });
+    assert.deepEqual(
+      await page.evaluate(() => ({ app: typeof window.__app, api: typeof window.api, test: typeof window.api.test, hooks: JSON.parse(document.getElementById('pe-config').textContent).testHooks })),
+      { app: 'undefined', api: 'object', test: 'undefined', hooks: undefined },
+    );
+    // Opening and downloading still work without them.
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.home-card[data-action="open"]')]);
+    await chooser.setFiles(path.join(FIXTURES, 'standard.pdf'));
+    await page.waitForSelector(`${ACTIVE} .page canvas`, { timeout: 30000 });
+    const before = downloadCount(other, 'standard.pdf');
+    await page.click('.download-btn');
+    await waitNewDownload(other, 'standard.pdf', before);
+    assert.deepEqual(appErrors(other.logs), []);
+  } finally {
+    await other.close();
+  }
 });

@@ -17,6 +17,8 @@ const DEFAULTS = {
   testMode: false,
   ads: { adsenseClient: '', slots: {}, customSlots: {}, house: true, hideForPaid: true },
   analytics: { gaId: '' },
+  // Set by the server that the browser tests start (never in production).
+  testHooks: false,
 };
 
 let cached = null;
@@ -39,6 +41,7 @@ export function readConfig() {
     analytics: { ...DEFAULTS.analytics, ...(c.analytics || {}) },
     packs: Array.isArray(c.packs) && c.packs.length ? c.packs : DEFAULTS.packs,
     providers: Array.isArray(c.providers) ? c.providers : DEFAULTS.providers,
+    testHooks: c.testHooks === true,
     // URL prefix of the site (set by the build).
     base: typeof __BASE__ === 'string' ? __BASE__ : '/',
   };

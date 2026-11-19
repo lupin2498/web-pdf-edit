@@ -285,3 +285,30 @@ describe('a rebuilt site', () => {
     }
   });
 });
+
+describe('test handles of the editor', () => {
+  const hooksOf = async (options, nodeEnv) => {
+    const before = process.env.NODE_ENV;
+    if (nodeEnv) process.env.NODE_ENV = nodeEnv;
+    else delete process.env.NODE_ENV;
+    let srv;
+    try {
+      srv = await startApp({ PAYMENTS_TEST_MODE: '1' }, options);
+      return configOf((await srv.raw({ path: '/app/' })).body.toString('utf8')).testHooks;
+    } finally {
+      if (before === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = before;
+      await srv?.close();
+    }
+  };
+
+  test('are off unless the code that starts the server asks for them', async () => {
+    // Not even test payments or a query string turn them on.
+    assert.equal(await hooksOf({}), undefined);
+    assert.equal(await hooksOf({ testHooks: true }), true);
+  });
+
+  test('stay off in production', async () => {
+    assert.equal(await hooksOf({ testHooks: true }, 'production'), undefined);
+  });
+});

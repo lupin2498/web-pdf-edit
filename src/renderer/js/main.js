@@ -26,7 +26,10 @@ async function main() {
   document.body.classList.toggle('hide-form-highlight', settings.showFormHighlight === false);
   installTooltips();
   const app = new App(document.getElementById('app'));
-  window.__app = app;
+  // The browser tests drive the editor through this handle. It would also
+  // let anyone call the export functions directly, so it only exists when
+  // the server started by the test suite asks for it.
+  if (readConfig().testHooks === true) window.__app = app;
   await app.init();
   // Enumerate installed fonts in the background.
   setTimeout(() => loadSystemFonts(), 1500);

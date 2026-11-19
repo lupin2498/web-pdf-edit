@@ -33,7 +33,8 @@ export async function startServer(env = {}, options = {}) {
   const config = loadConfig({ DATA_DIR: ':memory:', PORT: '0', FREE_PAGES: '100000', FREE_IP_DAILY_PAGES: '0', PAYMENTS_TEST_MODE: '1', ...env });
   const logs = [];
   const log = { info: (...a) => logs.push(a.join(' ')), warn: (...a) => logs.push(a.join(' ')), error: (...a) => logs.push(a.map((x) => (x && x.stack) || x).join(' ')) };
-  const app = await createApp(config, { log, ...options });
+  // The editor exposes its test handles (window.__app, window.api.test).
+  const app = await createApp(config, { log, testHooks: true, ...options });
   const server = http.createServer((req, res) => app.handle(req, res));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
@@ -106,14 +107,14 @@ export async function launchApp({ files = [], env = {}, server = null, pagePath 
   });
   const page = await ctx.newPage();
   await page.addInitScript(() => {
-    window.__PE_TEST__ = true;
     const orig = console.error.bind(console);
     console.error = (...a) => orig(...a.map((x) => (x && x.stack ? x.stack : x)));
     window.addEventListener('unhandledrejection', (e) => orig('[unhandledrejection]', e.reason && (e.reason.stack || e.reason)));
   });
   await page.goto(srv.url + pagePath, { waitUntil: 'load' });
   if (pagePath.startsWith('/app')) {
-    await page.waitForFunction(() => window.__app && window.__app.homeTab, null, { timeout: 30000 });
+    // Without test handles (serverOptions.testHooks false) the home screen tells that the editor is ready.
+    await page.waitForFunction(() => (window.__app ? !!window.__app.homeTab : !!document.querySelector('.home-card')), null, { timeout: 30000 });
     if (files.length) {
       await page.evaluate((urls) => window.__app.openPaths(urls), files.map(fileUrl));
       await page.waitForSelector('.doc-view:not(.hidden) .page canvas', { timeout: 30000 });

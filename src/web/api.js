@@ -10,6 +10,7 @@
 // Nothing leaves the browser: documents are read and written locally.
 import { zipSync } from 'fflate';
 import { recentStore, handoffStore } from './storage.js';
+import { readConfig } from './config.js';
 
 const SETTINGS_KEY = 'pdfedit.settings';
 const MAX_KEPT_OUTPUTS = 6;
@@ -173,7 +174,10 @@ function writeSettings(patch) {
 // ------------------------------------------------------------------ bridge
 
 export function installWebApi({ version = '' } = {}) {
-  const isTest = /[?&]e2e=1\b/.test(location.search) || !!window.__PE_TEST__;
+  // Hooks for the browser tests, only when the page comes from the server
+  // that the test suite starts. Nothing a visitor controls (the address,
+  // storage, scripts run before the page) turns them on.
+  const isTest = readConfig().testHooks === true;
   const api = {
     info: async () => ({ version, platform: 'web', locale: navigator.language || 'vi', isTest }),
     initialFiles: async () => {
@@ -331,13 +335,6 @@ export function installWebApi({ version = '' } = {}) {
         return '';
       }
     },
-    test: {
-      queueDialog: async (items) => {
-        dialogQueue.push(...items);
-        return true;
-      },
-      downloads: () => downloadLog.slice(),
-    },
     window: {
       setTitle: async (title) => {
         document.title = title;
@@ -346,6 +343,15 @@ export function installWebApi({ version = '' } = {}) {
       setOverlay: async () => true,
     },
   };
+  if (isTest) {
+    api.test = {
+      queueDialog: async (items) => {
+        dialogQueue.push(...items);
+        return true;
+      },
+      downloads: () => downloadLog.slice(),
+    };
+  }
   window.api = api;
 
   // Installed PWA: files opened with the app from the operating system.

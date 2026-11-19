@@ -47,7 +47,9 @@ const STRICT_CSP = [
   "frame-ancestors 'self'",
 ].join('; ');
 
-export async function createApp(config, { clock = () => Date.now(), fetchImpl = fetch, log = console } = {}) {
+// `testHooks` (set by the browser tests only, never from the environment)
+// lets the editor expose the handles the tests drive it with.
+export async function createApp(config, { clock = () => Date.now(), fetchImpl = fetch, log = console, testHooks = false } = {}) {
   const db = await openDatabase(config.dataDir === ':memory:' ? ':memory:' : path.join(config.dataDir, 'pdfedit.sqlite'));
   let secret = config.sessionSecret;
   if (!secret) {
@@ -61,6 +63,7 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
   const paypal = config.payments.paypal.enabled ? new PayPal(config.payments.paypal, fetchImpl) : null;
   const limiter = createLimiter(clock);
   const pub = publicConfig(config);
+  if (testHooks && process.env.NODE_ENV !== 'production') pub.testHooks = true;
   const statics = createStatic({
     distDir: config.distDir,
     watch: process.env.NODE_ENV !== 'production',

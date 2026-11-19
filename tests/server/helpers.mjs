@@ -39,12 +39,12 @@ export function fakeDist({ with404 = true } = {}) {
  * Starts the app on a free port. The per-IP cap on free pages is off unless a
  * test sets FREE_IP_DAILY_PAGES (every test client shares 127.0.0.1).
  */
-export async function startApp(env = {}, { clock, fetchImpl } = {}) {
+export async function startApp(env = {}, { clock, fetchImpl, testHooks } = {}) {
   const dist = env.DIST_DIR || fakeDist();
   const config = loadConfig({ DATA_DIR: ':memory:', PORT: '0', DIST_DIR: dist, FREE_IP_DAILY_PAGES: '0', ...env });
   const logs = [];
   const log = { info: (...a) => logs.push(['info', a.join(' ')]), warn: (...a) => logs.push(['warn', a.join(' ')]), error: (...a) => logs.push(['error', a.map((x) => (x && x.stack) || x).join(' ')]) };
-  const app = await createApp(config, { clock, fetchImpl, log });
+  const app = await createApp(config, { clock, fetchImpl, log, testHooks });
   const server = http.createServer((req, res) => app.handle(req, res));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
