@@ -237,9 +237,13 @@ export const billing = new BillingClient();
 
 // ------------------------------------------------------------------ metering
 
-/** Identity of a page for charging: the same source page is paid once. */
+/**
+ * Identity of a page for charging. Every page of the document is charged
+ * once: rotating, moving or editing it keeps its identity, while a copy
+ * (duplicated, inserted again, replaced) is a page of its own.
+ */
 export function pageKey(entry) {
-  return entry.src ? `${entry.src.doc}:${entry.src.index}` : `new:${entry.uid}`;
+  return entry.uid;
 }
 
 export function paidKeys(session) {

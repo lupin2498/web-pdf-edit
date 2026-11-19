@@ -138,6 +138,30 @@ test('pages already paid for are exported offline at no cost', async () => {
   assert.equal(notices.length, 0);
 });
 
+test('every copy of a page is a page of its own; rotating or moving is free', async () => {
+  const session = { name: 'a.pdf' };
+  const original = page({ doc: 's1', index: 0 });
+  assert.equal(await (await authorize(session, [original], 'download')).commit(), true);
+  assert.equal(server.free, 4);
+  // Duplicated twice: same source page, new page entries.
+  const copies = [{ ...structuredClone(original), uid: 'copy1' }, { ...structuredClone(original), uid: 'copy2' }];
+  assert.notEqual(pageKey(copies[0]), pageKey(original));
+  const ticket = await authorize(session, [original, ...copies], 'download');
+  assert.equal(ticket.pages, 2);
+  assert.equal(await ticket.commit(), true);
+  assert.equal(server.free, 2);
+  // Rotated and reordered: nothing new.
+  const rotated = [{ ...copies[1], rotate: 90 }, { ...original, rotate: 180 }, copies[0]];
+  const again = await authorize(session, rotated, 'download');
+  assert.equal(again.pages, 0);
+  assert.equal(await again.commit(), true);
+  assert.equal(server.free, 2);
+  // The same page listed twice in one export (overlapping split ranges) is one page.
+  const third = page({ doc: 's1', index: 2 });
+  const twice = await authorize(session, [third, third], 'split');
+  assert.equal(twice.pages, 1);
+});
+
 test('the paywall closed without buying: nothing is handed over or marked paid', async () => {
   server.free = 0;
   billing.setAccount(server.account());
