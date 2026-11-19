@@ -25,25 +25,31 @@
 - [2026-11-19] Site có `scroll-behavior: smooth`: test cuộn phải dùng `behavior: 'instant'` và chờ khung hình. (0ac9d1a, 60e1be9)
 - [2026-11-19] Đích build Chrome 100 / Firefox 100 / Safari 15.4: không dùng `new OffscreenCanvas()` (dùng `createCanvas()`), `color-mix()` chỉ trong `@supports`. (dee0d17, 48b8b0d)
 - [2026-11-19] Giả lập vùng an toàn: CDP `Emulation.setSafeAreaInsetsOverride` chạy được trên Chromium của máy cloud. (a709fea)
+- [2026-11-19] Các test trong một tệp e2e dùng chung một trang: test đổi thẻ ribbon (Chuyển đổi, Công cụ) phải bấm lại thẻ "home" ở cuối, không thì test sau không thấy nút (`addImage`...). (a3dbb1a)
+- [2026-11-19] Đẩy đồng hồ máy chủ trong e2e: `startServer(env, { clock: () => Date.now() + late })` rồi `launchApp({ server })` (đơn hết hạn, giới hạn theo giờ). (a891a56)
+- [2026-11-19] Giới hạn canvas của Safari iOS giả lập bằng `IOS_CANVAS_LIMIT` trong `tests/e2e/15-images.test.mjs`; mọi canvas vẽ ảnh/trang cỡ gốc dùng `drawableCanvas()` của `image-tools.js`, JPEG lấy từ PDF đi qua `jpegAsStored()`. (40f0a63, a3dbb1a)
 - [2026-11-19] Tạo PDF có lớp chữ NFD bằng pdf-lib không được (fontkit ghép dấu kể cả khi tắt `ccmp`); sửa ToUnicode thủ công thì pdf.js tính độ rộng mục chữ khác → tìm kiếm NFD chỉ có unit test.
 
 ## Bản đồ phủ
 - Tính trang phía client (`src/web/billing.js`): unit `billing-client`; e2e 10, 13, 14 (mất mạng, bản sao trang, in, lệnh In của trình duyệt, hook test, lỗi máy chủ).
 - Máy chủ: API 134 test. Đồng thời: 20 lệnh trừ song song → đúng 5 thành công, 5 lần hoàn tất cùng một đơn thử → cộng 1 lần (đã thử tay, chưa thành test).
-- Ảnh: unit `image-orientation`; e2e 15 (EXIF, thiếu OffscreenCanvas, ảnh hỏng ở 3 nút chọn ảnh, toast). Đã thử tay: CMYK, 16 bit, xen kẽ, bảng màu trong suốt, RGBA, GIF, WebP, BMP đều đúng; TIFF chỉ Safari đọc được.
+- Ảnh: unit `image-orientation`, `image-shrink`; e2e 15 (EXIF khi nhúng và JPEG EXIF nằm sẵn trong PDF khi nén/xuất HTML, thiếu OffscreenCanvas, giới hạn canvas iOS cho ảnh lớn/nén/chuyển ảnh/in, ảnh hỏng ở 3 nút chọn ảnh, toast). Đã thử tay: CMYK, 16 bit, xen kẽ, bảng màu trong suốt, RGBA, GIF, WebP, BMP đều đúng; TIFF chỉ Safari đọc được.
 - Tìm kiếm/biên tập: unit `search` (NFD, hoa/thường, nguyên từ, hai mục chữ); e2e 05.
 - Khả năng truy cập: e2e 16 (tên điều khiển, tương phản sáng/tối của trình chỉnh sửa và trang công khai, giữ focus trong hộp thoại).
 - Giao diện điện thoại: e2e 12 (kể cả vùng an toàn ngang/dọc); xoay màn hình khi mở tài liệu và hộp thoại mua đã thử tay (không lỗi).
-- Trang công khai: 35 trang, liên kết nội bộ, JSON-LD, h1, lang đã quét bằng script (chưa thành test); CSS dự phòng cho trình duyệt thiếu `color-mix()` có unit `css-fallbacks`.
+- Trang công khai: e2e 11 kiểm tiêu đề, mô tả, h1, JSON-LD, canonical, hreflang hai chiều, liên kết nội bộ của mọi trang; CSS dự phòng cho trình duyệt thiếu `color-mix()` có unit `css-fallbacks`.
+- Thanh toán: e2e 10 (SePay, đơn hết hạn rồi tiền về muộn), 11 (PayPal giả lập, quản trị xác nhận tay); API 134.
 - Còn thiếu: e2e chuyển HTML/Word khi mất mạng (logic chung đã có unit); Firefox/Safari thật.
 
 ## Việc còn treo
 - [ ] Safari/iOS (nhất là iOS 15–16.1), Firefox và trình duyệt trong Zalo/Messenger thật chưa chạy (chỉ Chromium và giả lập).
 - [ ] Thanh toán thật SePay/PayPal sandbox chưa thử (chỉ giả lập).
-- [ ] Đề xuất cho chủ dự án (quyết định kinh doanh, chưa làm): giới hạn trang miễn phí theo IP mặc định 100/ngày cho phép mở cửa sổ ẩn danh để lấy thêm trang; chuyển khoản thiếu rồi bù không tự cộng dồn; chuyển thừa không được đánh dấu cần xem; tìm kiếm không dấu; hướng dẫn mở bằng Chrome/Safari khi chạy trong Zalo/Messenger.
+- [ ] iPhone thật: "Ảnh sang PDF" với ảnh 24/48 MP chụp dọc, nén bản quét 600 dpi, chuyển trang A1 sang ảnh (giới hạn canvas mới chỉ giả lập).
+- [ ] Đề xuất cho chủ dự án (quyết định kinh doanh, chưa làm): giới hạn trang miễn phí theo IP mặc định 100/ngày cho phép mở cửa sổ ẩn danh để lấy thêm trang; chuyển khoản thiếu rồi bù không tự cộng dồn; chuyển thừa không được đánh dấu cần xem; tìm kiếm không dấu; hướng dẫn mở bằng Chrome/Safari khi chạy trong Zalo/Messenger; chính sách bảo mật nói "nếu bạn bật" ghi nhớ tệp gần đây trong khi tùy chọn bật sẵn, chưa nhắc Google Analytics và nội dung chuyển khoản lưu kèm đơn; webhook PayPal cho capture `PENDING`.
 
 ## Ghi nhanh
 - (trống)
 
 ## Nhật ký
+- 2026-11-19 (tiếp) | nhánh ccr-fb72b1a3-sbp81b | phạm vi: SEO/trang công khai, Docker, cấu hình, vòng đời, biểu mẫu, ảnh trong PDF, giới hạn canvas iOS, thanh toán hết hạn | unit 55, API 134, e2e 147 | sửa thêm 4 lỗi (2 cao) + 1 test cấu trúc trang | 0 lần đỏ do môi trường | ~1 giờ
 - 2026-11-19 | nhánh ccr-fb72b1a3-sbp81b | phạm vi: 3 lỗi lọt (mất mạng, nhân bản, window.__app) + đợt mở rộng toàn bộ danh mục (tính tiền, thanh toán, bảo mật, ảnh, trình duyệt cũ, truy cập, điện thoại, CI) | unit 52, API 134, e2e 140+ đều xanh | sửa 25 lỗi (2 nghiêm trọng, 6 cao) | 1 lần đỏ do test chập chờn (quảng cáo, đã làm bền), 0 do môi trường | ~2 giờ

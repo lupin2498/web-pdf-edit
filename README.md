@@ -102,7 +102,13 @@ docker run -d --name pdf-edit -p 3000:3000 -v pdfedit-data:/data --env-file .env
 
 **Reverse proxy & HTTPS**: đặt nginx/Caddy phía trước (bắt buộc HTTPS cho thanh toán), chuyển tiếp tới cổng `PORT` và đặt `TRUST_PROXY=1` (Cloudflare: `TRUST_PROXY=cloudflare`) để giới hạn theo IP hoạt động đúng. Các tệp tĩnh có hash được cache 1 năm và nén sẵn brotli/gzip.
 
-**Sao lưu**: toàn bộ dữ liệu (tài khoản, số trang, đơn hàng) nằm trong `DATA_DIR/pdfedit.sqlite` (kèm tệp `-wal`). Sao lưu thư mục này định kỳ.
+**Sao lưu**: toàn bộ dữ liệu (tài khoản, số trang, đơn hàng) nằm trong `DATA_DIR/pdfedit.sqlite` (kèm tệp `-wal`). Chép tệp khi máy chủ đang chạy có thể ra bản sao hỏng (cơ sở dữ liệu ghi vào hai tệp); bản sao nhất quán khi đang chạy:
+
+```bash
+docker exec pdf-edit node -e "new (require('node:sqlite').DatabaseSync)('/data/pdfedit.sqlite').exec(\"VACUUM INTO '/data/backup-$(date +%F).sqlite'\")"
+```
+
+(chạy thẳng trên máy chủ thì bỏ `docker exec pdf-edit` và dùng đường dẫn `DATA_DIR`). Khôi phục: dừng máy chủ, đặt tệp sao lưu thành `pdfedit.sqlite` (xóa `-wal`, `-shm` cũ) rồi chạy lại.
 
 ## Kiểm thử
 
