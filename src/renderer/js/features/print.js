@@ -3,6 +3,7 @@ import { h, clear } from '../ui/dom.js';
 import { openDialog, withBusy, alertDialog } from '../ui/dialogs.js';
 import { openPdfjs, makeViewport, pdfjsLib, destroyPdf } from '../pdf/pdfjs.js';
 import { parsePageRanges } from '../../../core/page-ranges.js';
+import { drawableCanvas, canvasToBytes } from '../doc/image-tools.js';
 import { t, errorMessage } from '../i18n.js';
 import { authorize } from '../../../web/billing.js';
 
@@ -67,15 +68,14 @@ export async function open(doc) {
           const page = await pdf.getPage(res.idx[k] + 1);
           const vp1 = makeViewport(page, { scale: 1, rotation: page.rotate });
           if (k === 0) style.textContent = `@page { size: ${vp1.width}pt ${vp1.height}pt; margin: 0; }`;
-          const vp = makeViewport(page, { scale: res.dpi / 72, rotation: page.rotate });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(vp.width);
-          canvas.height = Math.round(vp.height);
-          const ctx = canvas.getContext('2d');
+          let vp = makeViewport(page, { scale: res.dpi / 72, rotation: page.rotate });
+          // A page too big for a canvas on this device gets fewer pixels.
+          const { canvas, ctx, scale } = drawableCanvas(Math.max(1, Math.round(vp.width)), Math.max(1, Math.round(vp.height)));
+          if (scale < 1) vp = makeViewport(page, { scale: (res.dpi / 72) * scale, rotation: page.rotate });
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, canvas, viewport: vp, intent: 'print', annotationMode: res.annotations ? pdfjsLib.AnnotationMode.ENABLE_STORAGE : pdfjsLib.AnnotationMode.DISABLE }).promise;
-          const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+          const blob = new Blob([await canvasToBytes(canvas, 'image/png')], { type: 'image/png' });
           const url = URL.createObjectURL(blob);
           urls.push(url);
           const img = h('img', { src: url, style: { width: `${vp1.width}pt`, height: `${vp1.height}pt` } });

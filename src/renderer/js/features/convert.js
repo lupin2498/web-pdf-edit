@@ -7,7 +7,7 @@ import { loadPdf } from '../../../core/builder.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { allImages } from '../../../core/interpreter.js';
 import { buildTextBlocks } from '../doc/text-blocks.js';
-import { decodeImageXObject, imageDataToBytes, canvasToBytes, createCanvas, jpegAsStored } from '../doc/image-tools.js';
+import { decodeImageXObject, imageDataToBytes, canvasToBytes, createCanvas, drawableCanvas, jpegAsStored } from '../doc/image-tools.js';
 import { buildHtml } from '../../../core/html-writer.js';
 import { convertPdfToDocx, PDFJS_CONVERT_OPTIONS } from '../../../core/convert/index.js';
 import { mapFont } from '../../../core/convert/font-map.js';
@@ -58,9 +58,10 @@ export async function toImages(doc) {
         for (let k = 0; k < res.idx.length; k++) {
           const i = res.idx[k];
           const page = await pdf.getPage(i + 1);
-          const vp = makeViewport(page, { scale: res.dpi / 72, rotation: page.rotate });
-          const canvas = createCanvas(Math.max(1, Math.round(vp.width)), Math.max(1, Math.round(vp.height)));
-          const ctx = canvas.getContext('2d');
+          let vp = makeViewport(page, { scale: res.dpi / 72, rotation: page.rotate });
+          // A page too big for a canvas on this device gets fewer pixels.
+          const { canvas, ctx, scale } = drawableCanvas(Math.max(1, Math.round(vp.width)), Math.max(1, Math.round(vp.height)));
+          if (scale < 1) vp = makeViewport(page, { scale: (res.dpi / 72) * scale, rotation: page.rotate });
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, canvas, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
@@ -270,9 +271,7 @@ async function encodePhoto(raw) {
       rgba[j + 3] = 255;
     }
   }
-  const canvas = createCanvas(width, height);
-  canvas.getContext('2d').putImageData(new ImageData(rgba, width, height), 0, 0);
-  const bytes = await canvasToBytes(canvas, 'image/jpeg', 0.9);
+  const bytes = await imageDataToBytes(new ImageData(rgba, width, height), 'image/jpeg', 0.9);
   return bytes && bytes.length ? { bytes, ext: 'jpeg', width, height } : null;
 }
 

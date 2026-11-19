@@ -7,7 +7,7 @@ import { loadPdf } from '../../../core/builder.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { allImages } from '../../../core/interpreter.js';
 import { collectGarbage } from '../../../core/pdf-gc.js';
-import { decodeImageXObject, createCanvas, canvasToBytes } from '../doc/image-tools.js';
+import { decodeImageXObject, drawableCanvas, shrinkImageData, canvasToBytes } from '../doc/image-tools.js';
 import { t, errorMessage } from '../i18n.js';
 import { authorize } from '../../../web/billing.js';
 
@@ -54,23 +54,31 @@ export async function compressBytes(bytes, level, onProgress) {
     const targetW = Math.max(16, Math.round((w / 72) * dpi));
     const targetH = Math.max(16, Math.round((hh / 72) * dpi));
     const scale = Math.min(1, targetW / width, targetH / height);
-    let decoded;
+    let jpg;
+    let nw;
+    let nh;
     try {
-      decoded = await decodeImageXObject(ctx, stream);
+      // The pixels can come back smaller than the image (a canvas the
+      // browser could not draw on at full size): sizes follow the pixels.
+      const pixels = (await decodeImageXObject(ctx, stream)).imageData;
+      nw = Math.max(1, Math.min(pixels.width, Math.round(width * scale)));
+      nh = Math.max(1, Math.min(pixels.height, Math.round(height * scale)));
+      // Drawing on a canvas the browser cannot hold leaves it blank: such a
+      // picture is shrunk here first (iOS Safari, above 16.7 million pixels).
+      const src = drawableCanvas(pixels.width, pixels.height);
+      src.ctx.putImageData(src.scale === 1 ? pixels : shrinkImageData(pixels, src.canvas.width, src.canvas.height), 0, 0);
+      const dst = drawableCanvas(nw, nh);
+      nw = dst.canvas.width;
+      nh = dst.canvas.height;
+      dst.ctx.imageSmoothingQuality = 'high';
+      dst.ctx.fillStyle = '#fff';
+      dst.ctx.fillRect(0, 0, nw, nh);
+      dst.ctx.drawImage(src.canvas, 0, 0, nw, nh);
+      jpg = await canvasToBytes(dst.canvas, 'image/jpeg', quality);
     } catch {
+      // Not decodable here, or too big for this device: kept as it is.
       continue;
     }
-    const nw = Math.max(1, Math.round(width * scale));
-    const nh = Math.max(1, Math.round(height * scale));
-    const src = createCanvas(width, height);
-    src.getContext('2d').putImageData(decoded.imageData, 0, 0);
-    const dst = createCanvas(nw, nh);
-    const dctx = dst.getContext('2d');
-    dctx.imageSmoothingQuality = 'high';
-    dctx.fillStyle = '#fff';
-    dctx.fillRect(0, 0, nw, nh);
-    dctx.drawImage(src, 0, 0, nw, nh);
-    const jpg = await canvasToBytes(dst, 'image/jpeg', quality);
     if (jpg.length >= stream.contents.length * 0.95) continue;
     const newDict = ctx.obj({ Type: 'XObject', Subtype: 'Image', Width: nw, Height: nh, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode', Length: jpg.length });
     const smask = dict.get(PDFName.of('SMask'));

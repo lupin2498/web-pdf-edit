@@ -76,13 +76,105 @@ export function canvasBitmap(canvas) {
   return canvas.transferToImageBitmap ? Promise.resolve(canvas.transferToImageBitmap()) : createImageBitmap(canvas);
 }
 
+/**
+ * Size of the largest canvas, in pixels, that iOS Safari draws on. Above it
+ * the canvas is still made but everything drawn on it is silently dropped
+ * (desktop browsers allow far bigger ones).
+ */
+export const MAX_CANVAS_PIXELS = 4096 * 4096;
+
+/** Whether what is drawn on the canvas really lands there (a probe pixel in the far corner). */
+function drawingWorks(canvas, ctx) {
+  if (!ctx) return false;
+  const x = canvas.width - 1;
+  const y = canvas.height - 1;
+  try {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(x, y, 1, 1);
+    const ok = ctx.getImageData(x, y, 1, 1).data[3] === 255;
+    ctx.clearRect(x, y, 1, 1);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A canvas from createCanvas() for width x height pixels, with a 2D context
+ * that drawing really reaches. When the browser cannot draw on one that big
+ * (iOS Safari above MAX_CANVAS_PIXELS, any browser short of memory) a
+ * smaller one with the same proportions is made: `scale` says how much
+ * smaller (1 = full size).
+ */
+export function drawableCanvas(width, height) {
+  const fit = Math.min(1, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
+  let scale = 1;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    // Rounded down: rounding up could pass the limit by a few pixels.
+    const canvas = createCanvas(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
+    const ctx = canvas.getContext('2d');
+    if (drawingWorks(canvas, ctx)) return { canvas, ctx, scale };
+    scale = scale > fit ? fit : scale / 2;
+  }
+  const err = new Error(`The browser cannot draw a picture of ${width} x ${height} pixels`);
+  err.code = 'canvasTooLarge';
+  throw err;
+}
+
+/**
+ * A smaller copy of RGBA pixels: each new pixel is the average of the
+ * pixels it covers. Returns an ImageData (a plain object outside browsers).
+ */
+export function shrinkImageData(src, width, height) {
+  const { width: sw, height: sh, data: s } = src;
+  const d = new Uint8ClampedArray(width * height * 4);
+  const xs = new Int32Array(width + 1);
+  for (let x = 0; x <= width; x++) xs[x] = Math.min(sw, Math.round((x * sw) / width));
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.min(sh - 1, Math.round((y * sh) / height));
+    const y1 = Math.max(y0 + 1, Math.min(sh, Math.round(((y + 1) * sh) / height)));
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.min(sw - 1, xs[x]);
+      const x1 = Math.max(x0 + 1, xs[x + 1]);
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      for (let yy = y0; yy < y1; yy++) {
+        for (let o = (yy * sw + x0) * 4, end = (yy * sw + x1) * 4; o < end; o += 4) {
+          r += s[o];
+          g += s[o + 1];
+          b += s[o + 2];
+          a += s[o + 3];
+        }
+      }
+      const n = (y1 - y0) * (x1 - x0);
+      const q = (y * width + x) * 4;
+      d[q] = r / n;
+      d[q + 1] = g / n;
+      d[q + 2] = b / n;
+      d[q + 3] = a / n;
+    }
+  }
+  return typeof ImageData === 'function' ? new ImageData(d, width, height) : { width, height, data: d };
+}
+
+/** Puts RGBA pixels on a canvas made with drawableCanvas() (smaller when it is). */
+function putPixels(target, imageData) {
+  const { canvas, ctx } = target;
+  ctx.putImageData(canvas.width === imageData.width && canvas.height === imageData.height ? imageData : shrinkImageData(imageData, canvas.width, canvas.height), 0, 0);
+}
+
+// The pixels of an image file, at most as many as a canvas can hold.
 async function blobToImageData(bytes, mime) {
   const bmp = await createImageBitmap(new Blob([mime === 'image/jpeg' ? jpegAsStored(bytes) : bytes], { type: mime }));
-  const canvas = createCanvas(bmp.width, bmp.height);
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(bmp, 0, 0);
-  bmp.close && bmp.close();
-  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+  try {
+    const { canvas, ctx } = drawableCanvas(bmp.width, bmp.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return ctx.getImageData(0, 0, canvas.width, canvas.height);
+  } finally {
+    bmp.close && bmp.close();
+  }
 }
 
 /**
@@ -162,9 +254,9 @@ export async function decodeImageXObject(ctx, stream) {
 }
 
 export async function imageDataToBytes(imageData, type = 'image/png', quality = 0.9) {
-  const canvas = createCanvas(imageData.width, imageData.height);
-  canvas.getContext('2d').putImageData(imageData, 0, 0);
-  return canvasToBytes(canvas, type, quality);
+  const target = drawableCanvas(imageData.width, imageData.height);
+  putPixels(target, imageData);
+  return canvasToBytes(target.canvas, type, quality);
 }
 
 /**
@@ -233,13 +325,18 @@ export async function prepareImageFile(bytes, fileName = '') {
   // Phone photos store their rotation in EXIF, which PDF viewers ignore: such
   // a JPEG is redrawn upright instead of being embedded as it is.
   const rotated = mime === 'image/jpeg' && jpegOrientation(bytes) !== 1;
-  if ((mime !== 'image/png' && mime !== 'image/jpeg') || isProgressiveOrCmyk || rotated) {
-    const canvas = createCanvas(width, height);
-    canvas.getContext('2d').drawImage(bmp, 0, 0);
-    outMime = mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-    outBytes = await canvasToBytes(canvas, outMime, 0.92);
+  try {
+    if ((mime !== 'image/png' && mime !== 'image/jpeg') || isProgressiveOrCmyk || rotated) {
+      // A big photo (24 MP and more) gets fewer pixels where the browser
+      // cannot draw it whole; width and height stay those of the photo.
+      const { canvas, ctx } = drawableCanvas(width, height);
+      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      outMime = mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+      outBytes = await canvasToBytes(canvas, outMime, 0.92);
+    }
+  } finally {
+    bmp.close && bmp.close();
   }
-  bmp.close && bmp.close();
   return { bytes: outBytes, mime: outMime, width, height };
 }
 

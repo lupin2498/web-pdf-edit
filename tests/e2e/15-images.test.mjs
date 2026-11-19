@@ -1,6 +1,6 @@
 // Image files as users have them: phone photos that store their rotation in
-// EXIF, and browsers without OffscreenCanvas (Safari before 16.4, Firefox
-// before 105).
+// EXIF, big photos and scans, browsers without OffscreenCanvas (Safari before
+// 16.4, Firefox before 105) and the canvas size limit of iOS Safari.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -210,6 +210,135 @@ test('without OffscreenCanvas thumbnails, images, conversion and compression sti
     await page.click('.modal .btn.primary');
     const file = await waitNewDownload(other, '15-compressed.pdf', 0);
     assert.equal((await PDFDocument.load(fs.readFileSync(file))).getPageCount(), 3);
+    assert.deepEqual(appErrors(other.logs), []);
+  } finally {
+    await other.close();
+  }
+});
+
+// iOS Safari makes a canvas above 4096 x 4096 pixels but silently drops all
+// drawing on it. This stands in for that limit in Chromium.
+const IOS_CANVAS_LIMIT = () => {
+  const LIMIT = 4096 * 4096;
+  for (const proto of [HTMLCanvasElement.prototype, self.OffscreenCanvas && OffscreenCanvas.prototype].filter(Boolean)) {
+    const getContext = proto.getContext;
+    proto.getContext = function (type, options) {
+      if (type !== '2d' || this.width * this.height <= LIMIT) return getContext.call(this, type, options);
+      window.__bigCanvases = (window.__bigCanvases || 0) + 1;
+      // A context whose drawing lands nowhere (on a canvas of its own, 1 x 1).
+      this.__dropped = this.__dropped || getContext.call(new OffscreenCanvas(1, 1), '2d');
+      return this.__dropped;
+    };
+  }
+};
+
+test('with the canvas size limit of iOS Safari, big photos, scans and pages still come out whole', { skip: !hasPoppler() && 'needs pdftoppm (poppler-utils)' }, async () => {
+  // 4800 x 3600 = 17.3 million pixels: a 24 MP phone photo or a 600 dpi scan is bigger still.
+  const [W, H] = [4800, 3600];
+  const other = await launchApp({ server });
+  try {
+    const { page } = other;
+    // A photo tagged "rotate 90° clockwise": red left half, blue right half as stored.
+    const jpg = await page.evaluate(async ([w, h]) => {
+      const c = new OffscreenCanvas(w, h);
+      const g = c.getContext('2d');
+      g.fillStyle = '#ff0000';
+      g.fillRect(0, 0, w / 2, h);
+      g.fillStyle = '#0000ff';
+      g.fillRect(w / 2, 0, w / 2, h);
+      const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer());
+      const tiff = [0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0];
+      const body = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+      return [...bytes.subarray(0, 2), 0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 255, ...body, ...bytes.subarray(2)];
+    }, [W, H]);
+    const photo = path.join(OUT, '15-big-photo.jpg');
+    fs.writeFileSync(photo, Buffer.from(jpg));
+    // Scans: the same picture as a JPEG and as an uncompressed (Flate) image.
+    const scan = async (name, embed) => {
+      const doc = await PDFDocument.create();
+      const p = doc.addPage([595, 446]);
+      p.drawImage(await embed(doc), { x: 0, y: 0, width: 595, height: 446 });
+      const file = path.join(OUT, name);
+      fs.writeFileSync(file, await doc.save());
+      return file;
+    };
+    const jpegScan = await scan('15-big-jpeg-scan.pdf', (doc) => doc.embedJpg(fs.readFileSync(photo)));
+    const flateScan = await scan('15-big-flate-scan.pdf', async (doc) => {
+      const decoded = await page.evaluate(async ([w, h]) => {
+        const c = new OffscreenCanvas(w, h);
+        const g = c.getContext('2d');
+        g.fillStyle = '#ff0000';
+        g.fillRect(0, 0, w / 2, h);
+        g.fillStyle = '#0000ff';
+        g.fillRect(w / 2, 0, w / 2, h);
+        return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())];
+      }, [W, H]);
+      return doc.embedPng(Uint8Array.from(decoded));
+    });
+    const a1 = path.join(OUT, '15-a1-page.pdf');
+    {
+      const doc = await PDFDocument.create();
+      doc.addPage([1684, 2384]).drawRectangle({ x: 200, y: 200, width: 1284, height: 1984, color: { type: 'RGB', red: 1, green: 0, blue: 0 } });
+      fs.writeFileSync(a1, await doc.save());
+    }
+    await page.addInitScript(IOS_CANVAS_LIMIT);
+    await page.reload();
+    await page.waitForFunction(() => window.__app && window.__app.homeTab);
+
+    // Images to PDF: an upright page, red on top and blue below.
+    await queueDialog(page, [photo]);
+    await page.click('.home-card[data-action="images"]');
+    await page.waitForSelector('.modal .btn.primary');
+    await page.click('.modal .btn.primary');
+    await page.waitForFunction(() => window.__app.activeDoc?.session.name === '15-big-photo.pdf', null, { timeout: 30000 });
+    await page.click('.download-btn');
+    let px = rendered(await waitNewDownload(other, '15-big-photo.pdf', 0, 60000));
+    assert.ok(isRed(px(0.5, 0.2)) && isBlue(px(0.5, 0.8)), `photo: ${px(0.5, 0.2)} / ${px(0.5, 0.8)}`);
+
+    // Compression keeps both scans (not a blank page).
+    for (const file of [jpegScan, flateScan]) {
+      await openDoc(page, file);
+      await page.click('.ribbon-tab[data-rtab="tools"]');
+      const out = path.join(OUT, `15-compressed-${path.basename(file)}`);
+      await queueDialog(page, out);
+      await page.click('.rb-btn[data-cmd="compress"]');
+      await page.waitForSelector('.modal .btn.primary');
+      await page.click('.modal .btn.primary');
+      px = rendered(await waitNewDownload(other, path.basename(out), 0, 60000));
+      assert.ok(isRed(px(0.25, 0.5)) && isBlue(px(0.75, 0.5)), `${path.basename(file)}: ${px(0.25, 0.5)} / ${px(0.75, 0.5)}`);
+    }
+
+    // An A1 drawing at 300 dpi (70 million pixels) to a picture, and printed.
+    await openDoc(page, a1);
+    await page.click('.ribbon-tab[data-rtab="convert"]');
+    await page.click('.rb-btn[data-cmd="toImage"]');
+    await page.waitForSelector('.modal select');
+    await page.selectOption('.modal select >> nth=1', '300');
+    await page.click('.modal .btn.primary');
+    const png = await waitNewDownload(other, '15-a1-page_001.png', 0, 60000);
+    const size = [fs.readFileSync(png).readUInt32BE(16), fs.readFileSync(png).readUInt32BE(20)];
+    assert.ok(size[0] * size[1] <= 4096 * 4096 && size[0] > 3000, `picture of ${size.join(' x ')} pixels`);
+    const shot = await page.evaluate(async (bytes) => {
+      const bmp = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: 'image/png' }));
+      const c = new OffscreenCanvas(64, 64);
+      c.getContext('2d').drawImage(bmp, 0, 0, 64, 64);
+      return [...c.getContext('2d').getImageData(32, 32, 1, 1).data].slice(0, 3);
+    }, [...fs.readFileSync(png)]);
+    assert.ok(isRed(shot), `the picture shows the red box: ${shot}`);
+    await page.evaluate(() => {
+      window.print = () => {
+        window.__printed = [...document.querySelectorAll('#print-container img')].map((i) => [i.naturalWidth, i.naturalHeight]);
+      };
+    });
+    await page.click('.ribbon-tab[data-rtab="home"]');
+    await page.click('.rb-btn[data-cmd="print"]');
+    await page.waitForSelector('.modal .btn.primary');
+    await page.click('.modal .btn.primary');
+    await page.waitForFunction(() => window.__printed, null, { timeout: 60000 });
+    const [[pw, ph]] = await page.evaluate(() => window.__printed);
+    assert.ok(pw > 1000 && pw * ph <= 4096 * 4096, `printed picture of ${pw} x ${ph} pixels`);
+    // The limit was really met along the way.
+    assert.ok((await page.evaluate(() => window.__bigCanvases)) >= 4);
     assert.deepEqual(appErrors(other.logs), []);
   } finally {
     await other.close();
