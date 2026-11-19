@@ -38,7 +38,7 @@
 - Khả năng truy cập: e2e 16 (tên điều khiển, tương phản sáng/tối của trình chỉnh sửa và trang công khai, giữ focus trong hộp thoại).
 - Giao diện điện thoại: e2e 12 (kể cả vùng an toàn ngang/dọc); xoay màn hình khi mở tài liệu và hộp thoại mua đã thử tay (không lỗi).
 - Trang công khai: e2e 11 kiểm tiêu đề, mô tả, h1, JSON-LD, canonical, hreflang hai chiều, liên kết nội bộ của mọi trang; CSS dự phòng cho trình duyệt thiếu `color-mix()` có unit `css-fallbacks`.
-- Thanh toán: e2e 10 (SePay, đơn hết hạn rồi tiền về muộn), 11 (PayPal giả lập, quản trị xác nhận tay); API 134.
+- Thanh toán: e2e 10 (SePay, đơn hết hạn rồi tiền về muộn, mã khôi phục ở màn hình thành công, cảnh báo khi khôi phục mã khác), 11 (PayPal giả lập kèm mã khôi phục, quản trị xác nhận tay); API 134.
 - Còn thiếu: e2e chuyển HTML/Word khi mất mạng (logic chung đã có unit); Firefox/Safari thật.
 
 ## Việc còn treo
@@ -51,5 +51,5 @@
 - (trống)
 
 ## Nhật ký
-- 2026-11-19 (tiếp) | nhánh ccr-fb72b1a3-sbp81b | phạm vi: SEO/trang công khai, Docker, cấu hình, vòng đời, biểu mẫu, ảnh trong PDF, giới hạn canvas iOS, thanh toán hết hạn | unit 56, API 134, e2e 147 | sửa thêm 5 lỗi (2 cao) + 1 test cấu trúc trang | 0 lần đỏ do môi trường | ~1 giờ
+- 2026-11-19 (tiếp) | nhánh ccr-fb72b1a3-sbp81b | phạm vi: SEO/trang công khai, Docker, cấu hình, vòng đời, biểu mẫu, ảnh trong PDF, giới hạn canvas iOS, thanh toán hết hạn | unit 56, API 134, e2e 148 | sửa thêm 7 lỗi (2 cao) + 1 test cấu trúc trang | 0 lần đỏ do môi trường | ~1 giờ
 - 2026-11-19 | nhánh ccr-fb72b1a3-sbp81b | phạm vi: 3 lỗi lọt (mất mạng, nhân bản, window.__app) + đợt mở rộng toàn bộ danh mục (tính tiền, thanh toán, bảo mật, ảnh, trình duyệt cũ, truy cập, điện thoại, CI) | unit 52, API 134, e2e 140+ đều xanh | sửa 25 lỗi (2 nghiêm trọng, 6 cao) | 1 lần đỏ do test chập chờn (quảng cáo, đã làm bền), 0 do môi trường | ~2 giờ
