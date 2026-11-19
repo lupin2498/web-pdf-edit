@@ -224,6 +224,17 @@ test('the page-pack promotion shows once, and no ads at all for buyers', async (
   assert.ok((await state()).every((s) => s.hidden));
 });
 
+// Scrolls down like a reader does, a part of a screen at a time, so that
+// every lazily loaded slot comes into view. (A single jump relies on the
+// smooth-scroll animation of the page passing the middle slots in time.)
+async function scrollThrough(page) {
+  const { total, step } = await page.evaluate(() => ({ total: document.documentElement.scrollHeight, step: Math.round(window.innerHeight * 0.6) }));
+  for (let y = 0; y <= total; y += step) {
+    await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), y);
+    await page.waitForTimeout(80);
+  }
+}
+
 test('AdSense units are requested when their slot comes into view', async () => {
   const adServer = await startServer({ ...ENV, ADSENSE_CLIENT: 'ca-pub-1234567890123456', ADSENSE_SLOT_LANDING_TOP: '1111111111', ADSENSE_SLOT_LANDING_MID: '2222222222', ADSENSE_SLOT_LANDING_BOTTOM: '3333333333' });
   try {
@@ -242,7 +253,7 @@ test('AdSense units are requested when their slot comes into view', async () => 
     await page.waitForTimeout(400);
     const first = await units();
     assert.ok(!first.includes('3333333333'), `bottom unit loaded too early: ${first}`);
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await scrollThrough(page);
     await page.waitForFunction(() => document.querySelectorAll('[data-ad] ins.adsbygoogle').length === 3, null, { timeout: 5000 });
     assert.deepEqual((await units()).sort(), ['1111111111', '2222222222', '3333333333']);
     assert.equal(await page.$eval('ins.adsbygoogle', (e) => e.dataset.adClient), 'ca-pub-1234567890123456');
@@ -260,7 +271,7 @@ test('ad code of another network runs in its slot', async () => {
     contexts.push(ctx);
     const { page } = ctx;
     assert.equal(await page.$('[data-ad="landing_bottom"] .net-ad'), null);
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await scrollThrough(page);
     await page.waitForSelector('[data-ad="landing_bottom"] .net-ad');
     assert.equal(await page.evaluate(() => window.__netAd), 1);
     await page.goto(`${adServer.url}/app/`);
