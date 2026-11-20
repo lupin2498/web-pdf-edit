@@ -1,14 +1,194 @@
 # Báo cáo kiểm thử
 
-Đợt mới nhất: 19/11/2026 (trước khi chạy thật có thu tiền) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
-Đợt trước: 12/11/2026 (xem cuối báo cáo).
+Đợt mới nhất: 20/11/2026 (đợt 2 trước khi chạy thật có thu tiền) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
+Các đợt trước: 19/11/2026 (đợt 1) và 12/11/2026, ở phần sau của báo cáo.
 
 ```bash
 npm test            # unit + API
 npm run test:e2e    # build rồi chạy test giao diện
 ```
 
-## Kết quả
+## Đợt 2 (20/11/2026) – phản biện đợt 1 và mười hướng mới
+
+Mục tiêu: trước khi chủ dự án (người chưa từng vận hành web) đưa trang lên chạy thật có thu tiền. Ba việc: (A) coi mọi bản sửa của đợt 1 là chưa được kiểm, (B) lấp chỗ sổ tay ghi còn thiếu, (C) mười hướng chưa đụng tới. Không gọi dịch vụ thanh toán thật, không dùng khóa thật, không đổi giá gói, `FREE_PAGES`, chính sách cộng/hoàn tiền hay kiến trúc xử lý phía trình duyệt.
+
+### Kết quả
+
+| Bộ test | Số test | Trên máy (20/11) | Trên CI |
+|---|---|---|---|
+| Unit (`tests/unit`) | 64 (+8) | ✅ 64/64 | ✅ |
+| API máy chủ (`tests/server`), gồm test khởi động máy chủ thật theo README | 182 (+48) | ✅ 182/182 | ✅ |
+| Giao diện end-to-end (`tests/e2e`, Chromium) | 190 (+42) | ✅ 190/190 trên CI; trên máy lượt chạy đầy đủ gần nhất 189/190 (test đỏ là T3 bên dưới, lỗi của bài test; sau khi sửa tệp `e2e/11` chạy lại 4 lần đều xanh) | ✅ |
+| Image Docker: build, chạy thử, và chạy đúng như README với `--env-file` chép từ `.env.example` | — | chỉ dựng được tầng runtime (bước `npm ci` trong `docker build` không qua được proxy của máy thử) | ✅ |
+
+CI của nhánh: https://github.com/lupin2498/web-pdf-edit/actions?query=branch%3Accr-fb72b1a3-sbp81b (mỗi lần push một lượt; các lượt của đợt 2 đã đọc đều xanh, lượt cuối ghi ở cuối mục này).
+
+### Cách làm
+
+- **Diễn tập triển khai thật**: Ubuntu 24.04 trong container có systemd 255 (unit, `systemctl status`, journal, cron), Caddy 2.6.2 (đúng bản của Ubuntu 24.04) với `tls internal`, người dùng `pdfedit`, `.env`, unit và Caddyfile chép đúng từng chữ từ hướng dẫn 15 bước rồi từ README mới. Đã thử: sao lưu bằng đúng dòng cron, khôi phục (kể cả từ bản sao lưu cũ hơn hai lần mua), nâng cấp từ cơ sở dữ liệu do bản `b64bd33` tạo, `kill -9` giữa lúc trừ trang và giữa webhook (25 giây: 28 lần giết, 3.059 lần trừ, 309 đơn, số liệu khớp), đĩa đầy, thư mục dữ liệu chỉ đọc, cơ sở dữ liệu bị khóa 8 giây, đăng nhập `/admin/` qua proxy HTTPS, cookie `Secure`, HSTS, nén một lần, IP thật của khách sau proxy, webhook qua proxy, giới hạn kích thước thân yêu cầu (413, không phải 502).
+- **Kiểm thử đột biến**: đổi mã ở từng chốt tính tiền rồi chạy test; chốt nào đổi mà không test nào đỏ thì viết thêm test (xem bên dưới).
+- **Ghi lại mọi request** của một phiên làm việc đầy đủ khi bật Google Analytics, AdSense và một mạng quảng cáo khác (thay bằng thẻ giả gửi đi đúng những thứ thẻ thật gửi mặc định: địa chỉ trang, tiêu đề, referrer, liên kết được bấm, tên tệp tải về).
+- **Tệp tự sinh**: PDF tấn công trang hiển thị nó (`tests/fixtures/hostile.mjs`), hơn 40 tệp PDF hỏng, lạ hoặc rất lớn viết từng byte (`tests/fixtures/odd-pdfs.mjs`), cơ sở dữ liệu 30.000 đơn (`fillBusyShop()`).
+- **Đọc bản build** thay cho đoán: cú pháp, API JavaScript và CSS mới hơn Chrome 100 / Firefox 100 / Safari 15.4.
+- **Chỉ bàn phím, phóng to 200 %, vùng chạm** đo bằng số trên Chromium (giả lập iPhone 13).
+
+### Lỗi đã sửa
+
+Mức độ: Nghiêm trọng, Cao, Trung bình, Thấp. Cột cuối là commit trên nhánh `ccr-fb72b1a3-sbp81b`.
+
+#### a) Lỗi lọt đợt 1 và chỗ bản sửa của đợt 1 chưa tới nơi
+
+| # | Mức độ | Lỗi (người vận hành / người dùng thấy gì) | Nguyên nhân | Cách sửa | Test hồi quy | Commit |
+|---|---|---|---|---|---|---|
+| R1 | Nghiêm trọng | Làm đúng từng chữ hướng dẫn 15 bước thì dịch vụ không lên: systemd khởi động lại liên tục, `systemctl status` không cho biết vì sao | Bản sửa #14 của đợt 1 từ chối khởi động với `NODE_ENV=production` khi `BANK_ACCOUNT` còn là số mẫu `0123456789`, mà `.env.example` có sẵn dòng đó và hướng dẫn chưa bảo sửa ở bước ấy. Bản sửa chỉ được thử ở mức hàm `loadConfig`, không thử trên đường người vận hành thật đi | Giá trị mẫu không còn làm chết máy chủ và không bao giờ được dùng: số tài khoản mẫu ⇒ tắt chuyển khoản (không người mua nào thấy tài khoản mẫu), `SITE_URL` mẫu ⇒ bỏ qua; từng việc được nêu bằng tiếng Việt ở dòng `CẢNH BÁO` lúc khởi động và ô đỏ trong `/admin/`. `.env.example` dùng được ngay sau khi chép. Giá trị máy chủ không hiểu được ⇒ dừng với mã 78 và dòng `LỖI:` nêu tên biến, tệp `.env` và cách sửa; unit có `RestartPreventExitStatus=78` nên lỗi nằm yên trong `systemctl status`. (`server/config.mjs`, `server/index.mjs`, `.env.example`, `src/site/admin.js`) | `server/deploy` (11 test: đọc khối lệnh trong README và `.env.example`, khởi động máy chủ thật bằng đúng biến môi trường của unit) | 9300164, 086a17a, d67fcb5 |
+| R2 | Cao | Docker: `docker run --env-file .env` với `.env` chép từ mẫu thì container không chạy được | `.env.example` đặt `DATA_DIR=data`, đè lên `/data` của image | `.env.example` không còn đặt `DATA_DIR`; README nói rõ giữ `PORT`, `HOST`, không dùng dấu nháy trong env-file | Bước mới trong job `docker` của CI chạy đúng lệnh của README rồi kiểm `/healthz`, `/api/me` và tệp CSDL trong volume | 9300164 |
+| R3 | Cao | Chạy `npm start` (không đặt `NODE_ENV`) với `.env` còn số tài khoản mẫu: mã QR vẫn chỉ tới tài khoản mẫu | Chốt chặn của đợt 1 chỉ có tác dụng khi `NODE_ENV=production` | Số tài khoản mẫu bị vô hiệu ở mọi chế độ | `server/config`, `server/deploy` | 9300164 |
+| R4 | Cao | iPhone/iPad còn ở iOS 15.4–16.3 không mở được tệp PDF nào, dù đợt 1 ghi đích build là Safari 15.4 | esbuild chỉ hạ cú pháp của những gì nó đóng gói; worker của pdf.js được chép nguyên và có khối `static {}` mà Safari trước 16.4 không đọc được | Bản build cho worker đi qua esbuild với cùng đích (`scripts/build.mjs`) | `e2e/20-browser-support` (4 test: mọi script phát ra không đổi khi hạ xuống đích; mã của trang không gọi API mới hơn đích; API của thư viện và tính năng CSS mới phải nằm trong danh sách đã rà) | bd91af5 |
+| R5 | Trung bình | Ô "đồng thời" của đợt 1 chỉ là thử tay (20 lệnh trừ song song, 5 lần hoàn tất một đơn) | — | Thành test, thêm giết máy chủ giữa chừng | `server/concurrency` (9 test) | 998d562 |
+
+#### b) Lỗi mới tìm thấy ở đợt 2
+
+| # | Mức độ | Lỗi (người dùng / người vận hành thấy gì) | Nguyên nhân | Cách sửa | Test hồi quy | Commit |
+|---|---|---|---|---|---|---|
+| N1 | Cao | Sau khi khôi phục bản sao lưu bằng quyền root (hoặc khi đĩa đầy): dịch vụ vẫn "chạy", `/healthz` vẫn báo tốt, nhưng mọi lần trừ trang và tạo đơn đều lỗi 500 | Tệp CSDL thuộc root nên không ghi được; không ai kiểm việc ghi | Máy chủ thử ghi khi khởi động (không ghi được thì dừng, nêu tệp, người dùng và lệnh `chown`), `/healthz` trả 503 khi không ghi được hoặc đĩa còn dưới 8 MB, một lần ghi lỗi đánh dấu ngay | `server/static`, `server/deploy` | 0364bf2, 9d33fa0 |
+| N2 | Cao | Sửa tài liệu trong lúc tệp tải xuống đang được dựng và trừ trang (mạng chậm): thay đổi biến mất lặng lẽ, không nằm trong tệp, và các trang đã trả bị tính là chưa trả | Sau khi trừ trang, trình chỉnh sửa tiếp tục trên bản vừa dựng và xóa lịch sử, không kiểm tài liệu đã đổi hay chưa | Ghi dấu trạng thái trước khi dựng; nếu đã đổi thì vẫn giao tệp đã trả tiền, giữ trạng thái mới và báo rằng thay đổi sau cùng chưa nằm trong tệp (`session.changeStamp()`) | `e2e/14` (trừ trang chậm 1,5 giây, xoay trang hai lần) | 354782c |
+| N3 | Cao | "Tệp không rời máy bạn": khi bật Google Analytics/AdSense, tên tệp nằm trong tiêu đề thẻ (analytics gửi tiêu đề theo mọi sự kiện), địa chỉ liên kết trong PDF và tên tệp tải về nằm đúng chỗ các thẻ này ghi nhận lượt bấm | Tiêu đề thẻ mang tên tệp; liên kết của PDF là `<a href>` thật; mỗi lần tải là một lượt bấm vào liên kết có thuộc tính `download` | Khi trang có script bên thứ ba: tiêu đề chỉ còn tên trang, liên kết của PDF không để địa chỉ trong DOM (bấm vẫn hỏi và mở), liên kết tải xuống được bấm trong shadow root đóng | `e2e/18-third-party` (ghi mọi request của một phiên: không request nào mang tên tệp, chữ trong tệp, chữ gõ vào hay liên kết; máy chủ chỉ nhận số trang, loại thao tác và mã thao tác) | e5143e0 |
+| N4 | Cao | Mở rồi đóng nhiều tài liệu: bộ nhớ của thẻ tăng mãi; mỗi tệp đã đóng vẫn nằm nguyên trong bộ nhớ (tệp 20 MB mở/đóng 5 lần để lại 100 MB) cho tới khi thẻ bị hệ điều hành đóng | Ô quảng cáo của bảng thuộc tính được ghi vào một danh sách dùng chung và không bao giờ được gỡ, giữ theo cả khung xem, các trang và byte của tệp | Khung xem gỡ ô của nó khi đóng | `e2e/22` (đo bộ nhớ đệm, số nút DOM, số listener sau khi dọn rác) | 4516d08 |
+| N5 | Cao | Đoán `ADMIN_TOKEN` và khóa SePay không bị giới hạn thật: sau khi bị báo 429, lần thử đúng vẫn được chấp nhận | Giới hạn đếm sau khi đã so khóa | Từ chối trước khi so khóa: 20 lần sai mã quản trị hoặc 60 lần sai khóa SePay từ một IP thì IP đó bị khóa tới hết giờ; cảnh báo khi khóa SePay ngắn hơn 16 ký tự | `server/account-admin`, `server/sepay` | dba9422, 294f1ff |
+| N6 | Cao | Không dùng chuột thì không dùng được dấu, chữ ký, hình mờ, nền, đầu/chân trang, đánh số Bates, chèn trang (chỉ có trong menu), không đổi được ngôn ngữ từ menu | Mục menu không nhận focus; menu mở bằng Enter rồi không đi tiếp được | Menu đi được bằng mũi tên, Enter, Escape, Tab; menu con bằng phải/trái; bỏ `setTimeout` khi gắn bộ nghe (làm lỡ phím bấm nhanh và để lại bộ nghe thừa) | `e2e/16` | b2b48c9 |
+| N7 | Trung bình | Trong trình duyệt nhúng của Zalo, Messenger, Facebook, Instagram, TikTok, LINE: tải xuống có thể bị trừ trang mà không nhận được tệp | Các trình duyệt này thường không lưu được tệp tạo trong trang | Nhận diện qua User-Agent; ghi chú ở màn hình chính và hỏi trước khi trừ trang lần đầu ("Vẫn tiếp tục" / "Hủy", kèm cách mở bằng trình duyệt thật). Chưa thử trên ứng dụng thật | `unit/inapp`, `e2e/17` (5) | 2e4aefe |
+| N8 | Trung bình | Chuyển thừa tiền và khoản PayPal đang bị giữ (PENDING) không hiện ở đâu cho người quản trị | Chuyển thừa được ghi "khớp đơn"; PENDING chỉ có một dòng log | Cả hai vào "Giao dịch cần xem" kèm mã đơn và giá đơn; không đổi việc cộng trang | `server/sepay`, `server/paypal`, `e2e/11` | 0ff8ad3 |
+| N9 | Trung bình | SePay được cấu hình gửi webhook kiểu form thay vì JSON: mọi giao dịch nhận 400 trong im lặng, không đơn nào được xác nhận | Thân yêu cầu không đọc được bị bỏ | Ghi một dòng vào "Giao dịch cần xem" nói phải chọn `application/json` (một dòng cho mỗi lần gửi khác nhau) | `server/sepay` | eb80619 |
+| N10 | Trung bình | Với hàng nghìn đơn, đơn cũ (người mua chuyển muộn, đơn đã hết hạn) không tìm được ở trang quản trị: danh sách chỉ có 200 dòng mới nhất và không nói là đã cắt; ô tìm tài khoản không nhận mã đơn | Không có lối tìm theo mã đơn | Ô "Tìm theo mã đơn" (nhận cả nội dung chuyển khoản dán vào), tìm tài khoản bằng mã đơn, dòng "đang hiện 200 … mới nhất" | `server/admin-scale` (5, CSDL 30.000 đơn; bảng điều khiển khoảng 90 ms, mọi yêu cầu khác dưới 15 ms), `e2e/11` | 2d49371 |
+| N11 | Trung bình | Mã khôi phục của người mua và token PayPal nằm nguyên văn trong nhật ký truy cập | Nhật ký ghi cả chuỗi truy vấn | Che giá trị của `ref`, `code`, `token`, `PayerID` | `server/security` | 81249ba |
+| N12 | Trung bình | Gửi liên tục lệnh trừ trang bị từ chối tạo ra vô số dòng tài khoản | Tài khoản được tạo trước khi biết lệnh có hợp lệ | Chỉ tạo tài khoản khi lệnh trừ được chấp nhận | `server/usage` | fe6add5 |
+| N13 | Trung bình | Tệp bị từ chối (không phải PDF, sai mật khẩu) để lại một worker chạy mãi; tệp hỏng ở trang đầu để lại một thẻ chết "0 trang"; tệp không có trang mở ra trình chỉnh sửa trống | Tác vụ nạp của pdf.js không được hủy khi lỗi; thẻ được tạo trước khi đọc trang đầu; không kiểm số trang | Hủy tác vụ nạp khi lỗi; gỡ thẻ và khung xem khi mở lỗi; từ chối tệp 0 trang với lý do | `e2e/22` | 0edd70c, b39a4ee, a5f5c04 |
+| N14 | Trung bình | Lỗi của thư viện PDF hiện nguyên văn tiếng Anh ("Expected instance of n, but got instance of undefined", "unknown encryption method", "Array buffer allocation failed") | Thông báo lấy thẳng `message` của thư viện | Một câu bằng ngôn ngữ của trang trước, chi tiết kỹ thuật sau; hết bộ nhớ có câu riêng; khi không dựng được tệp tải xuống thì nói cách thử và nói rõ chưa trừ trang | `e2e/22` | 60847d5 |
+| N15 | Trung bình | Bàn phím: không chuyển được giữa các tài liệu đang mở (Ctrl+Tab là của trình duyệt); hộp thoại mua không nhận focus (Enter bấm lại nút phía sau), hộp thoại không có tên, focus mất sau mỗi lệnh ribbon | Thẻ tài liệu là `div` không nhận focus; hộp thoại chỉ focus khi có ô nhập; ribbon vẽ lại sau mỗi lệnh | Dải thẻ dùng được bằng Tab, mũi tên, Enter; hộp thoại nhận focus ngay, mang tên tiêu đề, trả focus về đúng nút kể cả khi nút đã được vẽ lại | `e2e/16` | fac98ef, 2512fa2 |
+| N16 | Trung bình | Trên điện thoại: nút tìm kiếm/thuộc tính/cài đặt chỉ rộng 16 px, nút đóng thẻ 20 px, "Đã mua? Nhập mã khôi phục" cao 19 px | Bị bóp trong hàng cuộn ngang; kích thước dành cho chuột | Không gì để chạm nhỏ hơn 24 px; nút của hộp thoại mua cao 44 px | `e2e/12`, `e2e/11` | d820326 |
+| N17 | Thấp | Đầu trang quản trị rộng hơn màn hình 10 px ở 381–430 px (mọi iPhone hiện nay), nút Đăng xuất bị cắt | Tên trang chỉ ẩn dưới 381 px | Khoảng cách và nút gọn hơn trên điện thoại; tên trang tự co lại trước khi nút bị đẩy ra. Bản sửa đầu (fba728e) vừa khít với phông chữ của máy thử và vẫn thừa 1 px với phông của runner CI — CI đỏ ba lượt (41–43) vì đúng test này cho tới khi sửa lại | `e2e/11` (các bề rộng 320–430 px, với phông của trang và một phông rộng hơn hẳn) | fba728e, 50dc979 |
+| N18 | Thấp | Tệp vừa mở không có trong Tệp → Tệp gần đây cho tới khi quay lại màn hình chính; dòng tệp gần đây không mở được bằng bàn phím | Danh sách chỉ đọc khi hiện màn hình chính | Đọc lại mỗi khi có tệp mới; dòng nhận Tab, Enter | `e2e/16` | 6db38ad |
+| N19 | Thấp | Vùng tài liệu nhận focus mà không có dấu hiệu gì; trang có `/Rotate 45` xoay xong không tải xuống được | `outline: none`; pdf-lib từ chối góc không chia hết cho 90 | Viền khi tới bằng bàn phím; xoay từ 0° như cách trang được hiển thị | `e2e/16`, `e2e/22` | b733622, 15b33fe |
+
+#### c) Lỗi do chính đợt 2 gây ra, tự bắt và sửa trong đợt
+
+| # | Mức độ | Lỗi | Nguyên nhân | Cách sửa | Test hồi quy | Commit |
+|---|---|---|---|---|---|---|
+| S1 | Cao | Đóng một thẻ khi tài liệu của nó còn đang mở (tệp lớn mở vài giây): thẻ cuối cùng của dải thẻ biến mất theo — màn hình chính, hoặc một tài liệu khác cùng những gì đang sửa trong đó; kèm thông báo "không thể mở" cho tệp vừa tự đóng | Phần dọn dẹp thêm ở N13 (b39a4ee) tìm lại thẻ trong danh sách, không thấy (người dùng đã đóng) và gỡ nhầm phần tử cuối. Có trên nhánh khoảng ba giờ | Nhận ra thẻ đã được đóng và dừng yên lặng | `e2e/22` (đóng ngay khi thẻ vừa hiện, khi các trang vừa dàn xong, khi trang đầu vừa vẽ; tài liệu khác và thay đổi của nó còn nguyên) | bbed35c |
+
+Bài học được ghi vào sổ tay: mã dọn dẹp chạy sau một `await` phải kiểm lại đối tượng còn đó hay không, và bản sửa "dọn khi lỗi" phải được thử với cả trường hợp người dùng tự hủy.
+
+#### d) Hạ tầng test
+
+| # | Lỗi | Cách sửa | Commit |
+|---|---|---|---|
+| T1 | Test in đi tiếp ngay khi hộp thoại đóng (và chờ một lớp CSS không tồn tại): khi máy bận, test kế tiếp bấm vào lớp phủ "đang chuẩn bị" | Đếm lần gọi `window.print` và chờ vùng in trống | 17e8568 |
+| T2 | Test sitemap tìm chuỗi "404" trong cả sitemap, nơi mọi dòng mang cổng của máy chủ thử: đỏ khi cổng ngẫu nhiên chứa "404" (khoảng 1/150 lượt) | Chỉ xét đường dẫn của các địa chỉ | 68e3584 |
+| T3 | Test trang quản trị 30.000 đơn chờ dòng ghi chú của khung đang bị thay (đỏ một lần trong lượt chạy đầy đủ) | Chờ đúng khung vừa chọn | 50dc979 |
+
+### Kiểm thử đột biến (hướng A)
+
+| Phía | Số đột biến | Kết quả |
+|---|---|---|
+| Máy chủ: đảo điều kiện ở các chốt trừ trang, khớp số tiền, khớp đơn, chữ ký webhook, giới hạn tần suất, quyền quản trị | 53 + 15 | Mọi đột biến đều làm ít nhất một test đỏ hoặc là tương đương; các test còn thiếu được thêm trong d1472a1 |
+| Trình duyệt: bỏ `ticket.commit()` ở từng đường xuất (tải xuống, tải với tên khác, ảnh, văn bản, Word, HTML, in, nén, trích một tệp, trích tệp riêng, tách), coi tài liệu mới là chưa đổi, khóa trang theo trang gốc, bỏ kiểm mất mạng… | 26 | 16 đỏ sẵn bởi e2e, 2 đỏ bởi unit `billing-client`; **7 sống sót** (Word, nén, hai kiểu trích trang, ảnh→PDF không coi là mới, làm phẳng không đánh dấu đã sửa, tải miễn phí đánh dấu mọi trang đã trả) ⇒ `e2e/21-export-gates` (6 test) làm đỏ cả 7; 1 tương đương |
+
+`e2e/21` chạy từng đường xuất trong lúc máy chủ từ chối mọi lệnh trừ: không tệp nào được tải, không lệnh in nào chạy, vùng in không nhận gì; rồi cho trừ: mỗi đường giao tệp và tính đúng số trang chưa trả.
+
+### Đã kiểm, không cần sửa (nay có test canh giữ)
+
+- **PDF tấn công trang** (C2): chuỗi mang mã HTML ở mọi chỗ PDF có chữ (tên tệp, tiêu đề, tác giả, dấu trang, chữ, ghi chú, tên/giá trị ô biểu mẫu, tệp đính kèm), hành động JavaScript, liên kết `javascript:`/`data:`/`vbscript:`/`file:`: không gì chạy, không liên kết xấu nào bấm được, kể cả khi trang không có CSP chặt vì bật quảng cáo (`e2e/19`, 2 test).
+- **Đầu vào thù địch cho máy chủ** (C6): chèn SQL, JSON lạ, khóa `__proto__`, đường dẫn `..`, chuyển hướng mở, chèn header (`server/hostile-input`, 8 test).
+- **Mất mạng** khi chuyển HTML/Word/văn bản (B): bị từ chối, có mạng lại chỉ trừ một lần (`e2e/13`).
+- **Hai ngôn ngữ** (C10): mọi khóa có ở cả hai, cùng tham số (`unit/locales`, 5 test).
+- **Tệp hỏng/lạ/lớn** (C4): 9 tệp không phải PDF bị từ chối có lý do; 25 tệp hỏng mà pdf.js còn đọc được (xref sai, rác trước đầu tệp, trang web dính sau cuối tệp, trang 200.000 inch, hộp trang lộn ngược, bộ lọc lạ, mảng lồng 200.000 tầng, ảnh khai 60.000 × 60.000 điểm…) mở, vẽ trên canvas không quá 4096 px, xoay và tải xuống được; 1.500 trang mở trong khoảng 1 giây và tải trong 1,5 giây; bản quét 112 MB chọn bằng hộp chọn tệp mở, sửa và tải về nguyên vẹn (thử tay tới 576 MB trên máy tính).
+- **Phóng to 200 %** (C10): không trang nào phải cuộn ngang; trình chỉnh sửa và hộp thoại mua vẫn dùng được (`e2e/16`, 2 test).
+- **Nâng cấp** từ CSDL của bản `b64bd33`: số dư giữ nguyên, lệnh trừ gửi lại không bị tính hai lần, đơn đang chờ được thanh toán một lần.
+
+### Phát hiện chưa sửa, và vì sao
+
+| # | Phát hiện | Vì sao chưa sửa / đề xuất |
+|---|---|---|
+| U1 | Repo GitHub đang riêng tư và nhánh mặc định vẫn là `ccr-27255c8e-9intxm` (bản trước đợt 1). `git clone` theo hướng dẫn 15 bước sẽ đòi đăng nhập và lấy mã cũ | Không được đổi visibility hay nhánh mặc định. Chủ dự án cần: gộp `ccr-fb72b1a3-sbp81b` vào nhánh sẽ triển khai (hoặc đổi nhánh mặc định) và dùng token chỉ-đọc (deploy key) khi clone |
+| U2 | PayPal đã thu tiền nhưng máy chủ dừng trước khi ghi nhận: trang chỉ được cộng khi người mua tải lại trang quay về; không có bước đối soát | Cần webhook `PAYMENT.CAPTURE.COMPLETED` hoặc tác vụ đối soát: là tính năng mới. Hiện xử lý tay được: tìm đơn theo mã, "Xác nhận đã nhận tiền" |
+| U3 | Trang kết quả cho người mua khi PayPal giữ tiền (PENDING) vẫn ghi "chưa được xác nhận", không nói là đang chờ PayPal xét | Câu chữ cho người mua thuộc chính sách thanh toán; nay quản trị viên đã thấy ca này (N8) |
+| U4 | Trang đã trả chỉ được nhớ trong lần mở tài liệu đó. Đóng tệp, hôm sau mở lại bản đã tải và sửa một chữ ⇒ mọi trang của tệp bị tính lại, trong khi trang bảng giá ghi "Tải lại cùng tài liệu không bị tính lần nữa" | Quy tắc tính tiền là quyết định kinh doanh. Đề xuất câu chữ ở mục dưới; nếu muốn đổi quy tắc thì cần nhận diện tệp do chính trang này xuất ra |
+| U5 | "Giao dịch cần xem" không có cách đánh dấu đã xử lý: số đếm trên bảng điều khiển chỉ tăng, dễ thành quen mắt | Là tính năng mới (trạng thái "đã xử lý" + ghi chú). Đề xuất làm trước khi có nhiều giao dịch |
+| U6 | `git pull` khi cập nhật sẽ dừng nếu người vận hành đã sửa tệp được theo dõi, mà README bảo rà soát chính sách bảo mật trong `src/site/content.mjs` | Cần tách văn bản pháp lý ra tệp ngoài repo hoặc biến môi trường: thay đổi cấu trúc, để chủ dự án quyết. Tạm thời: `git stash` trước khi pull, `git stash pop` sau |
+| U7 | Cập nhật làm trang ngừng khoảng một phút (dừng dịch vụ rồi mới build) | Build trong lúc dịch vụ còn chạy sẽ xóa `dist/` đang được phục vụ. Muốn không ngừng phải build ra thư mục khác rồi đổi: thay đổi quy trình, chưa làm |
+| U8 | Script quảng cáo/analytics chạy ngay trong trang chỉnh sửa nên về kỹ thuật vẫn đọc được những gì đang hiển thị (lớp chữ của trang PDF). Đợt này chỉ đóng các kênh mà thẻ gửi mặc định (tiêu đề, địa chỉ, liên kết, tệp tải về) | Chặt hẳn thì không tải script bên thứ ba trong `/app/` (mất quảng cáo trong trình chỉnh sửa): quyết định kinh doanh. Nên nêu trong chính sách bảo mật (câu đề xuất bên dưới) |
+| U9 | SePay khuyến nghị thêm danh sách IP được phép gọi webhook | Danh sách IP đổi theo thời gian và không đọc được tài liệu gốc từ máy thử; khóa API và chữ ký HMAC đã được kiểm |
+| U10 | Trang có 50.000 lệnh đồ họa lồng nhau không đóng: pdf.js vẽ mất khoảng một phút (thời gian tăng theo bình phương) | Giới hạn của thư viện; thẻ vẫn phản hồi, đóng tài liệu thì dừng (có test) |
+| U11 | Tệp trên 100 MB cần bộ nhớ gấp khoảng 7 lần kích thước tệp lúc tải xuống: máy tính chịu được (thử tới 576 MB), điện thoại nhiều khả năng không | Chưa có máy thật để đo; khi hết bộ nhớ nay có thông báo rõ (N14). Có thể thêm cảnh báo theo kích thước tệp trên điện thoại |
+| U12 | Còn lại về bàn phím: tạo chú thích, vẽ, đặt chữ ký lên trang cần kéo thả bằng chuột hoặc ngón tay; không có cách bằng phím | Cần thiết kế lại công cụ; ngoài phạm vi sửa lỗi |
+| U13 | Phóng to 400 % (320 × 256): không tràn, nhưng vùng tài liệu chỉ còn cao 63 px | Bố cục thanh công cụ cố định; cần chế độ thu gọn riêng |
+| U14 | Bấm rất nhanh qua hai thẻ ở trang quản trị: hai lượt vẽ chồng nhau, lượt về sau thắng | Chỉ ảnh hưởng hiển thị của quản trị viên, bấm "Làm mới" là hết |
+| U15 | Các đề xuất của đợt 1 vẫn chờ chủ dự án: giới hạn trang miễn phí theo IP mặc định 100/ngày; chuyển thiếu rồi bù không tự cộng dồn; tìm kiếm không dấu | Quyết định kinh doanh |
+
+### Chưa kiểm được ở môi trường này
+
+- **Engine khác Chromium (C9)**: chưa kiểm ở thời điểm viết: mọi test giao diện chạy trên Chromium (xem cập nhật ở cuối mục nếu có).
+- **Trình duyệt nhúng thật** (Zalo, Messenger, Facebook, TikTok): chỉ giả lập User-Agent trên Chromium. Chưa biết ứng dụng nào thật sự chặn tải tệp; cảnh báo được hiện cho tất cả.
+- **Thanh toán thật** SePay/PayPal (kể cả sandbox) và **tài liệu chính thức**: `docs.sepay.vn`, `developer.sepay.vn`, `developer.paypal.com` nằm ngoài mạng được phép của máy thử. Đối chiếu qua kết quả tìm kiếm web: SePay khớp ở tiêu đề `Authorization: Apikey …`, chữ ký HMAC trên `timestamp.body` trong 5 phút, trả lời `{"success": true}`, gửi lại tới 8 lần trong khoảng 33 phút khi không nhận 2xx, chống trùng theo `id`; PayPal khớp ở điểm cuối capture, trạng thái `COMPLETED`, mã capture trong `payments`, `Prefer: return=representation`. Chưa xác nhận được: `custom_id` trong trả lời capture, lỗi `ORDER_ALREADY_CAPTURED`, liên kết `payer-action`, tiêu đề `PayPal-Request-Id`.
+- **Lệnh cài Node.js** của hướng dẫn (`deb.nodesource.com`) bị proxy chặn; diễn tập dùng Node 22 có sẵn.
+- **Tên miền và chứng chỉ thật** (Let's Encrypt): Caddy chạy với `tls internal` và tên miền ghi trong `/etc/hosts`.
+- **Google Analytics / AdSense thật**: thay bằng thẻ giả; chưa biết hết những gì thẻ thật đọc (xem U8).
+- **Điện thoại thật, trình đọc màn hình thật, máy in thật**: chỉ kiểm vai trò, tên, thứ tự focus, kích thước bằng số trên Chromium.
+- **Dựng image Docker đầy đủ trên máy thử** (bước `npm ci` không qua được proxy); CI dựng và chạy image thật.
+
+### Câu chữ đề xuất cho văn bản pháp lý và bảng giá (chưa sửa trên trang)
+
+Mỗi dòng: vị trí → câu hiện có → hành vi thật → câu đề xuất. Bản tiếng Anh đổi tương ứng.
+
+1. **Chính sách bảo mật → "Tệp của bạn", đoạn 2.** Hiện: *"Nếu bạn bật tùy chọn "Ghi nhớ các tệp gần đây", bản sao tệp được lưu…"*. Thật: tùy chọn bật sẵn. Đề xuất: *"Để bạn mở lại nhanh, trình chỉnh sửa giữ bản sao các tệp gần đây trong bộ nhớ của trình duyệt (IndexedDB) trên chính thiết bị đó; bản sao không được gửi đi đâu. Bạn có thể tắt việc này trong Cài đặt (nên tắt khi dùng máy chung) và xóa danh sách bất cứ lúc nào."* (hoặc đổi mặc định thành tắt và giữ câu cũ).
+2. **Chính sách bảo mật → "Dữ liệu chúng tôi lưu", đoạn về đơn hàng.** Hiện: *"Thông tin đơn hàng: gói đã mua, số tiền, phương thức và mã giao dịch."* Thật: máy chủ lưu thêm nội dung chuyển khoản do ngân hàng gửi (thường có tên người chuyển) và toàn bộ thông báo của SePay; với PayPal lưu toàn bộ trả lời thu tiền (có tên, email và mã người trả). Đề xuất: *"Thông tin đơn hàng: gói đã mua, số tiền, phương thức, mã giao dịch và thông báo thanh toán do ngân hàng hoặc PayPal gửi cho chúng tôi (với chuyển khoản là nội dung chuyển khoản, thường có tên người chuyển; với PayPal là tên và email tài khoản PayPal). Chúng tôi không nhận thông tin thẻ."*
+3. **Chính sách bảo mật → "Dữ liệu chúng tôi lưu".** Thiếu: máy chủ lưu chuỗi nhận dạng trình duyệt (User-Agent, tối đa 200 ký tự) của mỗi tài khoản và thời điểm hoạt động gần nhất; nhật ký máy chủ ghi dòng yêu cầu (không có nội dung tệp). Đề xuất thêm: *"Loại trình duyệt (chuỗi User-Agent) và thời điểm hoạt động gần nhất của trình duyệt này."*
+4. **Chính sách bảo mật → thêm mục "Thống kê truy cập"** (chỉ khi đặt `GA_MEASUREMENT_ID`). Hiện: không nhắc. Đề xuất: *"Chúng tôi dùng Google Analytics để đếm lượt truy cập. Google nhận địa chỉ trang, tiêu đề trang, loại thiết bị và địa chỉ IP của bạn. Tên tệp, nội dung tệp và các liên kết trong tệp không nằm trong những thông tin này."*
+5. **Chính sách bảo mật → "Quảng cáo và cookie".** Thêm (xem U8): *"Mã của các nhà cung cấp quảng cáo chạy trên cả trang chỉnh sửa. Chúng tôi không đưa tên tệp, nội dung tệp hay liên kết trong tệp vào địa chỉ, tiêu đề trang hoặc các liên kết mà mã này ghi nhận."*
+6. **Chính sách bảo mật → "Thời gian lưu trữ".** Hiện: *"…được xóa sau khoảng 13 tháng không hoạt động."* Thật: 400 ngày, chỉ với trình duyệt chưa từng mua và không còn trang mua; số trang miễn phí đã cấp theo IP giữ 7 ngày. Câu hiện có là đúng; có thể thêm *"Bản ghi giới hạn theo địa chỉ IP (đã mã hóa) được xóa sau 7 ngày."*
+7. **Điều khoản → "Trang miễn phí và gói trang", đoạn 1.** Hiện: *"Mỗi trình duyệt được dùng một số trang miễn phí…"*. Thật: còn một giới hạn theo ngày cho mỗi địa chỉ mạng (mặc định 20 lần số trang miễn phí). Đề xuất thêm: *"Số trang miễn phí còn được giới hạn theo ngày cho mỗi địa chỉ mạng (IP); trên mạng dùng chung, trang miễn phí có thể tạm hết trong ngày."*
+8. **Điều khoản → "Trang miễn phí và gói trang", đoạn 2.** Hiện: *"Giữ mã khôi phục để dùng trang đã mua trên thiết bị khác."* Thật: số trang gắn với cookie của trình duyệt; xóa dữ liệu trình duyệt mà không có mã khôi phục thì chỉ lấy lại được qua hỗ trợ (quản trị viên tìm theo mã đơn). Đề xuất: *"Số trang đã mua gắn với trình duyệt bạn dùng khi mua. Hãy lưu mã khôi phục: cần mã này để dùng trang đã mua trên thiết bị khác hoặc sau khi xóa dữ liệu trình duyệt. Mất mã, hãy liên hệ kèm mã đơn (ghi trong nội dung chuyển khoản)."*
+9. **Điều khoản → thêm đoạn về cách tính** và **bảng giá → "1 trang = 1 trang tài liệu"** (xem U4). Hiện ở bảng giá: *"Tải lại cùng tài liệu không bị tính lần nữa."* Đề xuất: *"Trong một lần mở tài liệu, mỗi trang chỉ bị tính một lần dù bạn tải xuống, in hay chuyển đổi bao nhiêu lần và sửa thêm bao nhiêu. Đóng tài liệu rồi mở lại để sửa tiếp được tính như một tài liệu mới. Bản sao của một trang (nhân bản, chèn lại) là một trang riêng."*
+10. **Bảng giá → "Thanh toán an toàn".** Hiện: *"Số trang được cộng ngay khi nhận tiền."* Thật: chỉ tự động khi đã cấu hình SePay; với PayPal, khoản bị PayPal giữ lại để xét chỉ được cộng khi hoàn tất. Đề xuất: *"Số trang được cộng khi chúng tôi nhận được xác nhận thanh toán, thường trong vòng một phút."*
+11. **Điều khoản → thêm (tùy chọn) về trình duyệt trong ứng dụng**: *"Trình duyệt mở bên trong ứng dụng khác (Zalo, Messenger, Facebook, TikTok…) có thể không lưu được tệp. Hãy mở trang bằng Chrome hoặc Safari trước khi tải xuống; trang đã bị trừ mà chưa nhận được tệp có thể tải lại miễn phí khi tài liệu còn mở."*
+
+### Chỉnh sửa cho hướng dẫn 15 bước
+
+Các khối lệnh đã diễn tập nằm trong README, mục "Máy chủ Linux (Ubuntu 24.04, systemd + Caddy)"; có thể thay bước 5–15 bằng mục đó. Nếu giữ hướng dẫn cũ thì sửa từng chỗ sau:
+
+| Bước | Hiện ghi | Sửa thành |
+|---|---|---|
+| 6 (tải mã) | `git clone -b ccr-27255c8e-9intxm …` | Dùng nhánh có bản sửa (`ccr-fb72b1a3-sbp81b`, hoặc nhánh mặc định sau khi đã gộp). Repo đang riêng tư: tạo deploy key hoặc token chỉ-đọc, nếu không `git clone` sẽ hỏi mật khẩu rồi báo lỗi |
+| 6 (`.env`) | `cp .env.example .env` rồi sửa 6 biến | Thêm `chmod 600 .env`. Dòng `HOST=` nay có sẵn (không còn bị chú thích): sửa `HOST=0.0.0.0` thành `HOST=127.0.0.1`, đừng thêm dòng thứ hai. Không cần đụng `BANK_*` ở bước này (ba dòng để trống sẵn). `ADMIN_TOKEN` phải từ 12 ký tự (`openssl rand -hex 24` cho 48) |
+| 6 (thêm) | — | Chạy thử bằng tay một lần trước khi tạo dịch vụ: `cd /home/pdfedit/app && NODE_ENV=production node server/index.mjs` rồi Ctrl+C. Dòng `LỖI:` nói đúng biến cần sửa; dòng `CẢNH BÁO:` là việc còn thiếu nhưng không chặn |
+| 7 (systemd) | `Restart=always` | Thêm `RestartSec=3` và `RestartPreventExitStatus=78`. Sau mỗi lần `systemctl restart pdfedit`: `systemctl status pdfedit --no-pager -l`. Trạng thái `failed (Result: exit-code) status=78` nghĩa là cấu hình sai, dòng `LỖI:` ngay bên dưới nói sai gì |
+| 8 (Caddy) | `reverse_proxy 127.0.0.1:3000` | Giữ nguyên; không thêm `encode` (máy chủ tự nén). Đã diễn tập với Caddy 2.6.2: HSTS, cookie `Secure`, IP thật của khách với `TRUST_PROXY=1` |
+| 9 (ngân hàng, SePay) | Sửa `BANK_*`, tạo webhook "API Key" | Ba dòng `BANK_CODE=`, `BANK_ACCOUNT=`, `BANK_ACCOUNT_NAME=` có sẵn và trống: điền vào, không thêm dòng mới. Khóa `SEPAY_API_KEY` nên từ 16 ký tự (ngắn hơn có cảnh báo). Ở SePay chọn kiểu dữ liệu gửi đi là **`application/json`**; chọn kiểu form thì mỗi giao dịch hiện một dòng nhắc trong "Giao dịch cần xem" và không đơn nào được xác nhận. Địa chỉ webhook có hay không có `/` cuối đều được |
+| 11 (mua thử) | "/admin/ không còn cảnh báo đỏ" | Không dùng SePay thì dòng "Chuyển khoản chưa có SePay: hãy xác nhận đơn thủ công" vẫn còn — đó là lời nhắc, không phải lỗi. `CONTACT_EMAIL` còn là địa chỉ mẫu cũng hiện ô đỏ. Gõ sai mã quản trị 20 lần trong một giờ thì IP đó bị khóa tới hết giờ (khởi động lại dịch vụ để mở ngay) |
+| 12 (AdSense) | `ADSENSE_CLIENT=…` | Giá trị phải bắt đầu bằng `ca-pub-`; sai thì dịch vụ dừng với mã 78 và nói rõ. Khi bật quảng cáo hoặc analytics, tên tệp không còn hiện trên tiêu đề thẻ trình duyệt (cố ý, xem N3) |
+| 15 (sao lưu) | cron `sqlite3 … ".backup …"` | Giữ dòng cron (đã thử, bản sao nhất quán). Thêm phần **khôi phục**: `systemctl stop pdfedit`, xóa `pdfedit.sqlite-wal` và `-shm`, chép bản sao lưu vào, **`chown pdfedit:pdfedit pdfedit.sqlite`**, rồi start (quên `chown` thì dịch vụ dừng ngay với thông báo nêu lệnh này). Đơn trả sau bản sao lưu phải cộng lại bằng tay (README, bước 6); khi đã có đơn thật nên sao lưu mỗi giờ |
+| 15 (theo dõi) | `/healthz` | `/healthz` trả 503 `{"ok":false,"error":"database"}` khi CSDL không ghi được hoặc đĩa còn dưới 8 MB: đặt cảnh báo theo mã trả lời, không chỉ theo "có trả lời" |
+| 15 (cập nhật) | `git pull && npm ci && npm run build` rồi restart | `systemctl stop pdfedit` trước, build xong mới `start` (build xóa `dist/` đang được phục vụ); trang ngừng khoảng một phút. Nếu đã sửa tệp trong repo (ví dụ chính sách bảo mật): `git stash` trước, `git stash pop` sau |
+| mọi bước | — | Trang quản trị: đơn cũ tìm bằng ô "Tìm theo mã đơn" (dán cả nội dung chuyển khoản cũng được); danh sách chỉ hiện 200 dòng mới nhất |
+
+### Test mới của đợt 2
+
+| Tệp | Nội dung |
+|---|---|
+| `server/deploy` (11) | Đọc khối `.env`, unit systemd và khối ngân hàng trong README; khởi động máy chủ thật như README viết: `.env.example` nguyên bản, với các chỉnh tối thiểu, với mẫu cũ còn số tài khoản mẫu; env-file của Docker; mã 78 và thông báo; chưa build; trùng cổng; CSDL không ghi được |
+| `server/concurrency` (9), `server/hostile-input` (8), `server/admin-scale` (5) | Trừ trang và thanh toán đồng thời, giết máy chủ giữa chừng; đầu vào thù địch; trang quản trị với 30.000 đơn |
+| `server/*` (thêm 15) | Cảnh báo cấu hình, `/healthz`, nhật ký, giới hạn dò khóa, chuyển thừa, PENDING, webhook không phải JSON, tài khoản không tạo khi bị từ chối |
+| `unit/inapp` (3), `unit/locales` (5) | Nhận diện trình duyệt nhúng; hai ngôn ngữ đủ khóa và tham số |
+| `e2e/17-inapp-browser` (5), `e2e/18-third-party` (2), `e2e/19-hostile-pdf` (2), `e2e/20-browser-support` (4) | Cảnh báo trước khi trừ trang; không gì về tài liệu rời máy; PDF tấn công; bản build với trình duyệt cũ |
+| `e2e/21-export-gates` (6) | Mọi đường xuất chờ lệnh trừ; tài liệu mới và tài liệu làm phẳng bị tính; tải miễn phí không đánh dấu trang đã trả |
+| `e2e/22-odd-files` (12) | Tệp hỏng, lạ, 1.500 trang, 112 MB; bộ nhớ sau khi đóng; đóng tài liệu khi đang mở |
+| `e2e/16-accessibility` (+7), `e2e/12-mobile` (+1), `e2e/13` (+1), `e2e/14` (+1), `e2e/11` (+1) | Chỉ bàn phím (thẻ, menu, hộp thoại, tệp gần đây, vùng tài liệu), phóng to 200 %, vùng chạm, mất mạng khi chuyển đổi, sửa trong lúc trừ trang, trang quản trị lớn và trên điện thoại |
+
+Lượt CI cuối đã đọc: xem bản tóm tắt bàn giao (cập nhật sau mỗi lần push).
+
+---
+
+## Đợt 1 (19/11/2026) – kết quả
 
 | Bộ test | Số test | Trên máy (19/11) | Trên CI |
 |---|---|---|---|
@@ -19,7 +199,7 @@ npm run test:e2e    # build rồi chạy test giao diện
 
 Mọi bộ test giao diện đều kiểm tra không có lỗi JavaScript nào trong console. Đã chạy trên mã cũ để thấy đỏ rồi xanh sau khi sửa: các test của lỗi 1–4 (mất mạng, nhân bản, hook test, vùng in), webhook có `/` cuối, thông báo lỗi bằng tiếng Việt, hai test LibreOffice bị bỏ qua oan, và mọi test của đợt mở rộng (ảnh EXIF, thiếu OffscreenCanvas, tìm kiếm chữ tổ hợp, vùng an toàn, tên nút, giữ focus, toast, ảnh không đọc được, cộng trang hai lần ở trang quản trị, ảnh EXIF nằm sẵn trong PDF, giới hạn canvas của iOS, chuyển khoản về sau khi đơn hết hạn). Các test header/cấu hình (HSTS, CSP, cảnh báo proxy, chặn chế độ thử khi chạy thật) kiểm thứ mà mã cũ không có. Các test "chèn/thay/gộp" và "lệnh In của trình duyệt" là test canh giữ (mã cũ đã đúng ở các đường này).
 
-### Test mới đợt này
+### Test mới của đợt 1
 | Tệp | Nội dung |
 |---|---|
 | `unit/billing-client` (8) | Mất mạng: không trừ, không giao tệp, không xếp hàng "đồng bộ sau"; số dư bị sửa trong localStorage không cho tải; mất kết nối đúng lúc trừ: không tệp, lần sau gửi lại cùng `opId` nên chỉ trừ một lần; mất câu trả lời rồi thêm trang trước khi tải lại: lệnh cũ được gửi lại với `opId` của nó, chỉ trang thêm bị tính; trang đã trả vẫn xuất được khi mất mạng; mỗi bản sao trang là một trang, xoay/sắp xếp không tính; đóng hộp thoại mua thì không đánh dấu đã trả |
@@ -35,7 +215,7 @@ Mọi bộ test giao diện đều kiểm tra không có lỗi JavaScript nào t
 | `e2e/11-site` (+1) | Mọi trang công khai: có tiêu đề, mô tả (40–170 ký tự), đúng một h1, JSON-LD hợp lệ, canonical là chính nó, liên kết ngôn ngữ trỏ tới trang có thật và trỏ ngược lại, mọi liên kết nội bộ và tài nguyên trả lời dưới 400 |
 | `server/static` (+2), `server/config` (+2), `server/sepay` (+1), `server/security` (thêm kiểm) | Cấu hình trang chỉ có `testHooks` khi mã khởi động máy chủ yêu cầu, không bao giờ với `NODE_ENV=production`; máy chủ từ chối `PAYMENTS_TEST_MODE`, số tài khoản mẫu và `SITE_URL` mẫu khi `NODE_ENV=production`; webhook SePay nhận cả địa chỉ có `/` ở cuối; HSTS trên HTTPS; CSP chặt cho `/admin/` và `/pay/` cả khi bật quảng cáo; cảnh báo khi có proxy mà `TRUST_PROXY=0` |
 
-## Lỗi tìm thấy và đã sửa (đợt 19/11/2026)
+## Đợt 1 – lỗi tìm thấy và đã sửa
 
 | # | Mức độ | Lỗi (người dùng thấy gì) | Nguyên nhân | Cách sửa | Test hồi quy |
 |---|---|---|---|---|---|
@@ -74,7 +254,9 @@ Mọi bộ test giao diện đều kiểm tra không có lỗi JavaScript nào t
 
 Đã rà mọi đường xuất tệp: tải xuống, tải xuống với tên khác, trích xuất (một tệp và từng trang), tách, chuyển ảnh/văn bản/Word/HTML, nén, in của ứng dụng đều gọi `authorize()` trước và `ticket.commit()` ngay trước khi giao tệp. Gộp tệp và tạo PDF từ ảnh mở tài liệu mới (tải xuống thì tính toàn bộ trang). Lưu ảnh nhúng và tệp đính kèm chỉ lấy nội dung gốc của tệp người dùng. Trên trang tài liệu, chuột phải không trúng `<canvas>` (lớp chữ/lớp thao tác nằm trên) nên trình duyệt không cho "Lưu hình ảnh". Những chỗ còn đọc số dư lưu trong trình duyệt (kiểm nhanh trước khi dựng tệp, hộp thoại mua, số trang trên thanh tiêu đề, ẩn quảng cáo) chỉ để hiển thị: số dư bị sửa chỉ làm hộp thoại mua hiện muộn hơn, lệnh trừ ở máy chủ vẫn quyết định (test `unit/billing-client`).
 
-## Lỗi còn lại, hạn chế và đề xuất
+## Đợt 1 – lỗi còn lại, hạn chế và đề xuất
+
+(Ghi ở thời điểm 19/11. Những mục đợt 2 đã xử lý: trình duyệt trong ứng dụng → N7; chuyển thừa và PayPal `PENDING` → N8; bản sửa #14 → R1, R3.)
 
 Không đổi vì là quyết định kinh doanh hoặc kiến trúc; ghi lại để chủ dự án cân nhắc:
 
@@ -98,7 +280,9 @@ Không đổi vì là quyết định kinh doanh hoặc kiến trúc; ghi lại 
 - Trên iPhone, ảnh/bản quét/trang lớn hơn 16,7 triệu điểm ảnh được xử lý ở độ phân giải thấp hơn (ví dụ trang A1 ở "300 dpi" thành khoảng 147 dpi); trên máy tính không đổi.
 - **Sao lưu**: README trước đây chỉ bảo chép thư mục dữ liệu; chép khi máy chủ đang chạy có thể ra bản sao hỏng (SQLite WAL). Đã thêm lệnh sao lưu nhất quán bằng `VACUUM INTO` (đã thử: bản sao có đủ dữ liệu còn trong `-wal`).
 
-## Chưa kiểm tra được trong môi trường này
+## Đợt 1 – chưa kiểm tra được trong môi trường này
+
+(Đợt 2 đã kiểm thêm: chạy sau reverse proxy thật (Caddy), nhiều yêu cầu đồng thời, xem mục "Cách làm" ở trên.)
 
 - Thanh toán thật với SePay/PayPal (kể cả sandbox) và AdSense thật: dùng chế độ giả lập có sẵn của bộ test, không gọi dịch vụ thật.
 - Safari/iOS, Firefox và Chrome Android thật: test chạy trên Chromium (giả lập iPhone 13). Nên thử tay trên điện thoại thật: tải xuống, in, hộp thoại mua, hộp thoại mất mạng.

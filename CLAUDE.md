@@ -3,20 +3,41 @@
 PDF editor in the browser (`src/renderer`, `src/core`), web layer with page metering and payments (`src/web`), public site (`src/site`), Node 22 + SQLite server (`server/`). See README.md (Vietnamese) for features and configuration.
 
 ## Tests
-- `npm ci` first. `npm test` = unit (`tests/unit`) + API (`tests/server`), about 20 s.
+- `npm ci` first. `npm test` = unit (`tests/unit`) + API (`tests/server`), about 30 s.
 - `npm run test:e2e` builds `dist/` then runs the browser tests (`tests/e2e`, Playwright on Chromium; `tests/e2e/launch.mjs` uses `/opt/pw-browsers/chromium` or `PW_CHROMIUM` when present). One file: `npm run build` then `node --test --test-concurrency=1 tests/e2e/<file>.test.mjs`.
 - Some checks need `pdftotext` (poppler-utils); LibreOffice tests run only when `soffice` exists.
 - CI: `.github/workflows/ci.yml` runs on pushes to `ccr-*` branches (jobs `test` and `docker`).
-- Test notebook of the QA agent: `.test-fix-bug/SO-TAY.md`.
+- Test notebook of the QA agent: `.test-fix-bug/SO-TAY.md`. Report of the test rounds: `TEST_REPORT.md`.
+- Test data that is generated: `tests/fixtures/odd-pdfs.mjs` (damaged, strange and large PDFs), `tests/fixtures/hostile.mjs` (a PDF made to attack the page), `fillBusyShop()` in `tests/server/helpers.mjs` (a database of 30,000 orders).
+- A fix that makes something stricter is tried on the path the user or the operator really takes (the documented steps, the real dialog), not only on the unit it changes.
 
 ## Rules that keep the page allowance working
 - A file that costs pages is handed over only after the server confirmed the charge: every export goes through `authorize()` and `await ticket.commit()` (`src/web/billing.js`) right before `window.api.file.write` / `folder.commit` / printing. Offline, such exports stop with a message.
 - Pages are identified by their page entry (`entry.uid`): a copy of a page is charged again, rotating/moving/editing is not.
 - `window.__app` and `window.api.test` exist only when the server was created with `createApp(config, { testHooks: true })` (the e2e harness passes it); never expose export functions globally in production code.
 - `PAYMENTS_TEST_MODE` is refused with `NODE_ENV=production`.
+- After anything awaited, the document may have been edited or its tab closed: compare `session.changeStamp()` before replacing the state of a session (`saveNow`), and check that the tab is still in `app.tabs` before touching it (`openBytes`).
+
+## Rules for the operator's path
+- `.env.example` works as copied: with it alone the server starts in production. Sample values are never fatal and never used (sample bank account: bank transfer off; sample `SITE_URL`: ignored); each is reported as `CẢNH BÁO` at start-up and in red on `/admin/` (`config.warnings`).
+- A setting the server cannot use throws `ConfigError` (`server/config.mjs`); `server/index.mjs` prints `LỖI: ...` naming the variable and what to change, and exits with code 78 (the systemd unit in README has `RestartPreventExitStatus=78`). What an operator reads (start-up, `/admin/`) is in Vietnamese.
+- The README blocks marked `<!-- deploy:env -->`, `<!-- deploy:unit -->` and `<!-- deploy:bank -->` are the input of `tests/server/deploy.test.mjs`, which starts the real server the way README says: change README and code together.
+- `/healthz` answers 503 when the database cannot be written or its disk is almost full.
+- Wrong admin tokens and SePay keys are counted per IP and refused at the limit before the secret is compared (`guessLimit` in `server/app.mjs`). The request log never shows restore codes or payment tokens (`loggedUrl`).
+- Lists of the admin API hold the newest 200 rows and say `more`; anything older is found by its code (`/api/admin/orders?code=`).
+
+## Files never leave the computer
+- With ad or analytics scripts configured (`thirdParty` in the page configuration) nothing about the open document may be where such scripts look: the tab title carries no file name, links of a PDF have `href="#"`, and every download is clicked inside a closed shadow root (`downloadBytes` in `src/web/api.js`). `tests/e2e/18-third-party.test.mjs` records every request of a session.
+- A document view that is closed lets go of its document: whatever it registered outside itself (ad slot, observers, listeners on `window`, `document` or `billing`) is removed in `destroy()`, and a loading task that failed is destroyed (`openPdfjs`). `tests/e2e/22-odd-files.test.mjs` measures the memory after closing.
+
+## Errors, keyboard, touch
+- Errors shown to a user go through `errorMessage()` (`src/renderer/js/i18n.js`): the message of a library appears only as a technical detail after a sentence in the page language. Errors the editor raises with translated text are made with `localError()`.
+- Tabs of documents, menus (`showMenu`) and dialogs (`openDialog`) work with the keyboard alone, and `tests/e2e/16-accessibility.test.mjs` goes through them with keys only. A new control is a focusable element (or gets `tabindex`, a role and key handling); controls that are redrawn keep the focus through `focusKey()` / `refocus()` (`src/renderer/js/ui/dom.js`).
+- On touch screens nothing to tap is smaller than 24 px either way (`tests/e2e/12-mobile.test.mjs`).
 
 ## Browser support
 - The build targets Chrome 100, Firefox 100 and Safari 15.4: esbuild lowers syntax only, not APIs. Use `createCanvas()` / `canvasBitmap()` from `src/renderer/js/doc/image-tools.js`, never `new OffscreenCanvas()` (Safari 16.4+ only).
 - Picture files go through `prepareImageFile()` (EXIF rotation, formats pdf-lib cannot embed); its errors carry `code: 'imageUnsupported'`.
 - A canvas sized to a picture or a page (not a thumbnail) comes from `drawableCanvas()`: iOS Safari silently draws nothing above 4096 x 4096 pixels, so it may return a smaller canvas (`scale`). JPEG bytes taken out of a PDF go through `jpegAsStored()` before they are decoded or handed out (PDF viewers ignore EXIF, browsers do not).
 - The editor page uses `viewport-fit=cover`: keep controls inside `env(safe-area-inset-*)` (see the end of `src/web/web.css`).
+- The pdf.js worker is not bundled: `scripts/build.mjs` passes it through esbuild with the same targets (as shipped it has a class static block that Safari before 16.4 cannot parse). `tests/e2e/20-browser-support.test.mjs` fails when a shipped script uses newer syntax, when the site's own code names an API newer than the targets, or when an API of a library or a CSS feature is not on its reviewed list.

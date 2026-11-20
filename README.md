@@ -76,7 +76,7 @@ Giá trên trang bảng giá, số trang miễn phí trong nội dung và tên t
 
 1. Đặt `BANK_CODE`, `BANK_ACCOUNT`, `BANK_ACCOUNT_NAME`. Người mua quét mã QR (số tiền và nội dung là mã đơn, ví dụ `PEAB12CD34`, được điền sẵn) bằng bất kỳ ứng dụng ngân hàng nào.
 2. Xác nhận tự động: đăng ký [SePay](https://sepay.vn), liên kết tài khoản ngân hàng, tạo webhook tới `https://<tên miền>/api/pay/sepay/webhook`, chọn xác thực **API Key** và đặt cùng khóa vào `SEPAY_API_KEY`. Máy chủ tìm mã đơn trong nội dung chuyển khoản, kiểm tra số tiền và cộng trang (gửi lặp lại không bị cộng hai lần; chuyển thiếu hoặc không khớp đơn được đưa vào mục "Giao dịch cần xem").
-3. Không dùng SePay: mở `/admin/`, mục **Đơn hàng → Chờ thanh toán**, bấm **Xác nhận đã nhận tiền** khi thấy tiền về.
+3. Không dùng SePay: mở `/admin/`, mục **Đơn hàng → Chờ thanh toán**, bấm **Xác nhận đã nhận tiền** khi thấy tiền về. Danh sách chỉ hiện 200 đơn mới nhất của mỗi trạng thái; đơn cũ hơn (người mua chuyển muộn, đơn đã hết hạn) tìm bằng ô **Tìm theo mã đơn** — dán cả nội dung chuyển khoản cũng được.
 
 ### PayPal
 
@@ -211,6 +211,14 @@ cp /home/pdfedit/bk-2026-11-20.sqlite pdfedit.sqlite
 chown pdfedit:pdfedit pdfedit.sqlite      # tệp do root chép vào thì máy chủ không ghi được
 systemctl start pdfedit && systemctl status pdfedit --no-pager -l
 ```
+
+Bản khôi phục chỉ biết những gì có tới lúc sao lưu; những gì diễn ra sau đó phải làm lại bằng tay (đã diễn tập trên bản sao lưu cũ hơn hai lần mua):
+
+- **Người đã có tài khoản từ trước bản sao lưu, mua thêm sau đó**: tài khoản và mã khôi phục còn nguyên, chỉ mất số trang vừa mua. Mở sao kê ngân hàng (hoặc lịch sử giao dịch của SePay, PayPal) từ thời điểm sao lưu; với mỗi khoản tiền, tìm người mua trong `/admin/` → **Tài khoản** bằng mã tài khoản hoặc mã khôi phục của họ rồi **cộng trang** đúng số trang của gói, ghi mã giao dịch vào ô ghi chú.
+- **Người mua lần đầu sau bản sao lưu**: tài khoản, mã khôi phục và mã đơn của họ không còn (tìm sẽ báo "không tìm thấy"). Nhờ họ mở trình chỉnh sửa trên đúng trình duyệt đã dùng, bấm **Mua thêm**, chọn lại gói và bấm **Thanh toán** để có một đơn mới (không chuyển tiền lần nữa), rồi gửi bạn mã đơn mới. Tìm đơn đó bằng ô **Tìm theo mã đơn** và bấm **Xác nhận đã nhận tiền**. Mã khôi phục của họ là mã mới.
+- **Trang đã dùng sau bản sao lưu** được trả lại cho người dùng (có lợi cho họ, không cần làm gì).
+
+Vì vậy, khi đã có đơn hàng thật, nên sao lưu mỗi giờ thay vì mỗi đêm (đổi `0 3 * * *` thành `0 * * * *` và tên tệp thành `bk-$(date +\%F-\%H).sqlite`), xóa bớt bản cũ, và giữ sao kê làm nguồn đối chiếu.
 
 **7. Theo dõi và cập nhật.** Giám sát `https://tenmien.com/healthz`: trả `{"ok":true}` khi máy chủ chạy và ghi được cơ sở dữ liệu, mã 503 khi không ghi được (sai quyền, đĩa đầy). Cập nhật bản mới (trang ngừng khoảng một phút trong lúc build):
 
