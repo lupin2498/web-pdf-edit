@@ -31,6 +31,7 @@ CI của nhánh: https://github.com/lupin2498/web-pdf-edit/actions?query=branch%
 - **Tệp tự sinh**: PDF tấn công trang hiển thị nó (`tests/fixtures/hostile.mjs`), hơn 40 tệp PDF hỏng, lạ hoặc rất lớn viết từng byte (`tests/fixtures/odd-pdfs.mjs`), cơ sở dữ liệu 30.000 đơn (`fillBusyShop()`).
 - **Đọc bản build** thay cho đoán: cú pháp, API JavaScript và CSS mới hơn Chrome 100 / Firefox 100 / Safari 15.4.
 - **Chỉ bàn phím, phóng to 200 %, vùng chạm** đo bằng số trên Chromium (giả lập iPhone 13).
+- **Thao tác như tay người**: nhấn chuột 90 ms rồi mới nhả, bấm đúp với hai cú cách nhau 120 ms, gõ rồi bấm ngay nút kế tiếp, giữ tệp phông lại để giả mạng chậm. Cú bấm tức thời của công cụ test che mất cả một họ lỗi (N21–N25, N28–N31).
 
 ### Lỗi đã sửa
 
@@ -76,6 +77,11 @@ Mức độ: Nghiêm trọng, Cao, Trung bình, Thấp. Cột cuối là commit 
 | N24 | Cao | Gõ chữ rồi bấm Tải xuống ngay khi phông chữ còn đang tải (dòng chữ đầu tiên của phiên, mạng chậm): tệp tải về thiếu dòng vừa gõ, hiện thông báo "tải lần nữa", và số trang bị trừ cho một tệp không giống màn hình | Chữ được đo bằng phông rồi mới ghi vào tài liệu (bất đồng bộ); tệp được dựng trong khoảng đó | Tài liệu biết phần chữ còn đang ghi; mọi đường dựng tệp (`buildBytes`) và bước quyết định trừ trang của Tải xuống chờ nó | `e2e/25-text-box` "a download started right after typing…" (giữ tệp phông lại; đỏ trước khi sửa) | ce0d9c4 |
 | N25 | Trung bình | Đang gõ trong ô chữ (hoặc trong ô cỡ chữ, danh sách của bảng thuộc tính) mà nhấn Ctrl+S / Ctrl+P / Ctrl+O: trình duyệt mở "lưu trang web" hoặc in màn hình thay vì tải xuống / in tài liệu | Ô chữ giữ mọi phím cho riêng nó, kể cả phím tắt của ứng dụng | Ba phím tắt về tệp đi tới ứng dụng; các ô của bảng thuộc tính dùng hàm sẵn có `keepPlainKeys` | `e2e/25-text-box` "Ctrl+S and Ctrl+P pressed while typing…" (đỏ trước khi sửa) | b930887 |
 | N26 | Trung bình | Gõ chữ thuộc hệ chữ mà các phông đi kèm không có (chữ Hán, Nhật, Hàn…): trên màn hình hiện đủ, tệp tải về thiếu đúng những chữ đó, không có thông báo nào | Trình duyệt tự lấy phông của máy để hiện chữ; tệp PDF chỉ dùng phông đi kèm | Khi chữ của ô được ghi vào tài liệu, hiện cảnh báo nêu đúng các ký tự sẽ thiếu trong tệp và cách thay thế (bộ phông không đổi, xem U16) | `e2e/25-text-box` "characters that no font of the app can draw…" (đỏ trước khi sửa) | 2dc3958 |
+| N27 | Trung bình | Mua trang chỉ bằng bàn phím (hoặc trình đọc màn hình): sau mỗi lần chọn gói, chọn cách trả, bấm Tiếp tục hay Quay lại, focus rơi ra khỏi hộp thoại; phải Tab lại từ đầu hộp thoại sau mỗi phím | Phần thân hộp thoại mua trang được vẽ lại ở mỗi lựa chọn, nút vừa dùng mất theo bản vẽ cũ | Focus ở lại trên nút tương ứng của bản vẽ mới (gói, cách trả), hoặc chuyển tới nút chính của bước mới | `e2e/16-accessibility` "keyboard only: buying pages keeps the focus…" (đỏ trước khi sửa) | 9b0ba8e |
+| N28 | Cao | Bấm đúp nút "Mua thêm" (hoặc ô số trang còn lại): hộp thoại mua trang nháy lên rồi biến mất; với người có thói quen bấm đúp mọi nút thì nút mua không dùng được | Cú bấm thứ hai của bấm đúp rơi vào vùng nền bên cạnh hộp thoại vừa mở, mà bấm vào nền thì đóng hộp thoại | Hộp thoại bỏ qua cú bấm vào nền nếu đó là cú thứ hai của bấm đúp hoặc tới trong 0,4 giây sau khi mở | `e2e/26-double-click` "a double click on \"Buy more\"…" (nhấn 90 ms, cách 120 ms; kèm: bấm đúp nút trả tiền chỉ tạo một đơn) | 4ed2d8d |
+| N29 | Thấp | Bấm đúp Tải xuống, hoặc "sang văn bản / HTML / Word": cùng một tệp được tải về hai lần (trang chỉ bị trừ một lần) | Với tài liệu nhỏ, lượt xuất xong trước khi cú bấm thứ hai tới nên nó chạy lại | Các nút giao tệp ngay bỏ qua cú bấm thứ hai của bấm đúp; chủ động bấm lại thì vẫn tải lại | `e2e/26-double-click` "…hands over one file" | 15d3ff6 |
+| N30 | Trung bình | Bấm đúp nút đóng của một thẻ tài liệu: tài liệu kế bên cũng bị đóng theo (không hỏi nếu nó không có thay đổi chưa lưu) | Thẻ kế trượt vào dưới con trỏ sau cú bấm đầu, cú thứ hai đóng luôn nó | Nút đóng thẻ bỏ qua cú bấm thứ hai của bấm đúp | `e2e/26-double-click` "…closes that document only" | f11eb50 |
+| N31 | Trung bình | Bấm đúp một công cụ (Thêm chữ, Tô sáng, Bàn tay…): công cụ bật rồi tắt ngay, bấm lên trang không có gì xảy ra | Nút công cụ là nút bật/tắt, hai cú bấm làm cả hai việc | Nút công cụ bỏ qua cú bấm thứ hai của bấm đúp (bấm một lần vào công cụ đang bật vẫn tắt nó) | `e2e/26-double-click` "a double click on a tool switches the tool on" | d9cf375 |
 
 #### c) Lỗi do chính đợt 2 gây ra, tự bắt và sửa trong đợt
 
@@ -95,6 +101,7 @@ Bài học được ghi vào sổ tay: mã dọn dẹp chạy sau một `await` 
 | T4 | Test triển khai đọc cảnh báo khởi động của máy chủ con trước khi chúng tới nơi (dòng địa chỉ in trước, cảnh báo in sau trên luồng khác): đỏ khoảng 1/20 lượt | Chờ tới khi máy chủ trả lời và cả hai luồng thôi tăng; lấy mã thoát ở sự kiện `close` | 2f86305 |
 | T5 | Bước cài gói của CI hỏng vì runner là bản Ubuntu mới hơn máy thử (gói `webkit2gtk-driver` nay tên `webkitgtk-webdriver`): hai lượt đỏ trước khi chạy test nào | Thử cả hai tên; không cài được thì test WebKit tự bỏ qua và nói rõ | b18366e |
 | T6 | Test "cú bấm đầu tiên" lấy vị trí nút ribbon qua một handle; ribbon vừa được vẽ lại nên thỉnh thoảng handle thuộc về ribbon cũ (đỏ khoảng 1/3 lượt ở bản đầu, 1 lần trong lượt chạy bốn tệp ở test cuối) | Đọc vị trí ngay trong trang, trong một lần gọi | d638ba6, 3ca0ff9 |
+| T7 | Test WebKit: lệnh bấm của WebDriver gồm hai bước (tìm, rồi bấm); ribbon được vẽ lại giữa hai bước thì lỗi "stale element reference" (2 test đỏ trong một lượt chạy đầy đủ tại máy, CI cùng commit xanh) | Tìm lại phần tử rồi bấm, tối đa 2 lần, có in cảnh báo (đã thấy 1 lần trong 4 lượt chạy tệp) | 2265988 |
 
 ### Kiểm thử đột biến (hướng A)
 
@@ -196,7 +203,8 @@ Các khối lệnh đã diễn tập nằm trong README, mục "Máy chủ Linux
 | `e2e/23-webkit` (5) | Các luồng chính trên WebKit thật qua WebDriver (tự bỏ qua, có ghi lý do, khi máy không có WebKitGTK) |
 | `e2e/24-first-click` (5), `e2e/20` (+1) | Cú bấm đầu tiên sau khi gõ chữ (ribbon, thẻ, nút đóng thẻ); gõ tiếp sau khi bấm nút của bảng thuộc tính; gõ cỡ chữ rồi Enter; tên tệp worker mang mã băm nội dung |
 | `e2e/25-text-box` (4) | Tải xuống ngay sau khi gõ khi phông còn đang tải; Ctrl+S / Ctrl+P trong ô chữ và trong ô cỡ chữ; hoàn tác ngay sau khi gõ; cảnh báo ký tự không phông nào vẽ được |
-| `e2e/16-accessibility` (+7), `e2e/12-mobile` (+1), `e2e/13` (+1), `e2e/14` (+1), `e2e/11` (+1) | Chỉ bàn phím (thẻ, menu, hộp thoại, tệp gần đây, vùng tài liệu), phóng to 200 %, vùng chạm, mất mạng khi chuyển đổi, sửa trong lúc trừ trang, trang quản trị lớn và trên điện thoại |
+| `e2e/26-double-click` (4) | Bấm đúp như tay người: nút Mua thêm, nút trả tiền, Tải xuống và ba lệnh chuyển đổi, nút đóng thẻ, nút công cụ |
+| `e2e/16-accessibility` (+8), `e2e/12-mobile` (+1), `e2e/13` (+1), `e2e/14` (+1), `e2e/11` (+1) | Chỉ bàn phím (thẻ, menu, hộp thoại, tệp gần đây, vùng tài liệu), phóng to 200 %, vùng chạm, mất mạng khi chuyển đổi, sửa trong lúc trừ trang, trang quản trị lớn và trên điện thoại |
 
 Lượt CI cuối đã đọc: xem bản tóm tắt bàn giao (cập nhật sau mỗi lần push).
 
