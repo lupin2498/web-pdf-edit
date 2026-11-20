@@ -407,6 +407,50 @@ test('keyboard only: a dialog takes the focus, is named after its title and give
   }
 });
 
+test('keyboard only: buying pages keeps the focus on what was chosen and takes it along to every step', async () => {
+  const ctx = await launchApp({ server, files: [path.join(FIXTURES, 'standard.pdf')] });
+  try {
+    const { page } = ctx;
+    // (the pack, the way to pay or the button that has the focus)
+    const at = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        return el && el !== document.body ? el.dataset.pack || el.dataset.provider || el.dataset.id || el.className : 'nowhere';
+      });
+    await tabTo(page, '.buy-btn');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.modal.paywall .pw-pack');
+    // Another pack: the dialog is drawn again and the focus is on that pack
+    // (it used to be nowhere: the next Tab started at the top of the dialog).
+    await tabTo(page, '.modal.paywall .pw-pack:not(.active)');
+    const chosen = await at();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((id) => document.querySelector('.modal.paywall .pw-pack.active')?.dataset.pack === id, chosen, { timeout: 5000 });
+    assert.equal(await at(), chosen, 'the focus is on the chosen pack');
+    // Another way to pay.
+    await tabTo(page, '.modal.paywall .pw-method:not(.active)');
+    const way = await at();
+    await page.keyboard.press('Space');
+    await page.waitForFunction((id) => document.querySelector('.modal.paywall .pw-method.active')?.dataset.provider === id, way, { timeout: 5000 });
+    assert.equal(await at(), way, 'the focus is on the chosen way to pay');
+    // Continue: the focus is in the next step, on its main button.
+    await tabTo(page, '.modal.paywall [data-id="pay"]');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.modal.paywall [data-step="test"]', { timeout: 15000 });
+    await page.waitForFunction(() => document.activeElement && document.activeElement.dataset.id === 'test-complete', null, { timeout: 5000 });
+    // Back: on the pack that is chosen.
+    await tabTo(page, '.modal.paywall [data-id="back"]');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.modal.paywall [data-step="select"]', { timeout: 5000 });
+    assert.equal(await at(), chosen, 'back on the chosen pack');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    assert.deepEqual(appErrors(ctx.logs), []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('keyboard only: the document area shows that it has the focus', async () => {
   const ctx = await launchApp({ server, files: [path.join(FIXTURES, 'ten-pages.pdf')] });
   try {

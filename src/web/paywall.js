@@ -154,6 +154,24 @@ async function runPaywall(need, packId = null) {
   };
   const finish = () => dlg.close(need ? billing.available >= needed : purchased);
 
+  // The body of the dialog is drawn anew at every choice and every step, and
+  // the control that was just used goes with the old drawing. The focus then
+  // stays on its twin (the pack, the way to pay), or goes to `fallback` in
+  // the new step: left on the page behind the dialog, someone using the
+  // keyboard or a screen reader had to find the way back in after each key.
+  const keepFocus = () => {
+    const el = document.activeElement;
+    const nowhere = !el || el === document.body;
+    if (!nowhere && !body.contains(el)) return () => {};
+    const d = (el && el.dataset) || {};
+    const key = d.pack ? `[data-pack="${d.pack}"]` : d.provider ? `[data-provider="${d.provider}"]` : null;
+    return (fallback) => {
+      if (closed) return;
+      const again = (key && body.querySelector(key)) || (fallback && body.querySelector(fallback)) || body.querySelector('button:not([disabled]), a[href]');
+      if (again) again.focus();
+    };
+  };
+
   const banner = () => {
     if (need && missingNow() > 0) {
       const freeUsed = billing.account.free.remaining === 0 && billing.account.credits === 0;
@@ -170,6 +188,7 @@ async function runPaywall(need, packId = null) {
   // ---------------------------------------------------------------- step 1: choose
 
   const renderSelect = (error = '') => {
+    const focusBack = keepFocus();
     stopTimers();
     currentOrder = null;
     clear(body);
@@ -184,6 +203,7 @@ async function runPaywall(need, packId = null) {
           h('div', null, h('div', null, t('pay.unavailable')), config.contactEmail ? h('div', { class: 'hint' }, t('pay.unavailableContact', { email: config.contactEmail })) : null),
         ),
       );
+      queueMicrotask(() => focusBack(null));
       body.appendChild(h('div', { class: 'pw-actions' }, h('button', { class: 'link-btn', type: 'button', onclick: () => restoreDialog().then((ok) => ok && need && missingNow() === 0 && finish()) }, t('pay.haveCode')), h('div', { class: 'pw-spacer' }), h('button', { class: 'btn', onclick: finish }, t('common.close'))));
       return;
     }
@@ -242,6 +262,7 @@ async function runPaywall(need, packId = null) {
         payBtn,
       ),
     );
+    focusBack('.pw-pack.active');
   };
 
   // ---------------------------------------------------------------- step 2: pay
@@ -292,6 +313,7 @@ async function runPaywall(need, packId = null) {
   };
 
   const renderBank = (order, pay) => {
+    const focusBack = keepFocus();
     stopTimers();
     clear(body);
     body.dataset.step = 'bank';
@@ -327,9 +349,11 @@ async function runPaywall(need, packId = null) {
       h('div', { class: 'pw-actions' }, countdown, h('div', { class: 'pw-spacer' }), h('button', { class: 'btn', type: 'button', onclick: finish }, t('common.close'))),
     );
     watchOrder(order, status);
+    focusBack('[data-id="back"]');
   };
 
   const renderTest = (order) => {
+    const focusBack = keepFocus();
     stopTimers();
     clear(body);
     body.dataset.step = 'test';
@@ -344,9 +368,11 @@ async function runPaywall(need, packId = null) {
       }
     });
     body.append(header(order), h('div', { class: 'pw-test' }, icon('flask'), h('div', null, h('b', null, t('pay.orderCode', { code: order.code })), h('div', { class: 'hint' }, t('pay.testNote')))), h('div', { class: 'pw-actions' }, h('div', { class: 'pw-spacer' }), h('button', { class: 'btn', type: 'button', onclick: finish }, t('common.close')), btn));
+    focusBack('[data-id="test-complete"]');
   };
 
   const renderPayPal = () => {
+    const focusBack = keepFocus();
     stopTimers();
     clear(body);
     body.dataset.step = 'paypal';
@@ -360,6 +386,7 @@ async function runPaywall(need, packId = null) {
       h('div', { class: 'pw-status' }, h('span', { class: 'spinner' }), h('span', null, h('b', null, t('pay.waiting')), h('div', { class: 'hint' }, win ? t('pay.paypalWaiting') : t('pay.paypalBlocked')))),
       h('div', { class: 'pw-actions' }, h('div', { class: 'pw-spacer' }), h('button', { class: 'btn', type: 'button', onclick: finish }, t('common.close')), link),
     );
+    focusBack('a.btn.primary');
     const marker = {};
     currentOrder = marker;
     const check = async () => {
