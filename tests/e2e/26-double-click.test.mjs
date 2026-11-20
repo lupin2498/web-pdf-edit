@@ -10,7 +10,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, ACTIVE, appErrors, quota } from './launch.mjs';
+import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, ACTIVE, openDoc, appErrors, quota } from './launch.mjs';
 
 const ADMIN = 'admin-token-123456';
 let server;
@@ -95,5 +95,19 @@ test('a double click on Download, or on a conversion that delivers at once, hand
   await page.click('.download-btn');
   await page.waitForFunction(() => window.api.test.downloads().filter((d) => d.name === 'standard.pdf').length === 2, null, { timeout: 20000 });
   assert.equal(await quota(page), free - pages);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
+test('a double click on the close button of a tab closes that document only', async () => {
+  const { page } = ctx;
+  await openDoc(page, path.join(FIXTURES, 'ten-pages.pdf'));
+  await openDoc(page, path.join(FIXTURES, 'forms.pdf'));
+  const open = () => page.evaluate(() => window.__app.tabs.filter((t) => t.kind === 'doc').map((t) => t.view.session.name));
+  assert.deepEqual(await open(), ['standard.pdf', 'ten-pages.pdf', 'forms.pdf']);
+  // The tab after it slides under the pointer when the first click closed
+  // the document: the second click of the double click used to close that one, too.
+  await doubleClick(page, '.tab[title$="standard.pdf"] .tab-close');
+  await page.waitForTimeout(600);
+  assert.deepEqual(await open(), ['ten-pages.pdf', 'forms.pdf']);
   assert.deepEqual(appErrors(ctx.logs), []);
 });

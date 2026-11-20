@@ -21,7 +21,8 @@ const TOOL_ACTIONS = new Set(['edit', 'organize', 'split', 'compress', 'word', '
 /**
  * True for the second click of a double click. Buttons that hand over a file
  * right away ignore it: a quick export is over before the second click
- * arrives, and the same file was downloaded twice.
+ * arrives, and the same file was downloaded twice. So does the close button
+ * of a tab: the next document slides under the pointer and was closed, too.
  */
 const secondClick = (e) => !!e && e.detail > 1;
 
@@ -282,6 +283,8 @@ export class App {
                 title: t('common.close'),
                 onclick: (e) => {
                   e.stopPropagation();
+                  // (the second click of a double click would close the document that slid under the pointer)
+                  if (secondClick(e)) return;
                   this.closeTab(tab);
                 },
               },
