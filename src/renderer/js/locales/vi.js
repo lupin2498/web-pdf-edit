@@ -128,6 +128,7 @@ export default {
   'error.INVALID_RANGE': 'Phạm vi trang không hợp lệ: "{text}"',
   'error.imageFailed': 'Không thể đọc ảnh: {message}',
   'error.invalidPdf': 'Tệp không phải PDF hợp lệ hoặc bị hỏng.',
+  'error.noPages': 'Tệp không có trang nào.',
   'error.openFailed': 'Không thể mở "{name}": {message}',
   'error.outOfMemory': 'Trình duyệt không đủ bộ nhớ cho tệp này. Hãy đóng bớt các tab và tài liệu khác rồi thử lại, hoặc dùng máy tính thay cho điện thoại.',
   'error.password': 'Sai mật khẩu.',

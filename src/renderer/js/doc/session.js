@@ -95,6 +95,11 @@ export class DocSession extends EventTarget {
 
   async addSource(bytes, { name, password, path } = {}) {
     const pdf = await openPdfjs(bytes, password);
+    // A file that says it has no pages would open as an empty editor.
+    if (!(pdf.numPages > 0)) {
+      destroyPdf(pdf);
+      throw Object.assign(new Error('The file has no pages'), { code: 'noPages' });
+    }
     const id = `s${++sourceCounter}`;
     let permissions = null;
     try {

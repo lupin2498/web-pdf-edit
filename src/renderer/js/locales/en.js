@@ -128,6 +128,7 @@ export default {
   'error.INVALID_RANGE': 'Invalid page range: "{text}"',
   'error.imageFailed': 'Cannot read image: {message}',
   'error.invalidPdf': 'The file is not a valid PDF or is damaged.',
+  'error.noPages': 'The file has no pages.',
   'error.openFailed': 'Cannot open "{name}": {message}',
   'error.outOfMemory': 'The browser ran out of memory for this file. Close other tabs and documents and try again, or use a computer instead of a phone.',
   'error.password': 'Incorrect password.',

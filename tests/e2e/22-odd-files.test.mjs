@@ -150,6 +150,16 @@ test('a file the PDF reader gives up on is refused in the page language, with th
   }
 });
 
+test('a file without pages is refused instead of opening an empty editor', async () => {
+  const { page } = ctx;
+  for (const [name, bytes] of Object.entries(noPages())) {
+    const result = await drop(page, name, bytes);
+    assert.equal(result.refused, `PDF Edit Không thể mở "${name}": Tệp không có trang nào. Đồng ý`, name);
+    await dismiss(page);
+    assert.equal(await docTabs(page), 0, `${name}: no tab is left behind`);
+  }
+});
+
 test('running out of memory while a file is read is said in plain words', async () => {
   const { page } = ctx;
   // What Chromium throws when a buffer of this size cannot be had.
