@@ -24,12 +24,11 @@ after(async () => {
 });
 
 /**
- * Presses and releases the mouse on the middle of an element the way a hand
- * does. The position is read in one go inside the page: the ribbon is
- * redrawn after every keystroke, and an element handle taken a moment
- * earlier may belong to the ribbon that was just replaced.
+ * The middle of an element, read in one go inside the page: the ribbon is
+ * redrawn after every change of the document, and an element handle taken a
+ * moment earlier may belong to the ribbon that was just replaced.
  */
-async function press(page, selector, hold = 90) {
+async function middle(page, selector) {
   const at = await page.evaluate((sel) => {
     const el = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length);
     if (!el) return null;
@@ -37,6 +36,12 @@ async function press(page, selector, hold = 90) {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }, selector);
   assert.ok(at, `${selector} is on the screen`);
+  return at;
+}
+
+/** Presses and releases the mouse on the middle of an element the way a hand does. */
+async function press(page, selector, hold = 90) {
+  const at = await middle(page, selector);
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.waitForTimeout(hold);
@@ -144,8 +149,8 @@ test('a redraw that fell into a press is made up for, and a press that never end
   const { page } = ctx;
   // Mouse down on the ribbon, the document changes, mouse up somewhere else:
   // no click, but the ribbon shows the new state (redo is offered after undo).
-  const box = await page.locator('.rb-btn[data-cmd="rotL"]').boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  let at = await middle(page, '.rb-btn[data-cmd="rotL"]');
+  await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.evaluate(() => window.__app.activeDoc.session.undo());
   await page.mouse.move(700, 600);
@@ -153,7 +158,8 @@ test('a redraw that fell into a press is made up for, and a press that never end
   await page.waitForSelector('.rb-btn[data-cmd="redo"]:not([disabled])', { timeout: 5000 });
   // Mouse down and no mouse up at all (released outside the window): after a
   // few seconds the ribbon is redrawn anyway.
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  at = await middle(page, '.rb-btn[data-cmd="rotL"]');
+  await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.evaluate(() => {
     window.__app.activeDoc.session.redo();
