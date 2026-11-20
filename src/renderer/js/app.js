@@ -546,6 +546,20 @@ export class App {
     return el;
   }
 
+  /**
+   * Notes a file as recently used and brings the lists that show it up to
+   * date (the File menu showed "no recent files" until the home screen was
+   * visited again).
+   */
+  async noteRecent(path) {
+    try {
+      await window.api.recent.add(path);
+    } catch {
+      /* the list is a convenience */
+    }
+    await this.refreshRecent();
+  }
+
   async refreshRecent() {
     try {
       this.recent = await window.api.recent.get();
@@ -563,7 +577,8 @@ export class App {
     for (const r of this.recent) {
       const row = h(
         'div',
-        { class: 'recent-item', title: r.name },
+        // Opened with Enter or space as well as with a click.
+        { class: 'recent-item', title: r.name, role: 'button', tabindex: '0' },
         h('span', { class: 'ri-icon' }, icon('filePdf')),
         h('div', { class: 'ri-main' }, h('div', { class: 'ri-name' }, r.name), h('div', { class: 'ri-path' }, `${formatBytes(r.size)} · ${formatDate(r.mtime)}`)),
         h(
@@ -581,6 +596,11 @@ export class App {
         ),
       );
       row.addEventListener('click', () => this.openPaths([r.path]));
+      row.addEventListener('keydown', (e) => {
+        if (e.target !== row || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        this.openPaths([r.path]);
+      });
       this.recentEl.appendChild(row);
     }
   }
@@ -611,7 +631,7 @@ export class App {
         const bytes = await window.api.file.read(p);
         const view = await this.openBytes(bytes, { filePath: p, name: basename(p) });
         if (view) {
-          window.api.recent.add(p);
+          this.noteRecent(p);
           if (opts.thenTool) view.setTool(opts.thenTool);
           if (opts.thenTool === 'edit') this.selectRibbonTab('edit');
           if (opts.thenRibbon) this.selectRibbonTab(opts.thenRibbon);
@@ -755,7 +775,7 @@ export class App {
         else await window.api.file.write(path, built.bytes);
         return { warnings: built.warnings, size: built.bytes.length };
       });
-      window.api.recent.add(path);
+      this.noteRecent(path);
       if (current) {
         view.thumbs.clear();
         await view.viewer.rebuild();

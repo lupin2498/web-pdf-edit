@@ -197,6 +197,39 @@ async function tabTo(page, selector, max = 90) {
   assert.fail(`Tab never reached ${selector} (focus is on ${await focused(page)})`);
 }
 
+test('a file that was just opened is listed as recent at once, and opens from the home screen with Enter', async () => {
+  const ctx = await launchApp({ server });
+  try {
+    const { page } = ctx;
+    // Picked from the computer (the way a visitor opens a file).
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.home-card[data-action="open"]')]);
+    await chooser.setFiles(path.join(FIXTURES, 'images.pdf'));
+    await page.waitForFunction(() => window.__app.activeDoc?.session.name === 'images.pdf');
+    await page.waitForSelector('.doc-view:not(.hidden) .page canvas');
+    // File > Recent files has it, without a visit to the home screen first.
+    await page.click('.ribbon-file');
+    await page.hover('.menu .menu-item:has-text("Tệp gần đây")');
+    await page.waitForFunction(() => document.querySelectorAll('.menu').length === 2);
+    assert.deepEqual(await page.$$eval('.menu >> nth=1 >> .menu-item .mi-label', (els) => els.map((e) => e.textContent)), ['images.pdf', 'Xóa danh sách']);
+    await page.keyboard.press('Escape');
+    // On the home screen its row is reached with Tab and opened with Enter.
+    await page.click('.tab.active .tab-close');
+    await page.waitForFunction(() => window.__app.tabs.length === 1);
+    await page.waitForSelector('.recent-item');
+    await tabTo(page, '.recent-item');
+    assert.match(await focused(page), /^div\.recent-item\|images\.pdf/);
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('role')), 'button');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__app.activeDoc?.session.name === 'images.pdf');
+    // The button that removes it from the list is a stop of its own.
+    await page.click('.tab-home');
+    await tabTo(page, '.recent-item .icon-btn');
+    assert.deepEqual(appErrors(ctx.logs), []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Browser zoom of 200 % on a laptop (1366 x 768 or 1280 x 720): the pages get
 // half the width and height in CSS pixels. Nothing may need sideways
