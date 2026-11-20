@@ -70,6 +70,12 @@ Mức độ: Nghiêm trọng, Cao, Trung bình, Thấp. Cột cuối là commit 
 | N18 | Thấp | Tệp vừa mở không có trong Tệp → Tệp gần đây cho tới khi quay lại màn hình chính; dòng tệp gần đây không mở được bằng bàn phím | Danh sách chỉ đọc khi hiện màn hình chính | Đọc lại mỗi khi có tệp mới; dòng nhận Tab, Enter | `e2e/16` | 6db38ad |
 | N19 | Thấp | Vùng tài liệu nhận focus mà không có dấu hiệu gì; trang có `/Rotate 45` xoay xong không tải xuống được | `outline: none`; pdf-lib từ chối góc không chia hết cho 90 | Viền khi tới bằng bàn phím; xoay từ 0° như cách trang được hiển thị | `e2e/16`, `e2e/22` | b733622, 15b33fe |
 | N20 | Trung bình | Sau một bản build mới, trình duyệt (hoặc CDN) đã từng tải worker của pdf.js vẫn dùng bản cũ tới một năm; iPhone cũ giữ mãi bản worker mà nó không chạy được | Thư mục `/assets/pdfjs-<phiên bản>/` được phục vụ với `immutable`, nhưng từ R4 tệp worker do bản build tạo ra nên nội dung có thể đổi dưới cùng một địa chỉ | Tên tệp worker mang mã băm nội dung (`pdf.worker-xxxxxxxx.mjs`) | `e2e/20` (+1) | dd5bd86 |
+| N21 | Trung bình | Đang gõ chữ vào một ô trên trang mà bấm một nút trên ribbon (xoay, tô sáng, in…), thẻ của tài liệu khác hoặc nút đóng thẻ: cú bấm đầu tiên không có tác dụng, phải bấm lần nữa | Nhấn chuột làm ô chữ mất focus ⇒ thay đổi được ghi nhận ⇒ ribbon và dải thẻ được vẽ lại, nút bị thay giữa lúc nhấn và nhả nên không có sự kiện click. Test tự động bấm tức thời nên chưa bao giờ lộ | Việc vẽ lại rơi vào lúc chuột đang nhấn thì đợi tới khi nhả (tối đa 3 giây) | `e2e/24-first-click` (3 test, nhấn giữ 90 ms như tay người) | 9be0cf9 |
+| N22 | Trung bình | Đang gõ chữ mà bấm Đậm, Nghiêng hay một nút khác trong bảng thuộc tính: ô chữ vẫn mở nhưng con trỏ biến mất, các phím gõ tiếp bị mất, Backspace/Delete tác động lên tài liệu chứ không lên chữ; chạm nhanh thì thỉnh thoảng ô chữ tự đóng | Nút vừa bấm được vẽ lại cùng bảng nên focus rơi ra ngoài; phép kiểm "focus còn trong bảng thuộc tính" chạy sau khi nút đã bị thay | Áp kiểu xong thì trả focus về ô chữ (trừ khi đang gõ vào một ô của bảng); nơi focus đi tới lấy từ chính sự kiện blur | `e2e/24-first-click` "typing goes on in the text box…" | d638ba6 |
+| N23 | Trung bình | Gõ cỡ chữ (hoặc số trang) vào bảng thuộc tính rồi Enter: lỗi không bắt được (`removeChild … no longer a child`), thỉnh thoảng bảng hiện lẫn dòng của hai lần vẽ | Enter áp giá trị và vẽ lại bảng; gỡ ô đang có focus khiến trình duyệt báo `change` lần nữa, giá trị được áp lần hai và bảng bị vẽ lại ngay trong lượt đang xoá nó | Ô số chỉ áp một giá trị một lần; bảng vẽ xong lượt này mới vẽ lượt kế | `e2e/24-first-click` "a size typed into the properties panel…" (5 cỡ liên tiếp; đỏ 3/3 lượt trước khi sửa) | 7e379fb |
+| N24 | Cao | Gõ chữ rồi bấm Tải xuống ngay khi phông chữ còn đang tải (dòng chữ đầu tiên của phiên, mạng chậm): tệp tải về thiếu dòng vừa gõ, hiện thông báo "tải lần nữa", và số trang bị trừ cho một tệp không giống màn hình | Chữ được đo bằng phông rồi mới ghi vào tài liệu (bất đồng bộ); tệp được dựng trong khoảng đó | Tài liệu biết phần chữ còn đang ghi; mọi đường dựng tệp (`buildBytes`) và bước quyết định trừ trang của Tải xuống chờ nó | `e2e/25-text-box` "a download started right after typing…" (giữ tệp phông lại; đỏ trước khi sửa) | ce0d9c4 |
+| N25 | Trung bình | Đang gõ trong ô chữ (hoặc trong ô cỡ chữ, danh sách của bảng thuộc tính) mà nhấn Ctrl+S / Ctrl+P / Ctrl+O: trình duyệt mở "lưu trang web" hoặc in màn hình thay vì tải xuống / in tài liệu | Ô chữ giữ mọi phím cho riêng nó, kể cả phím tắt của ứng dụng | Ba phím tắt về tệp đi tới ứng dụng; các ô của bảng thuộc tính dùng hàm sẵn có `keepPlainKeys` | `e2e/25-text-box` "Ctrl+S and Ctrl+P pressed while typing…" (đỏ trước khi sửa) | b930887 |
+| N26 | Trung bình | Gõ chữ thuộc hệ chữ mà các phông đi kèm không có (chữ Hán, Nhật, Hàn…): trên màn hình hiện đủ, tệp tải về thiếu đúng những chữ đó, không có thông báo nào | Trình duyệt tự lấy phông của máy để hiện chữ; tệp PDF chỉ dùng phông đi kèm | Khi chữ của ô được ghi vào tài liệu, hiện cảnh báo nêu đúng các ký tự sẽ thiếu trong tệp và cách thay thế (bộ phông không đổi, xem U16) | `e2e/25-text-box` "characters that no font of the app can draw…" (đỏ trước khi sửa) | 2dc3958 |
 
 #### c) Lỗi do chính đợt 2 gây ra, tự bắt và sửa trong đợt
 
@@ -86,6 +92,9 @@ Bài học được ghi vào sổ tay: mã dọn dẹp chạy sau một `await` 
 | T1 | Test in đi tiếp ngay khi hộp thoại đóng (và chờ một lớp CSS không tồn tại): khi máy bận, test kế tiếp bấm vào lớp phủ "đang chuẩn bị" | Đếm lần gọi `window.print` và chờ vùng in trống | 17e8568 |
 | T2 | Test sitemap tìm chuỗi "404" trong cả sitemap, nơi mọi dòng mang cổng của máy chủ thử: đỏ khi cổng ngẫu nhiên chứa "404" (khoảng 1/150 lượt) | Chỉ xét đường dẫn của các địa chỉ | 68e3584 |
 | T3 | Test trang quản trị 30.000 đơn chờ dòng ghi chú của khung đang bị thay (đỏ một lần trong lượt chạy đầy đủ) | Chờ đúng khung vừa chọn | 50dc979 |
+| T4 | Test triển khai đọc cảnh báo khởi động của máy chủ con trước khi chúng tới nơi (dòng địa chỉ in trước, cảnh báo in sau trên luồng khác): đỏ khoảng 1/20 lượt | Chờ tới khi máy chủ trả lời và cả hai luồng thôi tăng; lấy mã thoát ở sự kiện `close` | 2f86305 |
+| T5 | Bước cài gói của CI hỏng vì runner là bản Ubuntu mới hơn máy thử (gói `webkit2gtk-driver` nay tên `webkitgtk-webdriver`): hai lượt đỏ trước khi chạy test nào | Thử cả hai tên; không cài được thì test WebKit tự bỏ qua và nói rõ | b18366e |
+| T6 | Test "cú bấm đầu tiên" lấy vị trí nút ribbon qua một handle; ribbon vừa được vẽ lại nên thỉnh thoảng handle thuộc về ribbon cũ (đỏ khoảng 1/3 lượt ở bản đầu, 1 lần trong lượt chạy bốn tệp ở test cuối) | Đọc vị trí ngay trong trang, trong một lần gọi | d638ba6, 3ca0ff9 |
 
 ### Kiểm thử đột biến (hướng A)
 
@@ -125,6 +134,7 @@ Bài học được ghi vào sổ tay: mã dọn dẹp chạy sau một `await` 
 | U13 | Phóng to 400 % (320 × 256): không tràn, nhưng vùng tài liệu chỉ còn cao 63 px | Bố cục thanh công cụ cố định; cần chế độ thu gọn riêng |
 | U14 | Bấm rất nhanh qua hai thẻ ở trang quản trị: hai lượt vẽ chồng nhau, lượt về sau thắng | Chỉ ảnh hưởng hiển thị của quản trị viên, bấm "Làm mới" là hết |
 | U15 | Các đề xuất của đợt 1 vẫn chờ chủ dự án: giới hạn trang miễn phí theo IP mặc định 100/ngày; chuyển thiếu rồi bù không tự cộng dồn; tìm kiếm không dấu | Quyết định kinh doanh |
+| U16 | Chữ Hán, Nhật, Hàn… vẫn không xuất được ra tệp (nay có cảnh báo ngay khi gõ xong, xem N26) | Muốn xuất được phải đóng kèm thêm phông (mỗi bộ chữ CJK 10–20 MB) hoặc cho dùng phông trên máy người dùng: quyết định về dung lượng tải và giấy phép phông, để chủ dự án chọn |
 
 ### Chưa kiểm được ở môi trường này
 
@@ -184,6 +194,8 @@ Các khối lệnh đã diễn tập nằm trong README, mục "Máy chủ Linux
 | `e2e/21-export-gates` (6) | Mọi đường xuất chờ lệnh trừ; tài liệu mới và tài liệu làm phẳng bị tính; tải miễn phí không đánh dấu trang đã trả |
 | `e2e/22-odd-files` (12) | Tệp hỏng, lạ, 1.500 trang, 112 MB; bộ nhớ sau khi đóng; đóng tài liệu khi đang mở |
 | `e2e/23-webkit` (5) | Các luồng chính trên WebKit thật qua WebDriver (tự bỏ qua, có ghi lý do, khi máy không có WebKitGTK) |
+| `e2e/24-first-click` (5), `e2e/20` (+1) | Cú bấm đầu tiên sau khi gõ chữ (ribbon, thẻ, nút đóng thẻ); gõ tiếp sau khi bấm nút của bảng thuộc tính; gõ cỡ chữ rồi Enter; tên tệp worker mang mã băm nội dung |
+| `e2e/25-text-box` (4) | Tải xuống ngay sau khi gõ khi phông còn đang tải; Ctrl+S / Ctrl+P trong ô chữ và trong ô cỡ chữ; hoàn tác ngay sau khi gõ; cảnh báo ký tự không phông nào vẽ được |
 | `e2e/16-accessibility` (+7), `e2e/12-mobile` (+1), `e2e/13` (+1), `e2e/14` (+1), `e2e/11` (+1) | Chỉ bàn phím (thẻ, menu, hộp thoại, tệp gần đây, vùng tài liệu), phóng to 200 %, vùng chạm, mất mạng khi chuyển đổi, sửa trong lúc trừ trang, trang quản trị lớn và trên điện thoại |
 
 Lượt CI cuối đã đọc: xem bản tóm tắt bàn giao (cập nhật sau mỗi lần push).
