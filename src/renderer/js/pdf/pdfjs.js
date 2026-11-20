@@ -27,7 +27,12 @@ export function openPdfjs(bytes, password, options = null) {
     verbosity: 0,
     ...(options || {}),
   });
-  return task.promise;
+  // A file that cannot be opened (not a PDF, wrong password) would leave its
+  // worker running until the tab is closed.
+  return task.promise.catch((e) => {
+    task.destroy().catch(() => {});
+    throw e;
+  });
 }
 
 export function makeViewport(pdfPage, { viewBox, scale = 1, rotation = 0 }) {

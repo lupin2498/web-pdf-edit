@@ -127,6 +127,18 @@ async function changeAndDownload(page, name) {
   return result;
 }
 
+test('what is not a PDF, or only part of one, is refused with a reason in the page language', async () => {
+  const { page } = ctx;
+  for (const [name, bytes] of Object.entries(notPdf())) {
+    const result = await drop(page, name, bytes);
+    assert.equal(result.refused, `PDF Edit Không thể mở "${name}": Tệp không phải PDF hợp lệ hoặc bị hỏng. Đồng ý`, name);
+    await dismiss(page);
+    assert.equal(await docTabs(page), 0, `${name}: no tab is left behind`);
+  }
+  // Nor a PDF worker for any of them.
+  assert.equal(await workersLeft(page), 0);
+});
+
 test('closing a document gives its memory back', async () => {
   const { page, context } = ctx;
   // 20 MB of pictures on 10 pages.
