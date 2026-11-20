@@ -452,7 +452,8 @@ test('with 30,000 orders the admin page shows the newest, says so, and finds an 
     await page.waitForSelector('.panel .more-note');
     // Payments to look at: the newest 200 of 310.
     await page.click('.admin-tabs button:has-text("Giao dịch cần xem")');
-    await page.waitForSelector('.panel .more-note');
+    // (the note of this panel: the order list that is being replaced has one too)
+    await page.waitForSelector('.panel:has(h2:has-text("Giao dịch cần xem")) .more-note');
     assert.equal(await page.locator('.panel table.data tbody tr').count(), 200);
     assert.match(await page.textContent('.stat-grid'), /310\s*Giao dịch cần xem/);
     // The account of an order, by the order code.
@@ -464,17 +465,25 @@ test('with 30,000 orders the admin page shows the newest, says so, and finds an 
     // On a phone nothing is pushed off the screen: not the search box, not
     // the log-out button of the header (it was cut off from 381 to 430 px).
     await page.click('.admin-tabs button:has-text("Đơn hàng")');
-    await page.waitForSelector('.panel table.data tbody tr');
-    for (const width of [320, 360, 381, 390, 414, 430]) {
-      await page.setViewportSize({ width, height: 800 });
-      await page.waitForTimeout(150);
-      const fit = await page.evaluate(() => {
-        const vw = document.documentElement.clientWidth;
-        const right = (sel) => Math.round(document.querySelector(sel).getBoundingClientRect().right);
-        return { vw, page: document.documentElement.scrollWidth, search: right('.order-search button'), logout: right('.admin-actions .btn:last-child'), tag: Math.round(document.querySelector('.admin-tag').getBoundingClientRect().height) };
-      });
-      assert.ok(fit.page <= fit.vw && fit.search <= fit.vw && fit.logout <= fit.vw, `${width} px: ${JSON.stringify(fit)}`);
-      assert.ok(fit.tag < 34, `${width} px: the tag stays on one line (${fit.tag} px high)`);
+    await page.waitForSelector('.panel:has(h2:has-text("Đơn hàng")) table.data tbody tr');
+    // Also with a wider font than the one of this machine (the first version
+    // of the fix fitted here and was 1 px too wide with the fonts of the CI runner).
+    for (const font of ['', 'Courier New, monospace']) {
+      await page.evaluate((f) => {
+        document.body.style.fontFamily = f;
+        for (const el of document.querySelectorAll('.admin-header *')) el.style.fontFamily = f;
+      }, font);
+      for (const width of [320, 360, 381, 390, 414, 430]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.waitForTimeout(150);
+        const fit = await page.evaluate(() => {
+          const vw = document.documentElement.clientWidth;
+          const right = (sel) => Math.round(document.querySelector(sel).getBoundingClientRect().right);
+          return { vw, page: document.documentElement.scrollWidth, search: right('.order-search button'), logout: right('.admin-actions .btn:last-child'), tag: Math.round(document.querySelector('.admin-tag').getBoundingClientRect().height) };
+        });
+        assert.ok(fit.page <= fit.vw && fit.search <= fit.vw && fit.logout <= fit.vw, `${width} px, font "${font}": ${JSON.stringify(fit)}`);
+        assert.ok(fit.tag < 34, `${width} px: the tag stays on one line (${fit.tag} px high)`);
+      }
     }
     assert.deepEqual(errorsOf(ctx), []);
   } finally {

@@ -2335,9 +2335,25 @@ table.data tr:hover td {
     padding: 0 16px;
   }
   /* Name, tag and two buttons side by side on a phone (the log-out button
-     was cut off between 381 and 430 px, where the name is still shown). */
+     was cut off between 381 and 430 px, where the name is still shown).
+     Whatever the font, the buttons stay: the site name gives way. */
   .admin-header .header-inner {
     gap: 8px;
+  }
+  .admin-header .brand {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .admin-header .brand span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .admin-header .brand .logo,
+  .admin-tag,
+  .admin-actions {
+    flex: none;
   }
   .admin-actions {
     gap: 6px;
