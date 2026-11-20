@@ -448,6 +448,21 @@ test('with 30,000 orders the admin page shows the newest, says so, and finds an 
     await page.click('.panel form.form-row-inline button[type=submit]');
     await page.waitForSelector('.panel dl.kv');
     assert.match(await page.textContent('.panel dl.kv'), /B000001001/);
+    // On a phone nothing is pushed off the screen: not the search box, not
+    // the log-out button of the header (it was cut off from 381 to 430 px).
+    await page.click('.admin-tabs button:has-text("Đơn hàng")');
+    await page.waitForSelector('.panel table.data tbody tr');
+    for (const width of [320, 360, 381, 390, 414, 430]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(150);
+      const fit = await page.evaluate(() => {
+        const vw = document.documentElement.clientWidth;
+        const right = (sel) => Math.round(document.querySelector(sel).getBoundingClientRect().right);
+        return { vw, page: document.documentElement.scrollWidth, search: right('.order-search button'), logout: right('.admin-actions .btn:last-child'), tag: Math.round(document.querySelector('.admin-tag').getBoundingClientRect().height) };
+      });
+      assert.ok(fit.page <= fit.vw && fit.search <= fit.vw && fit.logout <= fit.vw, `${width} px: ${JSON.stringify(fit)}`);
+      assert.ok(fit.tag < 34, `${width} px: the tag stays on one line (${fit.tag} px high)`);
+    }
     assert.deepEqual(errorsOf(ctx), []);
   } finally {
     await busy.close();

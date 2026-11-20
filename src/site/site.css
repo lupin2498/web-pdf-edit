@@ -1951,6 +1951,7 @@ body.dragging .dropzone {
   color: var(--primary);
   font-size: 0.8rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 .admin-actions {
   display: flex;
@@ -2329,6 +2330,18 @@ table.data tr:hover td {
   }
   .container {
     padding: 0 16px;
+  }
+  /* Name, tag and two buttons side by side on a phone (the log-out button
+     was cut off between 381 and 430 px, where the name is still shown). */
+  .admin-header .header-inner {
+    gap: 8px;
+  }
+  .admin-actions {
+    gap: 6px;
+  }
+  .admin-actions .btn {
+    padding: 0.5em 0.7em;
+    white-space: nowrap;
   }
   .hero {
     padding: 40px 0 44px;
