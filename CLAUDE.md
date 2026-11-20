@@ -35,6 +35,13 @@ PDF editor in the browser (`src/renderer`, `src/core`), web layer with page mete
 - Tabs of documents, menus (`showMenu`) and dialogs (`openDialog`) work with the keyboard alone, and `tests/e2e/16-accessibility.test.mjs` goes through them with keys only. A new control is a focusable element (or gets `tabindex`, a role and key handling); controls that are redrawn keep the focus through `focusKey()` / `refocus()` (`src/renderer/js/ui/dom.js`).
 - On touch screens nothing to tap is smaller than 24 px either way (`tests/e2e/12-mobile.test.mjs`).
 
+## Typing on the page
+- The ribbon and the strip of tabs are redrawn after every change of the document. A redraw that falls into a mouse press waits for the release (`holdRedraws()` in `src/renderer/js/app.js`): a button replaced between mouse down and mouse up never gets its click. Tests of mouse actions that follow typing press for 90 ms like a hand (`tests/e2e/24-first-click.test.mjs`); a test tool's instant click hides a lost click.
+- The text of a text box is stored after it was measured with its font, which may still be loading. That work is registered with `session.track()`, and whatever needs the document as the user sees it awaits `session.settled()`: `buildBytes()` does (every export builds through it), and `saveNow()` does before it decides what to charge (`tests/e2e/25-text-box.test.mjs` holds the font files back).
+- A text box stays open while a control of the properties panel is used and gets the focus back afterwards (`applyEditorStyle()` in `src/renderer/js/view/overlay.js`). The panel never starts a drawing inside another one (`PropertiesPanel.update()` queues it), and a field applies a value once: removing a focused field makes the browser report its value again in the middle of the removal.
+- Fields inside the document view keep plain keys and let Ctrl/Cmd shortcuts reach the app (`keepPlainKeys` in `src/renderer/js/ui/dom.js`); the text box on the page lets Ctrl+S, Ctrl+P and Ctrl+O through.
+- Characters that none of the bundled fonts can draw are not in the built file: the shaper lists them (`uncovered`) and the user is told when the text is stored (`text.uncovered`).
+
 ## Browser support
 - The build targets Chrome 100, Firefox 100 and Safari 15.4: esbuild lowers syntax only, not APIs. Use `createCanvas()` / `canvasBitmap()` from `src/renderer/js/doc/image-tools.js`, never `new OffscreenCanvas()` (Safari 16.4+ only).
 - Picture files go through `prepareImageFile()` (EXIF rotation, formats pdf-lib cannot embed); its errors carry `code: 'imageUnsupported'`.
