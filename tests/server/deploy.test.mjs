@@ -110,7 +110,8 @@ function startServer(dir, env = {}) {
   let err = '';
   child.stdout.on('data', (d) => (out += d));
   child.stderr.on('data', (d) => (err += d));
-  const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
+  // "close" comes after the last output was read ("exit" may come before it).
+  const exited = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal })));
   return {
     child,
     exited,
@@ -120,11 +121,26 @@ function startServer(dir, env = {}) {
     get err() {
       return err;
     },
-    /** Resolves to the address the server says it listens on. */
+    /**
+     * Resolves to the address the server says it listens on, once everything
+     * it prints at start-up has arrived here. The address is the first line
+     * of the summary; the rest and the warnings (on the other stream) follow
+     * in the same breath, and reading them before they arrived made a test
+     * fail about once in twenty runs.
+     */
     async url() {
       for (let i = 0; i < 400; i++) {
         const m = /đang chạy tại (http:\/\/\S+)/.exec(out);
-        if (m) return m[1];
+        if (m) {
+          // The server answers only after it printed all of it...
+          await fetch(`${m[1]}/healthz`).catch(() => {});
+          // ...and both pipes have been read when nothing more comes in.
+          for (let seen = -1; seen !== out.length + err.length; ) {
+            seen = out.length + err.length;
+            await new Promise((r) => setTimeout(r, 30));
+          }
+          return m[1];
+        }
         if (child.exitCode !== null) break;
         await new Promise((r) => setTimeout(r, 25));
       }
