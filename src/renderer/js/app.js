@@ -254,6 +254,8 @@ export class App {
     // The strip is redrawn whenever something changes: a tab that had the
     // keyboard focus gets it back.
     const focused = document.activeElement && document.activeElement.classList.contains('tab') && this.tabsEl.contains(document.activeElement) ? document.activeElement.dataset.tab : null;
+    // (the strip keeps its place when it is scrolled sideways, see renderRibbon)
+    const left = this.tabsEl.scrollLeft;
     clear(this.tabsEl);
     for (const tab of this.tabs) {
       const isHome = tab.kind === 'home';
@@ -311,9 +313,11 @@ export class App {
       });
       this.tabsEl.appendChild(el);
     }
+    this.tabsEl.scrollLeft = left;
     if (focused) {
       const again = [...this.tabsEl.querySelectorAll('.tab')].find((el) => el.dataset.tab === focused) || this.tabsEl.querySelector('.tab.active');
-      if (again) again.focus();
+      // (without scrolling the strip: it was only drawn anew)
+      if (again) again.focus({ preventScroll: true });
     }
     const doc = this.activeDoc;
     // The browser tab is named after the document, except on a site with ad
@@ -485,6 +489,12 @@ export class App {
     if (this.downloadBtn) this.downloadBtn.disabled = !doc;
     // The buttons are made anew: the one that had the keyboard focus gets it back below.
     const focused = this.ribbonBody.contains(document.activeElement) ? focusKey(document.activeElement) : null;
+    // On a narrow screen the strip is scrolled sideways, and it keeps its
+    // place while the same ribbon tab is shown: taking the button that has
+    // the focus out of it makes the browser lay out the half empty strip,
+    // which moved it - away from under the finger that had just tapped.
+    const left = this.ribbonShown === this.ribbonTab ? this.ribbonBody.scrollLeft : 0;
+    this.ribbonShown = this.ribbonTab;
     clear(this.ribbonBody);
     for (const group of config) {
       const g = h('div', { class: 'rb-group' });
@@ -517,7 +527,8 @@ export class App {
       }
       this.ribbonBody.appendChild(g);
     }
-    if (focused && !isDialogOpen()) refocus(null, focused, this.ribbonBody);
+    this.ribbonBody.scrollLeft = left;
+    if (focused && !isDialogOpen()) refocus(null, focused, this.ribbonBody, { still: true });
   }
 
   updateRibbonState() {

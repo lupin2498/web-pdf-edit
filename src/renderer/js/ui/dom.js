@@ -52,11 +52,17 @@ export function focusKey(el) {
   return el.id ? `#${CSS.escape(el.id)}` : null;
 }
 
-/** Puts the keyboard focus back on `el`, or on the control `key` finds when `el` is gone. */
-export function refocus(el, key, root = document) {
-  if (el && el.isConnected && !el.disabled) return el.focus();
+/**
+ * Puts the keyboard focus back on `el`, or on the control `key` finds when
+ * `el` is gone. With `still`, nothing is scrolled for it: a strip of buttons
+ * that was drawn anew must not move under the finger that just tapped one
+ * of them (focus() alone scrolls a half visible button into view).
+ */
+export function refocus(el, key, root = document, { still = false } = {}) {
+  const options = still ? { preventScroll: true } : undefined;
+  if (el && el.isConnected && !el.disabled) return el.focus(options);
   const again = key ? [...root.querySelectorAll(key)].find((e) => e.getClientRects().length && !e.disabled) : null;
-  if (again) again.focus();
+  if (again) again.focus(options);
 }
 
 export function svgEl(tag, attrs = {}) {

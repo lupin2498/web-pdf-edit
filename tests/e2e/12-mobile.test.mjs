@@ -219,6 +219,45 @@ test('with a notch and a home indicator the controls stay in the safe area', asy
   }
 });
 
+test('a tap on a ribbon button that is cut by the edge of the screen does not move the ribbon under the finger', async () => {
+  const { page } = ctx;
+  const was = await page.evaluate(() => {
+    const tool = window.__app.activeDoc.tools.tool;
+    window.__app.activeDoc.setTool('select');
+    return tool;
+  });
+  await page.waitForFunction(() => !document.querySelector('.rb-btn.active:not([data-cmd="select"])'), null, { timeout: 5000 });
+  // The ribbon is wider than the phone and is scrolled sideways. A tool
+  // further along it is cut by the left edge: 24 px of its button show.
+  const before = await page.evaluate(() => {
+    const body = document.querySelector('.ribbon-body');
+    const max = body.scrollWidth - body.clientWidth;
+    for (const cmd of ['highlight', 'addText']) {
+      const btn = document.querySelector(`.rb-btn[data-cmd="${cmd}"]`);
+      const to = body.scrollLeft + btn.getBoundingClientRect().right - body.getBoundingClientRect().left - 24;
+      if (to < 150 || to > max) continue;
+      body.scrollLeft = to;
+      const r = btn.getBoundingClientRect();
+      return { cmd, scroll: Math.round(body.scrollLeft), from: Math.round(r.left), to: Math.round(r.right), y: Math.round(r.top + r.height / 2) };
+    }
+    return null;
+  });
+  assert.ok(before && before.from < 0 && before.to >= 20, `a tool button is cut by the edge: ${JSON.stringify(before)}`);
+  await touch('touchStart', [[before.to - 10, before.y]]);
+  await page.waitForTimeout(70);
+  await touch('touchEnd', []);
+  // The ribbon is drawn anew with the tool switched on - and is where it was
+  // (giving the focus back to the new button used to scroll that button to
+  // the middle: the strip jumped, and a second tap hit another button).
+  await page.waitForFunction((cmd) => window.__app.activeDoc.tools.tool === cmd && document.querySelector(`.rb-btn[data-cmd="${cmd}"]`).classList.contains('active'), before.cmd, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => Math.round(document.querySelector('.ribbon-body').scrollLeft)), before.scroll);
+  await page.evaluate((tool) => {
+    window.__app.activeDoc.setTool(tool);
+    document.querySelector('.ribbon-body').scrollLeft = 0;
+  }, was);
+});
+
 test('no errors were logged', () => {
   assert.deepEqual(appErrors(ctx.logs), []);
 });

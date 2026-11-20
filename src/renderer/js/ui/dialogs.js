@@ -41,7 +41,7 @@ export function openDialog({ title, content, buttons = [], width, onClose, class
     if (i >= 0) openStack.splice(i, 1);
     document.removeEventListener('keydown', onKey, true);
     if (onClose) onClose(value);
-    if (prevFocus && prevFocus.focus) refocus(prevFocus, prevKey);
+    if (prevFocus && prevFocus.focus) refocus(prevFocus, prevKey, document, { still: true });
     resolveFn(value);
   };
   const btnEls = buttons.map((b) => {
@@ -334,7 +334,7 @@ export function showMenu(anchor, items, { align = 'left' } = {}) {
             const hadFocus = menu.contains(document.activeElement) || (sub && sub.contains(document.activeElement));
             closeMenu();
             closeSub();
-            if (hadFocus) refocus(anchor instanceof Element ? anchor : null, anchorKey);
+            if (hadFocus) refocus(anchor instanceof Element ? anchor : null, anchorKey, document, { still: true });
             it.onClick && it.onClick();
           });
         }
@@ -388,7 +388,7 @@ export function showMenu(anchor, items, { align = 'left' } = {}) {
     const here = inSub ? sub : menu;
     const list = entries(here);
     const at = list.indexOf(document.activeElement);
-    const backToButton = () => refocus(anchor instanceof Element ? anchor : null, anchorKey);
+    const backToButton = () => refocus(anchor instanceof Element ? anchor : null, anchorKey, document, { still: true });
     let handled = true;
     if (e.key === 'Escape' || (e.key === 'ArrowLeft' && sub)) {
       // (a sub-menu without anything to choose leaves the focus on its entry)
