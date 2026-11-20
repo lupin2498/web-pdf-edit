@@ -3,7 +3,8 @@
 // WebDriver (no Playwright involved in driving it).
 //
 // It uses the WebKitGTK that Linux distributions package (Ubuntu:
-// `apt install webkit2gtk-driver xvfb`) and is skipped, with that reason,
+// `apt install webkit2gtk-driver xvfb`, in newer releases the package is
+// called `webkitgtk-webdriver`) and is skipped, with that reason,
 // where it is not installed. This is a current WebKit, not the Safari 15 of
 // old iPhones: what old browsers lack is covered by 20-browser-support.
 // WebDriver sessions are private windows, where WebKit cannot keep files in
@@ -27,7 +28,7 @@ const MINI_BROWSER = ['/usr/lib/x86_64-linux-gnu', '/usr/lib/aarch64-linux-gnu',
   .flatMap((dir) => ['webkit2gtk-4.1', 'webkit2gtk-4.0', 'webkitgtk-6.0'].map((v) => path.join(dir, v, 'MiniBrowser')))
   .find((p) => fs.existsSync(p));
 const missing = [!has('WebKitWebDriver') && 'WebKitWebDriver', !has('xvfb-run') && 'xvfb-run', !MINI_BROWSER && 'MiniBrowser'].filter(Boolean);
-const skip = missing.length ? `WebKitGTK is not installed (${missing.join(', ')} missing; apt install webkit2gtk-driver xvfb)` : false;
+const skip = missing.length ? `WebKitGTK is not installed (${missing.join(', ')} missing; apt install webkit2gtk-driver or webkitgtk-webdriver, and xvfb)` : false;
 
 const PORT = 4700 + (process.pid % 200);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

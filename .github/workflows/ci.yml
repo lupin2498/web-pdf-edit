@@ -17,7 +17,13 @@ jobs:
           node-version: 22
           cache: npm
       - name: System packages (pdftotext for PDF checks, WebKitGTK for the second-engine test)
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils webkit2gtk-driver xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils xvfb
+          # The WebDriver of WebKitGTK has another name in newer Ubuntu releases.
+          # Without it tests/e2e/23-webkit.test.mjs is skipped and says so.
+          sudo apt-get install -y webkitgtk-webdriver || sudo apt-get install -y webkit2gtk-driver || echo "::warning::No WebKitGTK driver could be installed: the WebKit test will be skipped"
+          which WebKitWebDriver && ls /usr/lib/*/webkit*gtk-*/MiniBrowser || true
       - run: npm ci
       - name: Browser for end-to-end tests
         run: npx playwright-core install --with-deps chromium
