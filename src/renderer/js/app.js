@@ -643,14 +643,27 @@ export class App {
         throw e;
       }
     }
-    await session.initFromSource(src);
-    session.isNewUnsaved = isNew;
-    const view = new DocView(this, session);
-    const tab = { id: session.id, kind: 'doc', view, el: view.el };
-    this.tabs.push(tab);
-    this.workspace.appendChild(view.el);
-    this.activate(tab);
-    await view.init();
+    // Some damaged files only fail when their first page is read. Whatever
+    // goes wrong from here on, no half-open tab and no PDF worker stay behind.
+    const before = this.active;
+    let view = null;
+    let tab = null;
+    try {
+      await session.initFromSource(src);
+      session.isNewUnsaved = isNew;
+      view = new DocView(this, session);
+      tab = { id: session.id, kind: 'doc', view, el: view.el };
+      this.tabs.push(tab);
+      this.workspace.appendChild(view.el);
+      this.activate(tab);
+      await view.init();
+    } catch (e) {
+      if (tab) this.tabs.splice(this.tabs.indexOf(tab), 1);
+      if (view) view.destroy();
+      else session.destroy();
+      if (tab) this.activate(this.tabs.includes(before) ? before : this.homeTab);
+      throw e;
+    }
     if (this.ribbonTab === 'page') view.setMode('organize');
     this.renderTabs();
     return view;

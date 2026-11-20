@@ -139,6 +139,17 @@ test('what is not a PDF, or only part of one, is refused with a reason in the pa
   assert.equal(await workersLeft(page), 0);
 });
 
+test('a file the PDF reader gives up on is refused in the page language, with the technical detail', async () => {
+  const { page } = ctx;
+  const detail = { 'page-tree-loop.pdf': 'Pages tree contains circular reference.', 'page-tree-parent-loop.pdf': 'Pages tree contains circular reference.', 'unknown-encryption.pdf': 'unknown encryption method' };
+  for (const [name, bytes] of Object.entries(unreadable())) {
+    const result = await drop(page, name, bytes);
+    assert.equal(result.refused, `PDF Edit Không thể mở "${name}": Trình chỉnh sửa không đọc được tệp PDF này: tệp có thể bị hỏng hoặc dùng tính năng chưa được hỗ trợ. (Chi tiết kỹ thuật: ${detail[name]}) Đồng ý`, name);
+    await dismiss(page);
+    assert.equal(await docTabs(page), 0, `${name}: no tab is left behind`);
+  }
+});
+
 test('running out of memory while a file is read is said in plain words', async () => {
   const { page } = ctx;
   // What Chromium throws when a buffer of this size cannot be had.
