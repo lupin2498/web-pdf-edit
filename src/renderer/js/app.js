@@ -180,7 +180,7 @@ export class App {
   // ------------------------------------------------------------------ shell
 
   buildShell() {
-    this.tabsEl = h('div', { class: 'tabs' });
+    this.tabsEl = h('div', { class: 'tabs', role: 'tablist' });
     this.quotaEl = h('button', { class: 'quota-pill', 'data-tip': t('quota.tip'), onclick: () => openAccount() });
     this.buyBtn = h('button', { class: 'buy-btn', 'data-cmd': 'buy', onclick: () => openPaywall() }, icon('sparkles'), h('span', null, t('quota.buyShort')));
     this.themeBtn = h('button', { class: 'tb-btn', 'data-tip': t('web.toggleTheme'), 'aria-label': t('web.toggleTheme'), onclick: () => this.toggleTheme() }, icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'));
@@ -205,13 +205,26 @@ export class App {
   }
 
   renderTabs() {
+    // The strip is redrawn whenever something changes: a tab that had the
+    // keyboard focus gets it back.
+    const focused = document.activeElement && document.activeElement.classList.contains('tab') && this.tabsEl.contains(document.activeElement) ? document.activeElement.dataset.tab : null;
     clear(this.tabsEl);
     for (const tab of this.tabs) {
       const isHome = tab.kind === 'home';
       const dirty = !isHome && tab.view.session.dirty;
       const el = h(
         'div',
-        { class: `tab ${tab === this.active ? 'active' : ''} ${isHome ? 'tab-home' : ''}`, title: isHome ? t('home.title') : tab.view.session.filePath || tab.view.session.name, dataset: { tab: tab.id } },
+        {
+          class: `tab ${tab === this.active ? 'active' : ''} ${isHome ? 'tab-home' : ''}`,
+          title: isHome ? t('home.title') : tab.view.session.filePath || tab.view.session.name,
+          dataset: { tab: tab.id },
+          // One stop for the Tab key (the document shown); arrows move along
+          // the strip, Enter or space shows a document. The browser keeps
+          // Ctrl+Tab for its own tabs.
+          role: 'tab',
+          'aria-selected': tab === this.active ? 'true' : 'false',
+          tabindex: tab === this.active ? '0' : '-1',
+        },
         isHome ? icon('home') : icon('filePdf'),
         h('span', { class: 'tab-title' }, isHome ? t('home.title') : tab.view.session.name),
         dirty ? h('span', { class: 'tab-dirty' }, '●') : null,
@@ -237,7 +250,22 @@ export class App {
         }
       });
       el.addEventListener('click', () => this.activate(tab));
+      el.addEventListener('keydown', (e) => {
+        if (e.target !== el) return;
+        const all = [...this.tabsEl.querySelectorAll('.tab')];
+        const i = all.indexOf(el);
+        const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: all.length - 1 }[e.key];
+        if (e.key === 'Enter' || e.key === ' ') this.activate(tab);
+        else if (to !== undefined) all[Math.max(0, Math.min(all.length - 1, to))].focus();
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+      });
       this.tabsEl.appendChild(el);
+    }
+    if (focused) {
+      const again = [...this.tabsEl.querySelectorAll('.tab')].find((el) => el.dataset.tab === focused) || this.tabsEl.querySelector('.tab.active');
+      if (again) again.focus();
     }
     const doc = this.activeDoc;
     // The browser tab is named after the document, except on a site with ad

@@ -230,6 +230,44 @@ test('a file that was just opened is listed as recent at once, and opens from th
   }
 });
 
+test('keyboard only: open documents are switched with Tab, arrows and Enter', async () => {
+  const ctx = await launchApp({ server, files: [path.join(FIXTURES, 'standard.pdf'), path.join(FIXTURES, 'ten-pages.pdf')] });
+  try {
+    const { page } = ctx;
+    const activeName = () => page.evaluate(() => (window.__app.activeDoc ? window.__app.activeDoc.session.name : 'home'));
+    await page.waitForFunction(() => window.__app.tabs.length === 3 && window.__app.activeDoc?.session.name === 'ten-pages.pdf');
+    // The strip of tabs is one stop for Tab; arrows move inside it.
+    await tabTo(page, '.tab');
+    assert.match(await focused(page), /ten-pages\.pdf/, 'Tab lands on the tab of the document shown');
+    await page.keyboard.press('ArrowLeft');
+    assert.match(await focused(page), /standard\.pdf/);
+    await page.keyboard.press('Enter');
+    assert.equal(await activeName(), 'standard.pdf');
+    assert.match(await focused(page), /standard\.pdf/, 'the focus stays on the tab that was chosen');
+    assert.deepEqual(await page.$$eval('.tab', (els) => els.map((e) => `${e.getAttribute('role')} ${e.getAttribute('aria-selected')}`)), ['tab false', 'tab true', 'tab false']);
+    assert.equal(await page.$eval('.tabs', (e) => e.getAttribute('role')), 'tablist');
+    // To the home screen and back, with the space bar.
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press(' ');
+    assert.equal(await activeName(), 'home');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    assert.equal(await activeName(), 'ten-pages.pdf');
+    // The focus is shown.
+    const ring = await page.evaluate(() => {
+      const cs = getComputedStyle(document.activeElement);
+      return cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 1;
+    });
+    assert.ok(ring, 'the focused tab has a focus ring');
+    // The close button of the tab is the next stop.
+    await page.keyboard.press('Tab');
+    assert.match(await focused(page), /^button\.tab-close/);
+    assert.deepEqual(appErrors(ctx.logs), []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Browser zoom of 200 % on a laptop (1366 x 768 or 1280 x 720): the pages get
 // half the width and height in CSS pixels. Nothing may need sideways
