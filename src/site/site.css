@@ -2067,6 +2067,18 @@ body.dragging .dropzone {
   gap: 10px;
   margin-bottom: 14px;
 }
+.panel-head .order-search {
+  display: flex;
+  gap: 8px;
+}
+.panel-head .order-search .input {
+  width: 15em;
+  max-width: 46vw;
+}
+.more-note,
+.search-note {
+  margin: 12px 0 0;
+}
 .panel-head h2 {
   font-size: 1.15rem;
   margin: 0 auto 0 0;

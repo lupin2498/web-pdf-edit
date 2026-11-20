@@ -16,6 +16,8 @@ const COOKIE = 'pe_sid';
 const COOKIE_MAX_AGE = 2 * 365 * 24 * 60 * 60;
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
+// Rows of a list on the admin page (orders, payments to look at).
+const ADMIN_ROWS = 200;
 
 function headExtra(config) {
   const parts = [];
@@ -443,11 +445,19 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     if (p.startsWith('/api/admin/')) {
       admin(ctx);
       if (p === '/api/admin/stats' && method === 'GET') return sendJson(res, 200, { stats: billing.stats(), config: { free: config.free, packs: config.packs, providers: config.providers, siteUrl: config.siteUrl, sepay: !!(config.payments.bank.sepayApiKey || config.payments.bank.sepayWebhookSecret), adsense: !!config.ads.adsenseClient, warnings: config.warnings || [] } });
+      // Lists hold the newest ADMIN_ROWS entries; `more` says that older ones
+      // exist (an order of any age is found with ?code=).
       if (p === '/api/admin/orders' && method === 'GET') {
+        const code = ctx.url.searchParams.get('code');
+        if (code !== null) return sendJson(res, 200, { orders: billing.adminOrders({ code }), more: false });
         const status = ctx.url.searchParams.get('status');
-        return sendJson(res, 200, { orders: billing.adminOrders({ status: /^(pending|paid|expired|cancelled)$/.test(status || '') ? status : null, limit: 200 }) });
+        const orders = billing.adminOrders({ status: /^(pending|paid|expired|cancelled)$/.test(status || '') ? status : null, limit: ADMIN_ROWS + 1 });
+        return sendJson(res, 200, { orders: orders.slice(0, ADMIN_ROWS), more: orders.length > ADMIN_ROWS });
       }
-      if (p === '/api/admin/payments' && method === 'GET') return sendJson(res, 200, { payments: billing.adminPayments({ attention: ctx.url.searchParams.get('attention') === '1', limit: 200 }) });
+      if (p === '/api/admin/payments' && method === 'GET') {
+        const payments = billing.adminPayments({ attention: ctx.url.searchParams.get('attention') === '1', limit: ADMIN_ROWS + 1 });
+        return sendJson(res, 200, { payments: payments.slice(0, ADMIN_ROWS), more: payments.length > ADMIN_ROWS });
+      }
       if (p === '/api/admin/account' && method === 'GET') {
         const acc = billing.adminAccount(ctx.url.searchParams.get('ref'));
         if (!acc) throw new HttpError(404, 'not_found', 'Account not found');

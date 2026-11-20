@@ -8,6 +8,8 @@ const actions = document.querySelector('[data-admin-actions]');
 let token = sessionStorage.getItem(KEY) || '';
 let tab = 'orders';
 let orderFilter = 'pending';
+// An order code (or a transfer description) the orders are searched for.
+let orderCode = '';
 let notice = null;
 
 const nf = new Intl.NumberFormat('vi-VN');
@@ -127,10 +129,10 @@ async function render() {
     h(
       'div',
       { class: 'stat-grid' },
-      stat('Doanh thu hôm nay', revenueText(st.revenue.day), `${ordersCount(st.revenue.day)} đơn`),
-      stat('7 ngày', revenueText(st.revenue.week), `${ordersCount(st.revenue.week)} đơn`),
-      stat('30 ngày', revenueText(st.revenue.month), `${ordersCount(st.revenue.month)} đơn`),
-      stat('Tổng doanh thu', revenueText(st.revenue.all), `${st.orders.paid} đơn đã thanh toán`),
+      stat('Doanh thu hôm nay', revenueText(st.revenue.day), `${nf.format(ordersCount(st.revenue.day))} đơn`),
+      stat('7 ngày', revenueText(st.revenue.week), `${nf.format(ordersCount(st.revenue.week))} đơn`),
+      stat('30 ngày', revenueText(st.revenue.month), `${nf.format(ordersCount(st.revenue.month))} đơn`),
+      stat('Tổng doanh thu', revenueText(st.revenue.all), `${nf.format(st.orders.paid)} đơn đã thanh toán`),
       stat('Đơn đang chờ', nf.format(st.orders.pending), 'chưa hết hạn', st.orders.pending ? 'attention' : ''),
       stat('Trang đã dùng (24 giờ)', nf.format(st.usage.day.pages), `${nf.format(st.usage.day.free)} miễn phí · ${nf.format(st.usage.day.paid)} trả phí`),
       stat('Trang đã dùng (30 ngày)', nf.format(st.usage.month.pages), `${nf.format(st.usage.month.operations)} lượt xuất tệp`),
@@ -171,10 +173,25 @@ async function renderOrders(panel) {
   }
   filter.addEventListener('change', () => {
     orderFilter = filter.value;
+    orderCode = '';
     render();
   });
-  panel.appendChild(h('div', { class: 'panel-head' }, h('h2', null, 'Đơn hàng'), filter));
-  const { orders } = await api(`orders${orderFilter ? `?status=${orderFilter}` : ''}`);
+  // The lists hold the newest orders only: an older one is found by its code
+  // (the buyer and the bank statement both have it).
+  const codeInput = h('input', { class: 'input', name: 'code', 'aria-label': 'Tìm theo mã đơn', placeholder: 'Mã đơn, ví dụ PEABCD2345', value: orderCode, autocomplete: 'off', spellcheck: 'false' });
+  const search = h('form', { class: 'order-search' }, codeInput, h('button', { class: 'btn btn-outline btn-sm', type: 'submit' }, 'Tìm đơn'));
+  search.addEventListener('submit', (e) => {
+    e.preventDefault();
+    orderCode = codeInput.value.trim();
+    render();
+  });
+  panel.appendChild(h('div', { class: 'panel-head' }, h('h2', null, 'Đơn hàng'), search, filter));
+  const { orders, more } = await api(orderCode ? `orders?code=${encodeURIComponent(orderCode)}` : `orders${orderFilter ? `?status=${orderFilter}` : ''}`);
+  if (orderCode) {
+    const back = h('a', { href: '#', onclick: (e) => (e.preventDefault(), (orderCode = ''), render()) }, 'Bỏ tìm kiếm');
+    panel.appendChild(h('p', { class: 'muted search-note' }, orders.length ? `Kết quả tìm "${orderCode}". ` : `Không có đơn nào mang mã "${orderCode}". Mã đơn nằm trong nội dung chuyển khoản của người mua (ví dụ PEABCD2345). `, back));
+    if (!orders.length) return;
+  }
   if (!orders.length) return panel.appendChild(h('div', { class: 'empty' }, 'Không có đơn nào.'));
   const tbody = h('tbody');
   for (const o of orders) {
@@ -215,12 +232,13 @@ async function renderOrders(panel) {
     );
   }
   panel.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', null, h('tr', null, ['Thời gian', 'Mã đơn', 'Tài khoản', 'Gói', 'Số tiền', 'Phương thức', 'Trạng thái', 'Thanh toán lúc', ''].map((x) => h('th', null, x)))), tbody)));
+  if (more) panel.appendChild(h('p', { class: 'muted more-note' }, `Đang hiện ${nf.format(orders.length)} đơn mới nhất. Đơn cũ hơn: nhập mã đơn vào ô "Tìm theo mã đơn" ở trên.`));
 }
 
 async function renderPayments(panel) {
   panel.appendChild(h('div', { class: 'panel-head' }, h('h2', null, 'Giao dịch cần xem')));
   panel.appendChild(h('p', { class: 'muted' }, 'Tiền vào tài khoản nhưng không khớp đơn nào, chuyển thiếu, chuyển thừa, chuyển thêm cho đơn đã thanh toán, hoặc khoản PayPal đang giữ lại để xét. Kiểm tra rồi cộng trang thủ công ở mục Tài khoản (hoặc xác nhận đơn ở mục Đơn hàng) nếu cần; khoản chuyển thừa thì hoàn lại phần chênh cho người mua.'));
-  const { payments } = await api('payments?attention=1');
+  const { payments, more } = await api('payments?attention=1');
   if (!payments.length) return panel.appendChild(h('div', { class: 'empty' }, 'Không có giao dịch nào cần xử lý.'));
   const tbody = h('tbody');
   for (const p of payments) {
@@ -229,6 +247,7 @@ async function renderPayments(panel) {
     tbody.appendChild(h('tr', null, h('td', null, when(p.createdAt)), h('td', null, money(p.amount, p.currency || 'VND')), h('td', null, h('span', { class: `tag ${p.status}` }, PAYMENT_STATUS[p.status] || p.status)), h('td', { class: 'mono' }, order), h('td', { class: 'wrap' }, p.content || ''), h('td', { class: 'mono' }, p.id)));
   }
   panel.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', null, h('tr', null, ['Thời gian', 'Số tiền', 'Tình trạng', 'Đơn · giá', 'Nội dung', 'Mã giao dịch'].map((x) => h('th', null, x)))), tbody)));
+  if (more) panel.appendChild(h('p', { class: 'muted more-note' }, `Đang hiện ${nf.format(payments.length)} giao dịch mới nhất; các giao dịch cũ hơn không hiện ở đây.`));
 }
 
 let accountRef = '';
@@ -239,7 +258,7 @@ function lookup(ref) {
 }
 
 function renderAccount(panel) {
-  const input = h('input', { class: 'input', placeholder: 'Mã tài khoản hoặc mã khôi phục', value: accountRef });
+  const input = h('input', { class: 'input', placeholder: 'Mã tài khoản, mã khôi phục hoặc mã đơn', value: accountRef });
   const form = h('form', { class: 'form-row-inline' }, h('div', { class: 'field' }, h('label', null, 'Tìm tài khoản'), input), h('button', { class: 'btn btn-primary', type: 'submit' }, 'Tìm'));
   const result = h('div', { style: 'margin-top:18px' });
   panel.append(h('div', { class: 'panel-head' }, h('h2', null, 'Tài khoản')), form, result);

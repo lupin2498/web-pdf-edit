@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, ROOT, devices, queueDialog, account, appErrors } from './launch.mjs';
+import { fillBusyShop, busyOrderCode } from '../server/helpers.mjs';
 
 const PACKS = JSON.stringify([
   { id: 's10', pages: 10, vnd: 5000, usd: 0.99 },
@@ -368,8 +369,8 @@ test('the admin page confirms a bank transfer by hand', async () => {
   assert.equal(billing.getAccount(acc.id).credits, 50);
   // Pages added by hand: a double click adds them once.
   await page.click('.admin-tabs button:has-text("Tài khoản")');
-  await page.fill('.panel input.input', billing.getAccount(acc.id).public_id);
-  await page.click('.panel form button[type=submit]');
+  await page.fill('.panel form.form-row-inline input.input', billing.getAccount(acc.id).public_id);
+  await page.click('.panel form.form-row-inline button[type=submit]');
   await page.waitForSelector('.panel input[type=number]');
   await page.fill('.panel input[type=number]', '7');
   await page.dblclick('.panel .grid-2 button[type=submit]');
@@ -390,6 +391,67 @@ test('the admin page confirms a bank transfer by hand', async () => {
   await page.reload();
   await page.waitForSelector('.stat-grid .stat');
   assert.deepEqual(errorsOf(ctx).filter((l) => !/401/.test(l)), []);
+});
+
+test('with 30,000 orders the admin page shows the newest, says so, and finds an old order by its code', async () => {
+  const busy = await startServer(ENV);
+  try {
+    const billing = busy.app.billing;
+    fillBusyShop(billing, { orders: 30000, usage: 100000 });
+    const old = busyOrderCode(25001);
+    const ctx = await open('/admin/', { server: busy });
+    const { page } = ctx;
+    page.on('dialog', (d) => d.accept());
+    await page.fill('.admin-login input', ADMIN);
+    const t0 = Date.now();
+    await page.click('.admin-login button[type=submit]');
+    await page.waitForSelector('.panel table.data tbody tr');
+    assert.ok(Date.now() - t0 < 5000, `the dashboard took ${Date.now() - t0} ms`);
+    assert.match(await page.textContent('.stat-grid'), /7\.470 đơn đã thanh toán/);
+    // Open orders: all 30 of them, nothing cut off.
+    assert.equal(await page.locator('.panel table.data tbody tr').count(), 30);
+    assert.equal(await page.locator('.panel .more-note').count(), 0);
+    // Every order: the newest 200, and a line saying so.
+    await page.selectOption('.panel-head select', '');
+    await page.waitForSelector('.panel .more-note');
+    assert.equal(await page.locator('.panel table.data tbody tr').count(), 200);
+    assert.match(await page.textContent('.panel .more-note'), /Đang hiện 200 đơn mới nhất\. Đơn cũ hơn: nhập mã đơn/);
+    assert.equal(await page.locator('.panel table.data tr', { hasText: old }).count(), 0);
+    // The old order, typed the way people type codes.
+    await page.fill('.order-search input', ` ${old.toLowerCase().slice(0, 5)} ${old.toLowerCase().slice(5)}`);
+    await page.click('.order-search button');
+    await page.waitForSelector('.panel .search-note');
+    const rows = await page.$$eval('.panel table.data tbody tr', (els) => els.map((r) => r.innerText.replace(/\s+/g, ' ')));
+    assert.equal(rows.length, 1);
+    assert.ok(rows[0].includes(old) && rows[0].includes('Hết hạn') && rows[0].includes('Xác nhận đã nhận tiền'), rows[0]);
+    await page.click('.panel table.data tbody button');
+    await page.waitForSelector('.notice.ok');
+    assert.match(await page.textContent('.notice.ok'), new RegExp(`Đã xác nhận đơn ${old}`));
+    assert.equal(billing.getOrderByCode(old).status, 'paid');
+    // The search is still on after the confirmation and shows the order as paid.
+    await page.waitForSelector('.panel table.data tbody tr:has-text("Đã thanh toán")');
+    // A code nobody has.
+    await page.fill('.order-search input', 'PEZZZZZZZZ');
+    await page.click('.order-search button');
+    await page.waitForSelector('.panel .search-note:has-text("Không có đơn nào mang mã")');
+    assert.equal(await page.locator('.panel table.data').count(), 0);
+    await page.click('.panel .search-note a');
+    await page.waitForSelector('.panel .more-note');
+    // Payments to look at: the newest 200 of 310.
+    await page.click('.admin-tabs button:has-text("Giao dịch cần xem")');
+    await page.waitForSelector('.panel .more-note');
+    assert.equal(await page.locator('.panel table.data tbody tr').count(), 200);
+    assert.match(await page.textContent('.stat-grid'), /310\s*Giao dịch cần xem/);
+    // The account of an order, by the order code.
+    await page.click('.admin-tabs button:has-text("Tài khoản")');
+    await page.fill('.panel form.form-row-inline input.input', old);
+    await page.click('.panel form.form-row-inline button[type=submit]');
+    await page.waitForSelector('.panel dl.kv');
+    assert.match(await page.textContent('.panel dl.kv'), /B000001001/);
+    assert.deepEqual(errorsOf(ctx), []);
+  } finally {
+    await busy.close();
+  }
 });
 
 test('the payment result pages', async () => {

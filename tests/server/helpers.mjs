@@ -155,3 +155,76 @@ export async function buyTest(client, packId = 'p20') {
 }
 
 export const me = async (client) => (await client.get('/api/me')).json.account;
+
+/**
+ * Fills the database as a year of busy trade would: `orders` orders (one in
+ * four paid, most of the rest run out, a few cancelled, a handful still
+ * open), four accounts for every ten orders, a transfer that matches no
+ * order for every 97th order, and `usage` exports. Order number `i`
+ * (0 = newest) has the id `ord<i>` and the code `busyOrderCode(i)`.
+ */
+export function fillBusyShop(billing, { orders = 30000, usage = 300000 } = {}) {
+  const db = billing.db;
+  const DAY = 24 * HOUR;
+  const now = billing.now();
+  const accounts = Math.floor(orders * 0.4);
+  db.transaction(() => {
+    for (let i = 0; i < accounts; i++) {
+      const created = now - Math.floor((i / accounts) * 380 * DAY) - HOUR;
+      db.run(
+        'INSERT INTO accounts (id, public_id, restore_code, created_at, last_seen, free_used, free_period_start, credits, pages_total, ip_hash, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        `acc${i}`,
+        `B${String(i).padStart(9, '0')}`,
+        `R${String(i).padStart(19, '0')}`,
+        created,
+        created + ((i % 30) * DAY) / 10,
+        i % 9,
+        created,
+        i % 5 === 0 ? 100 + (i % 400) : 0,
+        i % 700,
+        `ip${i % 5000}`,
+        'Mozilla/5.0',
+      );
+    }
+    for (let i = 0; i < orders; i++) {
+      const created = now - Math.floor((i / orders) * 365 * DAY) - HOUR;
+      const open = i % 100 === 0 && i < 3000;
+      const status = open ? 'pending' : i % 4 === 0 ? 'paid' : i % 13 === 0 ? 'cancelled' : 'expired';
+      const usd = i % 7 === 0;
+      db.run(
+        'INSERT INTO orders (id, code, account_id, pack_id, pages, amount, currency, provider, status, provider_ref, created_at, expires_at, paid_at, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
+        `ord${i}`,
+        busyOrderCode(i),
+        `acc${i % accounts}`,
+        'p100',
+        100,
+        usd ? 399 : 49000,
+        usd ? 'USD' : 'VND',
+        usd ? 'paypal' : 'bank',
+        status,
+        usd ? `PP${i}` : null,
+        created,
+        open ? now + HOUR : created + HOUR / 2,
+        status === 'paid' ? created + 60000 : null,
+      );
+      if (status === 'paid') {
+        db.run('INSERT INTO payments (id, provider, order_id, amount, currency, status, content, raw, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', `${usd ? 'paypal' : 'bank'}:${i}`, usd ? 'paypal' : 'bank', `ord${i}`, usd ? 399 : 49000, usd ? 'USD' : 'VND', 'matched', `${busyOrderCode(i)} chuyen khoan`, '{}', created + 60000);
+        db.run('INSERT INTO ledger (account_id, delta, balance, reason, ref, created_at) VALUES (?, ?, ?, ?, ?, ?)', `acc${i % accounts}`, 100, 100, 'purchase', `ord${i}`, created + 60000);
+      }
+      if (i % 97 === 0) db.run('INSERT INTO payments (id, provider, order_id, amount, currency, status, content, raw, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)', `bank:stray${i}`, 'bank', 49000, 'VND', 'unmatched', `chuyen tien ${i}`, '{}', created);
+    }
+    for (let i = 0; i < usage; i++) {
+      const pages = 1 + (i % 12);
+      db.run('INSERT INTO usage (op_id, account_id, pages, free_pages, paid_pages, action, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', `busy${i}`, `acc${i % accounts}`, pages, i % 3 ? pages : 0, i % 3 ? 0 : pages, 'download', now - Math.floor((i / usage) * 365 * DAY));
+    }
+  });
+  return { orders, accounts, usage };
+}
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** The code of order number `i` of fillBusyShop(): "PE" and eight characters, as the server makes them. */
+export function busyOrderCode(i) {
+  let out = '';
+  for (let k = 0, x = i + 32 ** 7; k < 8; k++, x = Math.floor(x / 32)) out = CODE_ALPHABET[x % 32] + out;
+  return `PE${out}`;
+}

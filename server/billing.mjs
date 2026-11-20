@@ -394,19 +394,28 @@ export class Billing {
   }
 
   /**
+   * The order whose code appears in `content`: a transfer description or
+   * what a person typed. Banks reformat descriptions freely, so only letters
+   * and digits are compared.
+   */
+  orderInText(content) {
+    const prefix = this.config.payments.bank.orderPrefix || 'PE';
+    const text = String(content || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const size = prefix.length + 8;
+    for (let i = text.indexOf(prefix); i >= 0; i = text.indexOf(prefix, i + 1)) {
+      const candidate = text.slice(i, i + size);
+      const order = candidate.length === size ? this.getOrderByCode(candidate) : null;
+      if (order) return order;
+    }
+    return null;
+  }
+
+  /**
    * Handles an incoming bank transfer: looks for an order code in the
    * transfer description and settles that order.
    */
   settleBankTransfer({ paymentId, amount, content, raw = null }) {
-    const prefix = this.config.payments.bank.orderPrefix || 'PE';
-    // Banks reformat the description freely: compare letters and digits only.
-    const text = String(content || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const size = prefix.length + 8;
-    let order = null;
-    for (let i = text.indexOf(prefix); i >= 0 && !order; i = text.indexOf(prefix, i + 1)) {
-      const candidate = text.slice(i, i + size);
-      if (candidate.length === size) order = this.getOrderByCode(candidate);
-    }
+    const order = this.orderInText(content);
     if (!order) return this.recordUnmatched({ provider: 'bank', paymentId, amount, currency: 'VND', content, raw });
     return this.recordPayment({ provider: 'bank', paymentId, orderId: order.id, amount, currency: 'VND', content, raw });
   }
@@ -436,16 +445,26 @@ export class Billing {
   }
 
   /** Finds an account by public id, restore code or internal id. */
+  /** An account by its public id, its restore code, its internal id or the code of one of its orders. */
   findAccount(ref) {
     const raw = String(ref || '').trim();
     if (!raw) return null;
     const norm = normalizeRestoreCode(raw);
-    return (
-      this.db.get('SELECT * FROM accounts WHERE public_id = ?', norm) ||
-      (norm.length === 20 ? this.db.get('SELECT * FROM accounts WHERE restore_code = ?', norm) : null) ||
-      this.getAccount(raw) ||
-      null
-    );
+    const found = this.db.get('SELECT * FROM accounts WHERE public_id = ?', norm) || (norm.length === 20 ? this.db.get('SELECT * FROM accounts WHERE restore_code = ?', norm) : null) || this.getAccount(raw);
+    if (found) return found;
+    const order = this.findOrder(raw);
+    return (order && this.getAccount(order.account_id)) || null;
+  }
+
+  /**
+   * An order by what the admin has of it: its code as typed (case, spaces
+   * and the prefix do not matter) or a transfer description that holds it.
+   * Orders older than the lists of the admin page are found this way.
+   */
+  findOrder(text) {
+    const typed = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!typed || typed.length > 400) return null;
+    return this.orderInText(typed) || (typed.length === 8 ? this.getOrderByCode((this.config.payments.bank.orderPrefix || 'PE') + typed) : null);
   }
 
   /** Marks an order paid by hand (the admin saw the money arrive). */
@@ -489,8 +508,13 @@ export class Billing {
     };
   }
 
-  adminOrders({ status = null, limit = 100 } = {}) {
+  adminOrders({ status = null, limit = 100, code = null } = {}) {
     this.expireOrders();
+    if (code !== null) {
+      const order = this.findOrder(code);
+      const row = order ? this.db.get('SELECT o.*, a.public_id FROM orders o LEFT JOIN accounts a ON a.id = o.account_id WHERE o.id = ?', order.id) : null;
+      return row ? [{ ...this.orderView(row), account: row.public_id, note: row.note || null, providerRef: row.provider_ref || null }] : [];
+    }
     const rows = status
       ? this.db.all('SELECT o.*, a.public_id FROM orders o LEFT JOIN accounts a ON a.id = o.account_id WHERE o.status = ? ORDER BY o.created_at DESC LIMIT ?', status, limit)
       : this.db.all('SELECT o.*, a.public_id FROM orders o LEFT JOIN accounts a ON a.id = o.account_id ORDER BY o.created_at DESC LIMIT ?', limit);
