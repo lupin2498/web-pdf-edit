@@ -55,6 +55,28 @@ export class PropertiesPanel {
   }
 
   update() {
+    // Taking a field out of the page while it is being typed into makes the
+    // browser report its value (a change event) in the middle of the
+    // removal. That change is applied, which asks for this panel to be drawn
+    // again: it is, once this pass is through (drawing inside the pass that
+    // is clearing the panel made that pass fail on a node already gone).
+    if (this.drawing) {
+      this.drawAgain = true;
+      return;
+    }
+    this.drawing = true;
+    try {
+      this.draw();
+    } finally {
+      this.drawing = false;
+    }
+    if (this.drawAgain) {
+      this.drawAgain = false;
+      this.update();
+    }
+  }
+
+  draw() {
     const overlay = this.docView.overlay;
     const editMode = this.docView.editMode;
     clear(this.body);

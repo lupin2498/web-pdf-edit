@@ -78,11 +78,16 @@ export function colorSwatches({ value, onChange, allowNone = false, palette = PA
 
 export function numberInput({ value, min = -Infinity, max = Infinity, step = 1, onChange, width = 70, suffix = '' }) {
   const input = h('input', { class: 'input small', type: 'number', value, min: Number.isFinite(min) ? min : undefined, max: Number.isFinite(max) ? max : undefined, step, style: { width: `${width}px` } });
+  // Enter commits and so does the change event of the browser, which also
+  // comes when the field is taken out of the page: a value is applied once.
+  let applied = Number(value);
   const commit = () => {
     let v = parseFloat(input.value);
     if (!Number.isFinite(v)) return;
     v = Math.min(max, Math.max(min, v));
     input.value = v;
+    if (v === applied) return;
+    applied = v;
     onChange(v);
   };
   input.addEventListener('change', commit);

@@ -114,6 +114,32 @@ test('typing goes on in the text box after a button of the properties panel was 
   assert.deepEqual(last, { text: 'Hop dong so 124', bold: true, italic: true });
 });
 
+test('a size typed into the properties panel and confirmed with Enter is applied, and the panel stays whole', async () => {
+  const { page } = ctx;
+  await typeOnPage(page, 'Co chu', 300, 420);
+  const field = `${ACTIVE} .props-panel .props-body input[type="number"]`;
+  // Several sizes one after the other: Enter used to draw the panel again
+  // while the field was being taken out of it, which failed half way through
+  // (an exception, and a panel with rows of two drawings) on some of them.
+  for (const size of ['20', '21', '22', '23', '24']) {
+    await page.click(field);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type(size);
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), 'INPUT', 'the size field still has the focus while typing');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((v) => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.size === Number(v)), size, { timeout: 5000 });
+    assert.deepEqual(await page.$$eval(field, (els) => els.map((e) => e.value)), [size], 'one size field, showing the new size');
+    assert.deepEqual(appErrors(ctx.logs), []);
+  }
+  // Back into the text (the box is still open), and done.
+  await page.evaluate(() => window.__app.activeDoc.overlay.editing.el.focus());
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.__app.activeDoc.overlay.editing && window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.text === 'Co chu'), null, { timeout: 5000 });
+  const sized = await page.evaluate(() => window.__app.activeDoc.session.state.pages[0].objects.filter((o) => o.text === 'Co chu').map((o) => o.size));
+  assert.deepEqual(sized, [24]);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
 test('a redraw that fell into a press is made up for, and a press that never ends does not block redrawing', async () => {
   const { page } = ctx;
   // Mouse down on the ribbon, the document changes, mouse up somewhere else:
