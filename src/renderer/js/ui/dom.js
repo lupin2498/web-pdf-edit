@@ -39,6 +39,26 @@ export function clear(el) {
   return el;
 }
 
+/**
+ * A selector that finds a control again after the part of the page it is in
+ * was drawn anew (the ribbon and the tabs are rebuilt after every command).
+ */
+export function focusKey(el) {
+  if (!el || !el.getAttribute || el === document.body) return null;
+  for (const attr of ['data-cmd', 'data-rtab', 'data-panel', 'data-action', 'data-tab']) {
+    const v = el.getAttribute(attr);
+    if (v) return `${el.tagName.toLowerCase()}[${attr}="${CSS.escape(v)}"]`;
+  }
+  return el.id ? `#${CSS.escape(el.id)}` : null;
+}
+
+/** Puts the keyboard focus back on `el`, or on the control `key` finds when `el` is gone. */
+export function refocus(el, key, root = document) {
+  if (el && el.isConnected && !el.disabled) return el.focus();
+  const again = key ? [...root.querySelectorAll(key)].find((e) => e.getClientRects().length && !e.disabled) : null;
+  if (again) again.focus();
+}
+
 export function svgEl(tag, attrs = {}) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) el.setAttribute(k, String(v));

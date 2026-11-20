@@ -1,5 +1,5 @@
 // Application shell: tabs, ribbon, home screen, commands and shortcuts.
-import { h, clear, basename, stripExt, formatBytes } from './ui/dom.js';
+import { h, clear, basename, stripExt, formatBytes, focusKey, refocus } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { showMenu, toast, confirmDialog, choiceDialog, alertDialog, passwordDialog, promptDialog, withBusy, isDialogOpen, closeMenu } from './ui/dialogs.js';
 import { DocSession } from './doc/session.js';
@@ -430,6 +430,8 @@ export class App {
     const config = this.ribbonConfig()[this.ribbonTab] || [];
     const doc = this.activeDoc;
     if (this.downloadBtn) this.downloadBtn.disabled = !doc;
+    // The buttons are made anew: the one that had the keyboard focus gets it back below.
+    const focused = this.ribbonBody.contains(document.activeElement) ? focusKey(document.activeElement) : null;
     clear(this.ribbonBody);
     for (const group of config) {
       const g = h('div', { class: 'rb-group' });
@@ -460,6 +462,7 @@ export class App {
       }
       this.ribbonBody.appendChild(g);
     }
+    if (focused && !isDialogOpen()) refocus(null, focused, this.ribbonBody);
   }
 
   updateRibbonState() {

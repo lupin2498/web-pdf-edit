@@ -268,6 +268,60 @@ test('keyboard only: open documents are switched with Tab, arrows and Enter', as
   }
 });
 
+test('keyboard only: a dialog takes the focus, is named after its title and gives the focus back', async () => {
+  const ctx = await launchApp({ server, files: [path.join(FIXTURES, 'ten-pages.pdf')] });
+  try {
+    const { page } = ctx;
+    const dialog = () =>
+      page.evaluate(() => {
+        const m = document.querySelector('.modal');
+        const label = m.getAttribute('aria-labelledby');
+        return { inside: m.contains(document.activeElement), name: label ? document.getElementById(label)?.textContent || '' : m.getAttribute('aria-label') || '' };
+      });
+    // The purchase dialog has no field to put the cursor in: the focus still moves into it.
+    await tabTo(page, '.buy-btn');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.modal.paywall');
+    await page.waitForFunction(() => document.querySelector('.modal').contains(document.activeElement), null, { timeout: 3000 });
+    assert.match((await dialog()).name, /Mua thêm trang|trang/i);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    assert.match(await focused(page), /^button\.buy-btn/, 'back on the button that opened it');
+    // Extracting pages: the dialog is named, Enter in the field runs it, and
+    // afterwards the focus is on the button again (the ribbon was redrawn meanwhile).
+    await tabTo(page, '.ribbon-tab[data-rtab="page"]');
+    await page.keyboard.press('Enter');
+    await tabTo(page, '.rb-btn[data-cmd="extract"]');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.modal input.input');
+    await page.waitForFunction(() => document.activeElement.matches('.modal input.input'));
+    assert.deepEqual(await dialog(), { inside: true, name: 'Trích xuất' });
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('2-3');
+    const before = await page.evaluate(() => window.api.test.downloads().length);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((n) => window.api.test.downloads().length > n && !document.querySelector('.modal, .busy'), before, { timeout: 20000 });
+    assert.match(await focused(page), /^button\.rb-btn\|Trích xuất/);
+    // A command that redraws the ribbon keeps the focus on its button: twice Enter turns the page twice.
+    await page.evaluate(() => window.__app.activeDoc.organizer.selectOnly(window.__app.activeDoc.session.state.pages[0].uid));
+    await tabTo(page, '.rb-btn[data-cmd="rotR"]');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => window.__app.activeDoc.session.state.pages[0].rotate), 180);
+    assert.match(await focused(page), /^button\.rb-btn\|Xoay phải/);
+    // An error notice takes the focus too.
+    await page.evaluate(() => window.__app.openPaths(['/__fixtures/tests/fixtures/sample.txt-does-not-exist.pdf']));
+    await page.waitForSelector('.modal');
+    await page.waitForFunction(() => document.querySelector('.modal').contains(document.activeElement), null, { timeout: 3000 });
+    assert.ok((await dialog()).name.length > 0, 'the notice has a name');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    assert.deepEqual(appErrors(ctx.logs).filter((l) => !/does-not-exist|404|Cannot read/.test(l)), []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Browser zoom of 200 % on a laptop (1366 x 768 or 1280 x 720): the pages get
 // half the width and height in CSS pixels. Nothing may need sideways

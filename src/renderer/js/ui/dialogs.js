@@ -1,20 +1,33 @@
 // Modal dialogs, menus, toasts and busy indicators.
-import { h, clear } from './dom.js';
+import { h, clear, focusKey, refocus } from './dom.js';
 import { icon } from './icons.js';
 import { t } from '../i18n.js';
 
 const openStack = [];
+let dialogCount = 0;
+
+// Whether the last thing the user did was pressing a key: a menu opened
+// with the keyboard takes the focus, one opened with the mouse does not.
+let keyboardUsed = false;
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', (e) => !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) && (keyboardUsed = true), true);
+  document.addEventListener('pointerdown', () => (keyboardUsed = false), true);
+}
 
 export function openDialog({ title, content, buttons = [], width, onClose, className = '', closable = true, initialFocus = null, footerLeft = null }) {
   let resolveFn;
   const promise = new Promise((r) => (resolveFn = r));
+  // Where the focus goes back to; the control itself may be redrawn meanwhile.
   const prevFocus = document.activeElement;
+  const prevKey = focusKey(prevFocus);
   const body = h('div', { class: 'modal-body' }, content);
   const footer = buttons.length || footerLeft ? h('div', { class: 'modal-footer' }, footerLeft ? h('div', { class: 'mf-left' }, footerLeft) : null) : null;
+  const titleId = `dialog-title-${++dialogCount}`;
   const modal = h(
     'div',
-    { class: `modal ${className}`, role: 'dialog', 'aria-modal': 'true', style: width ? { width: `min(${width}px, calc(100vw - 40px))` } : null },
-    h('div', { class: 'modal-header' }, h('span', null, title || ''), closable ? h('button', { class: 'icon-btn', title: t('common.close'), onclick: () => close(undefined) }, icon('close')) : null),
+    // Named after its title; takes the focus itself when it has no field or main button to give it to.
+    { class: `modal ${className}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1', style: width ? { width: `min(${width}px, calc(100vw - 40px))` } : null },
+    h('div', { class: 'modal-header' }, h('span', { id: titleId }, title || ''), closable ? h('button', { class: 'icon-btn', title: t('common.close'), onclick: () => close(undefined) }, icon('close')) : null),
     body,
     footer,
   );
@@ -28,7 +41,7 @@ export function openDialog({ title, content, buttons = [], width, onClose, class
     if (i >= 0) openStack.splice(i, 1);
     document.removeEventListener('keydown', onKey, true);
     if (onClose) onClose(value);
-    if (prevFocus && prevFocus.focus) prevFocus.focus();
+    if (prevFocus && prevFocus.focus) refocus(prevFocus, prevKey);
     resolveFn(value);
   };
   const btnEls = buttons.map((b) => {
@@ -57,10 +70,11 @@ export function openDialog({ title, content, buttons = [], width, onClose, class
     // Tab and Shift+Tab stay inside the dialog (not on the editor behind it).
     if (e.key === 'Tab') {
       const items = [...modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
-      if (!items.length) return;
+      if (!items.length) return e.preventDefault();
       const first = items[0];
       const last = items[items.length - 1];
-      const inside = modal.contains(document.activeElement);
+      // (with the focus on the dialog itself, Tab goes to its first control)
+      const inside = modal.contains(document.activeElement) && document.activeElement !== modal;
       if (e.shiftKey && (!inside || document.activeElement === first)) {
         e.preventDefault();
         last.focus();
@@ -99,8 +113,14 @@ export function openDialog({ title, content, buttons = [], width, onClose, class
     },
   };
   openStack.push(api);
+  // Keys go to the dialog from the first moment, not to the button behind it
+  // that opened it (Enter would press that button again). Where to start is
+  // picked a frame later, when the caller has filled the dialog in; a dialog
+  // without a field or a main button keeps the focus on itself.
+  modal.focus();
   requestAnimationFrame(() => {
-    const target = initialFocus || modal.querySelector('input:not([type=hidden]):not([disabled]), select, textarea') || btnEls.find((b) => b.classList.contains('primary'));
+    if (closed || (modal.contains(document.activeElement) && document.activeElement !== modal)) return;
+    const target = initialFocus || modal.querySelector('input:not([type=hidden]):not([disabled]), select, textarea') || btnEls.find((b) => b.classList.contains('primary')) || modal;
     if (target && target.focus) {
       target.focus();
       if (target.select && target.tagName === 'INPUT') target.select();
@@ -267,7 +287,14 @@ export function closeMenu() {
  */
 export function showMenu(anchor, items, { align = 'left' } = {}) {
   closeMenu();
+  const byKeyboard = keyboardUsed && anchor instanceof Element;
+  const anchorKey = anchor instanceof Element ? focusKey(anchor) : null;
   const menu = h('div', { class: 'menu', role: 'menu' });
+  const entries = (container) => [...container.querySelectorAll('.menu-item:not(.disabled)')];
+  const focusIn = (container, index) => {
+    const list = entries(container);
+    if (list.length) list[((index % list.length) + list.length) % list.length].focus();
+  };
   const build = (container, list) => {
     for (const it of list) {
       if (!it) continue;

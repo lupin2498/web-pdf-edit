@@ -1447,6 +1447,10 @@ input[type='radio'] {
   flex-direction: column;
   animation: pop 0.12s ease;
 }
+/* A dialog without a field takes the focus itself (so that it is announced). */
+.modal:focus {
+  outline: none;
+}
 @keyframes pop {
   from {
     transform: scale(0.97);
