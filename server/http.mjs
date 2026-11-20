@@ -188,6 +188,16 @@ export function createLimiter(clock = () => Date.now()) {
       b.count++;
       return { ok: b.count <= max, retryAfter: Math.max(1, Math.ceil((b.reset - now) / 1000)) };
     },
+    /**
+     * Seconds until `key` may be tried again once it has used up `max`, else
+     * 0. Does not count: for checks that only failures count against (a
+     * wrong password), asked before the attempt is looked at.
+     */
+    blocked(key, max) {
+      const now = clock();
+      const b = buckets.get(key);
+      return b && b.reset > now && b.count >= max ? Math.max(1, Math.ceil((b.reset - now) / 1000)) : 0;
+    },
     clear() {
       buckets.clear();
     },

@@ -2,7 +2,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { startApp, fakeClock, BANK_ENV, me, MINUTE } from './helpers.mjs';
+import { startApp, fakeClock, BANK_ENV, me, MINUTE, HOUR } from './helpers.mjs';
 
 let txSeq = 1000;
 function tx({ id = ++txSeq, content, amount, type = 'in', account = '1903456789012', subAccount = null, code = null } = {}) {
@@ -255,15 +255,21 @@ describe('SePay webhook without configuration', () => {
     }
   });
 
-  test('repeated failures are rate limited', async () => {
-    const srv = await startApp(BANK_ENV);
+  test('after 60 wrong keys from an address nothing more is tried for an hour, not even the right key', async () => {
+    const clock = fakeClock();
+    const srv = await startApp({ ...BANK_ENV, TRUST_PROXY: '1' }, { clock });
     try {
-      let last;
-      for (let i = 0; i < 61; i++) last = await hook(srv, tx({ content: 'x', amount: 1 }), { authorization: 'Apikey nope' });
-      assert.equal(last.status, 429);
-      assert.ok(Number(last.headers.get('retry-after')) > 0);
-      // The real key still works.
-      assert.equal((await hook(srv, tx({ content: 'x', amount: 1 }))).status, 200);
+      const from = (ip, key) => hook(srv, tx({ content: 'x', amount: 1 }), { authorization: `Apikey ${key}`, 'x-forwarded-for': ip });
+      for (let i = 0; i < 60; i++) assert.equal((await from('203.0.113.9', `guess-${i}`)).status, 401);
+      const refused = await from('203.0.113.9', 'guess-61');
+      assert.equal(refused.status, 429);
+      assert.ok(Number(refused.headers.get('retry-after')) > 0);
+      // Guessing cannot go on behind the limit.
+      assert.equal((await from('203.0.113.9', BANK_ENV.SEPAY_API_KEY)).status, 429);
+      // SePay itself, from its own address, is not affected, however often it calls.
+      for (let i = 0; i < 70; i++) assert.equal((await from('198.51.100.7', BANK_ENV.SEPAY_API_KEY)).status, 200);
+      clock.advance(HOUR + 1000);
+      assert.equal((await from('203.0.113.9', BANK_ENV.SEPAY_API_KEY)).status, 200);
     } finally {
       await srv.close();
     }

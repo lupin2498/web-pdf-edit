@@ -186,12 +186,23 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     return parseJson(await readBody(ctx.req, limitBytes));
   }
 
+  /**
+   * Wrong secrets count against the address they come from. Once the limit
+   * is used up nothing is compared any more, not even the right secret:
+   * otherwise guessing could go on behind the 429 answers.
+   */
+  function guessLimit(ctx, name, max) {
+    const retryAfter = limiter.blocked(`${name}:${ctx.ip}`, max);
+    if (retryAfter) throw new HttpError(429, 'rate_limited', 'Too many requests, please try again later', { retryAfter });
+  }
+
   function admin(ctx) {
     if (!config.adminToken) throw new HttpError(404, 'not_found', 'Not found');
+    guessLimit(ctx, 'admin-fail', 20);
     const header = String(ctx.req.headers.authorization || '');
     const token = header.replace(/^Bearer\s+/i, '');
     if (!token || !safeEqual(token, config.adminToken)) {
-      limit(ctx, 'admin-fail', 20, HOUR);
+      limiter.hit(`admin-fail:${ctx.ip}`, 20, HOUR);
       throw new HttpError(401, 'unauthorized', 'Invalid admin token');
     }
   }
@@ -334,9 +345,10 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     if (p === '/api/pay/sepay/webhook' && method === 'POST') {
       const b = config.payments.bank;
       if (!b.enabled || !(b.sepayApiKey || b.sepayWebhookSecret)) throw new HttpError(404, 'not_found', 'Not found');
+      guessLimit(ctx, 'sepay-fail', 60);
       const raw = await readBody(req, 256 * 1024);
       if (!sepayAuthorized(ctx, raw)) {
-        limit(ctx, 'sepay-fail', 60, HOUR);
+        limiter.hit(`sepay-fail:${ctx.ip}`, 60, HOUR);
         return sendJson(res, 401, { success: false, error: 'unauthorized' });
       }
       let body;

@@ -1,7 +1,7 @@
 // Restore codes and the admin API.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApp, BANK_ENV, ADMIN_TOKEN, buyTest, consume, me } from './helpers.mjs';
+import { startApp, BANK_ENV, ADMIN_TOKEN, buyTest, consume, me, fakeClock, HOUR } from './helpers.mjs';
 
 const auth = { authorization: `Bearer ${ADMIN_TOKEN}` };
 
@@ -197,12 +197,23 @@ describe('admin API availability', () => {
     }
   });
 
-  test('repeated wrong tokens are rate limited', async () => {
-    const srv = await startApp({ ADMIN_TOKEN });
+  test('after 20 wrong tokens from an address nothing more is tried for an hour, not even the right token', async () => {
+    const clock = fakeClock();
+    const srv = await startApp({ ADMIN_TOKEN, TRUST_PROXY: '1' }, { clock });
     try {
-      for (let i = 0; i < 20; i++) assert.equal((await srv.client().get('/api/admin/stats', { headers: { authorization: 'Bearer nope-nope-nope' } })).status, 401);
-      assert.equal((await srv.client().get('/api/admin/stats', { headers: { authorization: 'Bearer nope-nope-nope' } })).status, 429);
-      assert.equal((await srv.client().get('/api/admin/stats', { headers: auth })).status, 200);
+      const from = (ip, token) => srv.client().get('/api/admin/stats', { headers: { authorization: `Bearer ${token}`, 'x-forwarded-for': ip } });
+      for (let i = 0; i < 20; i++) assert.equal((await from('203.0.113.9', `guess-number-${i}-0000`)).status, 401);
+      const refused = await from('203.0.113.9', 'guess-number-21-0000');
+      assert.equal(refused.status, 429);
+      assert.ok(Number(refused.headers.get('retry-after')) > 0);
+      // Guessing cannot go on behind the limit: the right token is not looked at either.
+      assert.equal((await from('203.0.113.9', ADMIN_TOKEN)).status, 429);
+      // The admin, coming from another address, is not locked out.
+      assert.equal((await from('198.51.100.7', ADMIN_TOKEN)).status, 200);
+      // Right tokens never count.
+      for (let i = 0; i < 30; i++) assert.equal((await from('198.51.100.7', ADMIN_TOKEN)).status, 200);
+      clock.advance(HOUR + 1000);
+      assert.equal((await from('203.0.113.9', ADMIN_TOKEN)).status, 200);
     } finally {
       await srv.close();
     }
