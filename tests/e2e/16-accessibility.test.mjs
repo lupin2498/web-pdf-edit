@@ -268,6 +268,91 @@ test('keyboard only: open documents are switched with Tab, arrows and Enter', as
   }
 });
 
+test('keyboard only: menus are opened, walked through and left with the keys', async () => {
+  const ctx = await launchApp({ server, files: [path.join(FIXTURES, 'ten-pages.pdf')] });
+  try {
+    const { page } = ctx;
+    const items = () => page.$$eval('.menu', (menus) => menus.map((m) => [...m.querySelectorAll('.menu-item')].map((e) => e.querySelector('.mi-label').textContent)));
+    // A file picked from the computer, so that there is a recent file to list.
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.tab-new')]);
+    await chooser.setFiles(path.join(FIXTURES, 'standard.pdf'));
+    await page.waitForFunction(() => window.__app.activeDoc?.session.name === 'standard.pdf');
+    await page.waitForSelector('.doc-view:not(.hidden) .page canvas');
+    // The File menu: Enter opens it with the focus on its first entry.
+    await tabTo(page, '.ribbon-file');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.menu');
+    assert.match(await focused(page), /^div\.menu-item\|Tài liệu trống/);
+    await page.keyboard.press('ArrowDown');
+    assert.match(await focused(page), /\|Mở tệp/);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    assert.match(await focused(page), /\|Giới thiệu/, 'up from the first entry goes to the last');
+    await page.keyboard.press('Home');
+    assert.match(await focused(page), /\|Tài liệu trống/);
+    // Escape closes it and the focus is back on the button.
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.menu', { state: 'detached' });
+    assert.match(await focused(page), /^button\.ribbon-file/);
+    // A sub-menu (recent files): right opens it, left goes back.
+    await page.keyboard.press(' ');
+    await page.waitForSelector('.menu');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    assert.match(await focused(page), /\|Tệp gần đây/);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelectorAll('.menu').length === 2);
+    assert.ok((await items())[1].includes('standard.pdf'), JSON.stringify(await items()));
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.menu')[1].contains(document.activeElement)), true, 'the focus moved into the sub-menu');
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => document.querySelectorAll('.menu').length === 1);
+    assert.match(await focused(page), /\|Tệp gần đây/);
+    // Enter runs an entry: the settings dialog opens.
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowUp');
+    assert.match(await focused(page), /\|Cài đặt/);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.modal');
+    assert.equal(await page.locator('.menu').count(), 0);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    // Tab leaves an open menu and closes it.
+    await tabTo(page, '.ribbon-file');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.menu');
+    await page.keyboard.press('Tab');
+    await page.waitForSelector('.menu', { state: 'detached' });
+    assert.match(await focused(page), /^button\.ribbon-tab/);
+    // A ribbon button with a menu: a blank page is inserted without the mouse.
+    await tabTo(page, '.ribbon-tab[data-rtab="page"]');
+    await page.keyboard.press('Enter');
+    await tabTo(page, '.rb-btn[data-cmd="insert"]');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.menu');
+    assert.match(await focused(page), /^div\.menu-item\|/);
+    const first = (await items())[0];
+    const blank = first.findIndex((l) => /Chèn trang trống/.test(l));
+    assert.ok(blank >= 0, first.join(', '));
+    for (let i = 0; i < blank; i++) await page.keyboard.press('ArrowDown');
+    assert.match(await focused(page), /\|Chèn trang trống/);
+    await page.keyboard.press('Enter');
+    // (the entry asks where and how many: Enter accepts what is proposed)
+    await page.waitForFunction(() => document.querySelector('.modal') || window.__app.activeDoc.session.state.pages.length === 4);
+    if (await page.$('.modal')) await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__app.activeDoc.session.state.pages.length === 4);
+    // A menu opened with the mouse does not move the focus into itself.
+    await page.click('.ribbon-file');
+    await page.waitForSelector('.menu');
+    assert.match(await focused(page), /^button\.ribbon-file/);
+    await page.keyboard.press('ArrowDown');
+    assert.match(await focused(page), /^div\.menu-item\|Tài liệu trống/, 'the arrow keys still work in it');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(appErrors(ctx.logs), []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('keyboard only: a dialog takes the focus, is named after its title and gives the focus back', async () => {
   const ctx = await launchApp({ server, files: [path.join(FIXTURES, 'ten-pages.pdf')] });
   try {

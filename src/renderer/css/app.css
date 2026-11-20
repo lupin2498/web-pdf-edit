@@ -1641,11 +1641,14 @@ input[type='radio'] {
   color: var(--muted);
 }
 .menu-item:hover:not(.disabled),
+.menu-item:focus,
 .menu-item.focus {
   background: var(--accent-weak);
   color: var(--accent);
+  outline: none;
 }
-.menu-item:hover:not(.disabled) svg {
+.menu-item:hover:not(.disabled) svg,
+.menu-item:focus svg {
   color: var(--accent);
 }
 .menu-item.disabled {

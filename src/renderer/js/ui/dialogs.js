@@ -308,7 +308,8 @@ export function showMenu(anchor, items, { align = 'left' } = {}) {
       }
       const el = h(
         'div',
-        { class: `menu-item ${it.disabled ? 'disabled' : ''}`, role: 'menuitem' },
+        // Focusable for the arrow keys (see onKeys below), not a stop for Tab.
+        { class: `menu-item ${it.disabled ? 'disabled' : ''}`, role: 'menuitem', tabindex: '-1', 'aria-disabled': it.disabled ? 'true' : null, 'aria-haspopup': it.submenu ? 'menu' : null },
         it.checked !== undefined ? (it.checked ? icon('check') : h('span', { style: { width: '16px' } })) : it.icon ? icon(it.icon) : null,
         h('span', { class: 'mi-label' }, it.label),
         it.shortcut ? h('span', { class: 'mi-shortcut' }, it.shortcut) : null,
@@ -317,16 +318,18 @@ export function showMenu(anchor, items, { align = 'left' } = {}) {
       if (it.id) el.dataset.id = it.id;
       if (!it.disabled) {
         if (it.submenu) {
-          el.addEventListener('mouseenter', () => {
-            const rect = el.getBoundingClientRect();
-            showSubmenu(rect, it.submenu);
-          });
+          el.openSub = () => showSubmenu(el, it.submenu);
+          el.addEventListener('mouseenter', el.openSub);
         } else {
           el.addEventListener('mouseenter', () => closeSub());
           el.addEventListener('click', (e) => {
             e.stopPropagation();
+            // Chosen with the keyboard: the focus goes back to the button of
+            // the menu first, so that a dialog opened now returns it there.
+            const hadFocus = menu.contains(document.activeElement) || (sub && sub.contains(document.activeElement));
             closeMenu();
             closeSub();
+            if (hadFocus) refocus(anchor instanceof Element ? anchor : null, anchorKey);
             it.onClick && it.onClick();
           });
         }
@@ -335,15 +338,18 @@ export function showMenu(anchor, items, { align = 'left' } = {}) {
     }
   };
   let sub = null;
+  let subParent = null;
   const closeSub = () => {
     if (sub) {
       sub.remove();
       sub = null;
     }
   };
-  const showSubmenu = (rect, list) => {
+  const showSubmenu = (parent, list) => {
     closeSub();
-    sub = h('div', { class: 'menu' });
+    const rect = parent.getBoundingClientRect();
+    sub = h('div', { class: 'menu', role: 'menu' });
+    subParent = parent;
     build(sub, list);
     document.body.appendChild(sub);
     place(sub, { x: rect.right - 2, y: rect.top - 4 });
@@ -369,16 +375,55 @@ export function showMenu(anchor, items, { align = 'left' } = {}) {
   const outside = (e) => {
     if (!menu.contains(e.target) && !(sub && sub.contains(e.target))) closeMenu();
   };
+  // The keys of a menu: arrows walk through it (right and left into and out
+  // of a sub-menu), Enter or space choose, Escape closes it and gives the
+  // focus back to its button, Tab closes it and moves on from there.
   const esc = (e) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
+    const inSub = !!sub && sub.contains(document.activeElement);
+    const here = inSub ? sub : menu;
+    const list = entries(here);
+    const at = list.indexOf(document.activeElement);
+    const backToButton = () => refocus(anchor instanceof Element ? anchor : null, anchorKey);
+    let handled = true;
+    if (e.key === 'Escape' || (e.key === 'ArrowLeft' && sub)) {
+      // (a sub-menu without anything to choose leaves the focus on its entry)
+      if (inSub || (sub && e.key === 'ArrowLeft')) {
+        closeSub();
+        if (subParent && subParent.isConnected) subParent.focus();
+      } else {
+        const hadFocus = menu.contains(document.activeElement);
+        closeMenu();
+        if (hadFocus) backToButton();
+      }
+    } else if (e.key === 'Tab') {
+      // Not handled: the browser moves the focus on from the button.
+      const hadFocus = menu.contains(document.activeElement) || inSub;
       closeMenu();
+      if (hadFocus) backToButton();
+      return;
+    } else if (e.key === 'ArrowDown') focusIn(here, at + 1);
+    else if (e.key === 'ArrowUp') focusIn(here, at < 0 ? -1 : at - 1);
+    else if (e.key === 'Home') focusIn(here, 0);
+    else if (e.key === 'End') focusIn(here, -1);
+    else if (at >= 0 && (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight')) {
+      const item = list[at];
+      if (item.openSub) {
+        item.openSub();
+        focusIn(sub, 0);
+      } else if (e.key !== 'ArrowRight') item.click();
+    } else handled = false;
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
     }
   };
-  setTimeout(() => {
-    document.addEventListener('mousedown', outside, true);
-    document.addEventListener('keydown', esc, true);
-  }, 0);
+  // Added at once: the click or key press that opened the menu is past the
+  // capturing listeners of the document by now, so neither sees it. (Added
+  // later, they missed keys that followed quickly, and stayed behind for
+  // good when the menu was closed before they were added.)
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', esc, true);
+  if (byKeyboard) focusIn(menu, 0);
   return menu;
 }
 
