@@ -5,7 +5,7 @@ import { colorSwatches, numberInput, slider, segmented, selectInput, propRow, PA
 import { registry } from '../pdf/fonts.js';
 import { settings, saveSettings } from '../settings.js';
 import { t } from '../i18n.js';
-import { adSlot } from '../../../web/ads.js';
+import { adSlot, removeAdSlot } from '../../../web/ads.js';
 
 export const DEFAULT_STYLES = {
   highlight: { color: [1, 0.92, 0.23], opacity: 0.5 },
@@ -44,6 +44,10 @@ export class PropertiesPanel {
 
   showAd(show) {
     this.ad.classList.toggle('props-ad-off', !show);
+  }
+
+  destroy() {
+    removeAdSlot(this.ad);
   }
 
   get session() {

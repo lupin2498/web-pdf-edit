@@ -1069,6 +1069,7 @@ export class DocView {
   destroy() {
     this.viewer.destroy();
     this.thumbs.clear();
+    this.props.destroy();
     this.session.destroy();
     this.el.remove();
   }

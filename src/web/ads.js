@@ -149,6 +149,19 @@ export function adSlot(placement, el = null) {
   return node;
 }
 
+/**
+ * Forgets the slot of a view that is closed. The list above would otherwise
+ * keep the element, and with it the whole closed document (its pages and
+ * the bytes of the file), in memory for as long as the tab lives.
+ */
+export function removeAdSlot(el) {
+  for (const slot of [...slots]) {
+    if (slot.el !== el) continue;
+    if (observer) observer.unobserve(el);
+    slots.delete(slot);
+  }
+}
+
 /** Re-evaluates every slot (after the balance or the settings changed). */
 export function refreshAds() {
   for (const slot of [...slots]) {
