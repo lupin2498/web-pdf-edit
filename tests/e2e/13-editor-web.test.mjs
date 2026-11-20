@@ -5,7 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
-import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, account, unzipDownload, openDoc, touchDoc, pressInDoc, downloadCount, waitNewDownload, quota, appErrors } from './launch.mjs';
+import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, account, unzipDownload, openDoc, touchDoc, pressInDoc, downloadCount, waitNewDownload, waitDownload, quota, appErrors } from './launch.mjs';
 
 let server;
 let ctx;
@@ -136,6 +136,50 @@ test('working offline: pages already paid for and unchanged documents still down
   await page.waitForFunction(() => window.__app && window.__app.homeTab);
   await page.waitForFunction(() => Number(document.querySelector('.quota-pill')?.dataset.available) === 2);
   assert.equal((await account(page)).free.remaining, 2);
+});
+
+test('working offline: converting to HTML or Word is refused too, and charged once when the server is back', async () => {
+  // A browser of its own: 8 free pages, a document of 3 that was never paid for.
+  const other = await launchApp({ server });
+  try {
+    const { page, context } = other;
+    await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+    assert.equal((await account(page)).free.remaining, 8);
+    let charges = 0;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/usage/consume')) charges++;
+    });
+    await page.click('.ribbon-tab[data-rtab="convert"]');
+    await context.route('**/api/**', (route) => route.abort());
+    for (const cmd of ['toHtml', 'toWord', 'toText']) {
+      await page.click(`.rb-btn[data-cmd="${cmd}"]`);
+      await page.waitForSelector('.modal.offline-notice', { timeout: 15000 });
+      assert.match(await page.textContent('.modal.offline-notice'), /Không kết nối được máy chủ.*chưa được tải xuống/);
+      await page.click('.modal.offline-notice .btn.primary');
+      await page.waitForSelector('.modal.offline-notice', { state: 'detached' });
+    }
+    await page.waitForTimeout(300);
+    assert.deepEqual(other.downloads.map((d) => d.name), [], 'no file while the server cannot be reached');
+    assert.equal(await page.evaluate(() => window.api.test.downloads().length), 0);
+    await context.unroute('**/api/**');
+    assert.equal((await account(page)).free.remaining, 8, 'nothing was charged');
+    // Back online: the HTML file arrives and its 3 pages are charged...
+    charges = 0;
+    await page.click('.rb-btn[data-cmd="toHtml"]');
+    const html = fs.readFileSync(await waitDownload(other, 'standard.html'), 'utf8');
+    assert.match(html, /Page 1 heading/);
+    await page.waitForFunction(() => Number(document.querySelector('.quota-pill').dataset.available) === 5);
+    // ...and Word and text of the same pages cost nothing more.
+    await page.click('.rb-btn[data-cmd="toWord"]');
+    assert.equal(fs.readFileSync(await waitDownload(other, 'standard.docx', 60000)).subarray(0, 2).toString(), 'PK');
+    await page.click('.rb-btn[data-cmd="toText"]');
+    assert.match(fs.readFileSync(await waitDownload(other, 'standard.txt'), 'utf8'), /Page 1 heading/);
+    assert.equal((await account(page)).free.remaining, 5);
+    assert.equal(charges, 1, 'one charge for the three exports');
+    assert.deepEqual(appErrors(other.logs).filter((l) => !/ERR_FAILED/.test(l)), []);
+  } finally {
+    await other.close();
+  }
 });
 
 test('without payment methods the paywall says how to get in touch', async () => {
