@@ -50,3 +50,13 @@ jobs:
           curl -fsS http://localhost:3000/app/ | grep -q 'id="app"'
           curl -fsS http://localhost:3000/api/me | grep -q '"free"'
           docker logs pe
+      - name: Run as README says, with an env file copied from .env.example
+        run: |
+          cp .env.example .env
+          docker run -d --name pe2 -p 3001:3000 -v pe2-data:/data --env-file .env pdf-edit-online
+          for i in $(seq 1 30); do curl -fsS http://localhost:3001/healthz && break; sleep 1; done
+          docker logs pe2
+          curl -fsS http://localhost:3001/healthz | grep -q '"ok":true'
+          curl -fsS http://localhost:3001/api/me | grep -q '"free"'
+          # The database is on the volume, not inside the container.
+          docker exec pe2 test -s /data/pdfedit.sqlite

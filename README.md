@@ -91,24 +91,153 @@ Tạo ứng dụng REST trên developer.paypal.com, đặt `PAYPAL_CLIENT_ID`, `
 
 ## Triển khai
 
-**Docker**
+### Máy chủ Linux (Ubuntu 24.04, systemd + Caddy)
+
+Các bước dưới đây đã được chạy thử đúng từng lệnh trên Ubuntu 24.04 (systemd 255, Caddy 2.6 của Ubuntu, Node.js 22); bộ test `tests/server/deploy.test.mjs` đọc chính các khối cấu hình trong mục này để chúng không lệch với mã. Thay `tenmien.com` bằng tên miền của bạn (bản ghi A đã trỏ về máy chủ, tường lửa mở cổng 80 và 443).
+
+**1. Cài phần mềm** (quyền root):
 
 ```bash
-docker build -t pdf-edit-online .
-docker run -d --name pdf-edit -p 3000:3000 -v pdfedit-data:/data --env-file .env pdf-edit-online
+curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+apt install -y nodejs git sqlite3 caddy
+node -v        # phải từ v22.13 trở lên
 ```
 
-**Máy chủ Linux (systemd)**: `npm ci && npm run build`, rồi chạy `node server/index.mjs` với `NODE_ENV=production` dưới systemd hoặc pm2.
+**2. Mã nguồn, build, cấu hình** (bằng một người dùng riêng, không dùng root):
 
-**Reverse proxy & HTTPS**: đặt nginx/Caddy phía trước (bắt buộc HTTPS cho thanh toán), chuyển tiếp tới cổng `PORT` và đặt `TRUST_PROXY=1` (Cloudflare: `TRUST_PROXY=cloudflare`) để giới hạn theo IP hoạt động đúng. Các tệp tĩnh có hash được cache 1 năm và nén sẵn brotli/gzip.
+```bash
+useradd -m -s /bin/bash pdfedit
+su - pdfedit
+git clone https://github.com/lupin2498/web-pdf-edit.git app
+cd app && npm ci && npm run build
+cp .env.example .env && chmod 600 .env
+openssl rand -hex 24      # chuỗi dùng làm ADMIN_TOKEN
+nano .env
+```
 
-**Sao lưu**: toàn bộ dữ liệu (tài khoản, số trang, đơn hàng) nằm trong `DATA_DIR/pdfedit.sqlite` (kèm tệp `-wal`). Chép tệp khi máy chủ đang chạy có thể ra bản sao hỏng (cơ sở dữ liệu ghi vào hai tệp); bản sao nhất quán khi đang chạy:
+Repo đang để riêng tư thì `git clone` hỏi tên đăng nhập và mật khẩu: mật khẩu là một *fine-grained personal access token* của GitHub (Settings → Developer settings; chỉ cần quyền *Contents: Read-only* cho repo này). Chạy `git config --global credential.helper store` trước khi clone để `git pull` về sau không hỏi lại. Mã chưa nằm ở nhánh mặc định thì thêm `-b <tên nhánh>` vào lệnh clone.
+
+Trong `.env` sửa đúng các dòng sau (đều có sẵn trong tệp, các dòng khác để nguyên):
+
+<!-- deploy:env -->
+```ini
+SITE_URL=https://tenmien.com
+SITE_NAME=Tên trang của bạn
+CONTACT_EMAIL=hotro@tenmien.com
+HOST=127.0.0.1
+TRUST_PROXY=1
+ADMIN_TOKEN=<chuỗi vừa tạo>
+```
+
+Chạy thử bằng tay trước khi tạo dịch vụ:
+
+```bash
+NODE_ENV=production node server/index.mjs
+```
+
+Phải thấy dòng `… đang chạy tại http://127.0.0.1:3000`. Mỗi dòng `CẢNH BÁO` là một việc còn phải điền trong `.env` (máy chủ vẫn chạy, phần liên quan tạm tắt). Nếu thấy `LỖI: máy chủ không khởi động được.` thì dòng ngay dưới nêu biến nào sai và cần sửa gì. Bấm Ctrl+C để dừng, rồi `exit` để trở về root.
+
+**3. Dịch vụ systemd** – tạo tệp `/etc/systemd/system/pdfedit.service`:
+
+<!-- deploy:unit -->
+```ini
+[Unit]
+Description=PDF Edit Online
+After=network.target
+
+[Service]
+User=pdfedit
+WorkingDirectory=/home/pdfedit/app
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server/index.mjs
+Restart=always
+RestartSec=3
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+systemctl daemon-reload && systemctl enable --now pdfedit
+systemctl status pdfedit --no-pager -l     # phải là "active (running)"
+curl -s http://127.0.0.1:3000/healthz      # {"ok":true}
+```
+
+`systemctl restart pdfedit` không in gì kể cả khi máy chủ không khởi động được: sau mỗi lần sửa `.env` hãy chạy lại lệnh `systemctl status` ở trên. Lỗi cấu hình hiện ngay trong đó (`status=78/CONFIG` kèm dòng `LỖI: …`; nhờ `RestartPreventExitStatus=78` dịch vụ dừng hẳn thay vì thử lại liên tục). Các lỗi khác (cổng đang bị chiếm, không ghi được thư mục dữ liệu, chưa build) được thử lại sau mỗi 3 giây và tự hết khi nguyên nhân được sửa. Xem toàn bộ nhật ký: `journalctl -u pdfedit -n 50 --no-pager`.
+
+**4. Caddy (HTTPS tự động)** – ghi đè `/etc/caddy/Caddyfile`:
+
+```
+tenmien.com {
+	reverse_proxy 127.0.0.1:3000
+}
+www.tenmien.com {
+	redir https://tenmien.com{uri} permanent
+}
+```
+
+```bash
+systemctl reload caddy
+```
+
+Mở `https://tenmien.com` (trang chủ) và `https://tenmien.com/admin/` (đăng nhập bằng `ADMIN_TOKEN`). Không thêm `encode` vào Caddyfile: máy chủ đã tự nén brotli/gzip. Với `TRUST_PROXY=1`, địa chỉ của khách lấy từ `X-Forwarded-For` do Caddy đặt (khách tự gửi header này không có tác dụng) nên giới hạn trang miễn phí theo IP tính đúng từng người; cookie phiên có cờ `Secure` và các trang gửi `Strict-Transport-Security`. Dùng Cloudflare phía trước Caddy thì đặt `TRUST_PROXY=cloudflare`.
+
+**5. Nhận tiền.** Điền tài khoản nhận chuyển khoản trong `.env` (ba dòng `BANK_…` đang để trống; khóa SePay là tùy chọn, xem mục [Thanh toán chuyển khoản](#thanh-toán-chuyển-khoản-vietqr--sepay)):
+
+<!-- deploy:bank -->
+```ini
+BANK_CODE=MB
+BANK_ACCOUNT=<số tài khoản của bạn>
+BANK_ACCOUNT_NAME=<TÊN CHỦ TÀI KHOẢN VIẾT HOA KHÔNG DẤU>
+SEPAY_API_KEY=<khóa API khai báo ở SePay>
+```
+
+rồi `systemctl restart pdfedit` và xem lại `systemctl status`. Trang `/admin/` hiện cảnh báo đỏ cho từng việc còn thiếu (chưa có phương thức thanh toán, giá trị mẫu chưa thay, chưa có SePay nên phải xác nhận đơn bằng tay…); tự mua thử gói nhỏ nhất để kiểm tra trước khi công bố.
+
+**6. Sao lưu và khôi phục.** Toàn bộ dữ liệu (tài khoản, số trang đã mua, đơn hàng) nằm trong `data/pdfedit.sqlite` (kèm tệp `-wal`, `-shm` khi máy chủ đang chạy). Đừng chép thẳng tệp khi máy chủ đang chạy; lệnh `.backup` của `sqlite3` cho bản sao nhất quán. Sao lưu mỗi đêm bằng `crontab -e` của người dùng `pdfedit`:
+
+```
+0 3 * * * sqlite3 /home/pdfedit/app/data/pdfedit.sqlite ".backup '/home/pdfedit/bk-$(date +\%F).sqlite'"
+```
+
+Nên chép các tệp `bk-*.sqlite` sang máy khác. Khôi phục (quyền root; đã diễn tập: số dư và đơn hàng còn nguyên):
+
+```bash
+systemctl stop pdfedit
+cd /home/pdfedit/app/data
+rm -f pdfedit.sqlite-wal pdfedit.sqlite-shm
+cp /home/pdfedit/bk-2026-11-20.sqlite pdfedit.sqlite
+chown pdfedit:pdfedit pdfedit.sqlite      # tệp do root chép vào thì máy chủ không ghi được
+systemctl start pdfedit && systemctl status pdfedit --no-pager -l
+```
+
+**7. Theo dõi và cập nhật.** Giám sát `https://tenmien.com/healthz`: trả `{"ok":true}` khi máy chủ chạy và ghi được cơ sở dữ liệu, mã 503 khi không ghi được (sai quyền, đĩa đầy). Cập nhật bản mới (trang ngừng khoảng một phút trong lúc build):
+
+```bash
+systemctl stop pdfedit
+su - pdfedit -c 'cd app && git pull && npm ci && npm run build'
+systemctl start pdfedit && systemctl status pdfedit --no-pager -l
+```
+
+### Docker
+
+```bash
+cp .env.example .env      # rồi sửa SITE_URL, SITE_NAME, CONTACT_EMAIL, ADMIN_TOKEN, BANK_… như trên
+docker build -t pdf-edit-online .
+docker run -d --name pdf-edit -p 3000:3000 -v pdfedit-data:/data --env-file .env pdf-edit-online
+docker logs pdf-edit      # "… đang chạy tại …", các dòng CẢNH BÁO hoặc LỖI
+```
+
+Với Docker giữ nguyên `PORT`, `HOST` và không đặt `DATA_DIR` trong `.env` (image lưu dữ liệu ở `/data`, tức volume `pdfedit-data`); Docker không bỏ dấu nháy quanh giá trị trong tệp `--env-file`, nên đừng viết giá trị trong dấu nháy. Bản sao lưu nhất quán khi máy chủ đang chạy:
 
 ```bash
 docker exec pdf-edit node -e "new (require('node:sqlite').DatabaseSync)('/data/pdfedit.sqlite').exec(\"VACUUM INTO '/data/backup-$(date +%F).sqlite'\")"
 ```
 
-(chạy thẳng trên máy chủ thì bỏ `docker exec pdf-edit` và dùng đường dẫn `DATA_DIR`). Khôi phục: dừng máy chủ, đặt tệp sao lưu thành `pdfedit.sqlite` (xóa `-wal`, `-shm` cũ) rồi chạy lại.
+### Reverse proxy khác
+
+nginx hoặc Cloudflare cũng dùng được: chuyển tiếp tới cổng `PORT`, giữ nguyên header `Host`, đặt `X-Forwarded-For` và `X-Forwarded-Proto`, rồi đặt `TRUST_PROXY` bằng số proxy đứng trước máy chủ (Cloudflare: `cloudflare`). Bắt buộc HTTPS khi thu tiền. Các tệp tĩnh có hash được cache 1 năm và nén sẵn brotli/gzip.
 
 ## Kiểm thử
 
@@ -135,7 +264,9 @@ Test giao diện điều khiển trình chỉnh sửa qua `window.__app` và `wi
 ## Lưu ý
 
 - Việc chỉnh sửa diễn ra trong trình duyệt nên giới hạn trang được kiểm soát ở phía người dùng và máy chủ; người rành kỹ thuật vẫn có thể can thiệp mã trên trình duyệt của họ. Đây là đánh đổi để tệp không phải tải lên máy chủ.
-- `PAYMENTS_TEST_MODE` cho phép hoàn tất đơn không cần trả tiền; máy chủ từ chối khởi động nếu bật nó cùng `NODE_ENV=production` (image Docker đặt sẵn `NODE_ENV=production`). Tương tự khi `SITE_URL` hoặc `BANK_ACCOUNT` còn là giá trị mẫu của `.env.example`; email liên hệ và tên chủ tài khoản mẫu thì được cảnh báo lúc khởi động.
+- `PAYMENTS_TEST_MODE` cho phép hoàn tất đơn không cần trả tiền; máy chủ từ chối khởi động nếu bật nó cùng `NODE_ENV=production` (image Docker đặt sẵn `NODE_ENV=production`).
+- Giá trị mẫu không bao giờ được dùng thật: `SITE_URL` còn là `pdf.example.com` thì bị bỏ qua, `BANK_ACCOUNT` còn là số mẫu `0123456789` thì thanh toán chuyển khoản tắt (không người mua nào thấy tài khoản mẫu). Máy chủ vẫn chạy và nêu từng việc cần sửa ở dòng `CẢNH BÁO` lúc khởi động và trong trang `/admin/`; email liên hệ và tên chủ tài khoản mẫu cũng được nhắc ở đó.
+- Giá trị máy chủ không hiểu được (ví dụ `ADSENSE_CLIENT` thiếu `ca-`, `PACKS` sai JSON, `ADMIN_TOKEN` ngắn hơn 12 ký tự) thì máy chủ dừng với mã thoát 78 và dòng `LỖI: …` nêu tên biến cùng cách sửa.
 - Đứng sau reverse proxy mà quên `TRUST_PROXY`, mọi người dùng chung địa chỉ của proxy và chung giới hạn trang miễn phí theo IP; máy chủ ghi một cảnh báo khi thấy tình huống này.
 - Chính sách bảo mật và điều khoản trong `src/site/content.mjs` là bản mẫu — hãy rà soát cho phù hợp trước khi chạy thật (AdSense yêu cầu trang có chính sách bảo mật nêu việc dùng cookie quảng cáo).
 
