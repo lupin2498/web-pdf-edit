@@ -1,6 +1,9 @@
 // Orders: creation, VietQR transfer details, reuse, expiry and cancellation.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { startApp, fakeClock, BANK_ENV, MINUTE } from './helpers.mjs';
 import { parseTlv, crc16, vietQrPayload } from '../../server/payments/vietqr.mjs';
 
@@ -117,6 +120,60 @@ describe('bank transfer orders', () => {
     assert.notEqual(again.json.order.id, order.id);
     // Cancelling a cancelled order changes nothing.
     assert.equal((await c.post(`/api/orders/${order.id}/cancel`)).json.order.status, 'cancelled');
+  });
+
+  test('a paid order cannot be cancelled, and only its owner cancels an order', async () => {
+    const c = srv.client();
+    const { order } = (await c.post('/api/orders', { packId: 'p20', provider: 'bank' })).json;
+    // The check is in the billing layer too, not only in the route.
+    assert.equal(srv.billing.cancelOrder(order.id, 'another-account-id-000'), false);
+    assert.equal(srv.billing.getOrder(order.id).status, 'pending');
+    srv.billing.recordPayment({ provider: 'bank', paymentId: 'paid-then-cancel', orderId: order.id, amount: 10000, currency: 'VND' });
+    const r = await c.post(`/api/orders/${order.id}/cancel`);
+    assert.equal(r.status, 200);
+    assert.equal(r.json.order.status, 'paid');
+    assert.equal(srv.billing.getOrder(order.id).status, 'paid');
+    assert.equal((await c.get('/api/me')).json.account.credits, 20);
+  });
+
+  test('at most 40 orders an hour from one address', async () => {
+    const limited = await startApp({ ...BANK_ENV, PAYMENTS_TEST_MODE: '1' }, { clock });
+    try {
+      const packs = ['p20', 'p100', 'p500'];
+      for (let i = 0; i < 40; i++) assert.equal((await limited.client().post('/api/orders', { packId: packs[i % 3], provider: 'bank' })).status, 200, `order ${i + 1}`);
+      const refused = await limited.client().post('/api/orders', { packId: 'p20', provider: 'bank' });
+      assert.equal(refused.status, 429);
+      assert.equal(refused.json.error, 'rate_limited');
+      assert.ok(Number(refused.headers.get('retry-after')) > 0);
+      assert.equal(limited.app.db.get('SELECT COUNT(*) AS n FROM orders').n, 40);
+    } finally {
+      await limited.close();
+    }
+  });
+
+  test('an open transfer order still answers after bank transfers were switched off', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdfedit-bankoff-'));
+    try {
+      const withBank = await startApp({ ...BANK_ENV, DATA_DIR: dir, SESSION_SECRET: 'same-secret-in-both-runs' });
+      const c = withBank.client();
+      const { order } = (await c.post('/api/orders', { packId: 'p20', provider: 'bank' })).json;
+      const cookie = c.jar.get('pe_sid');
+      await withBank.close();
+      // The operator removed the bank settings (or left the sample account in).
+      for (const env of [{}, { BANK_CODE: 'MB', BANK_ACCOUNT: '0123456789' }]) {
+        const without = await startApp({ ...env, DATA_DIR: dir, SESSION_SECRET: 'same-secret-in-both-runs' });
+        try {
+          const r = await without.client({ cookie: `pe_sid=${cookie}` }).get(`/api/orders/${order.id}`);
+          assert.equal(r.status, 200, r.text);
+          assert.equal(r.json.order.status, 'pending');
+          assert.equal(r.json.pay, undefined, 'no transfer details without a configured account');
+        } finally {
+          await without.close();
+        }
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('unknown packs and unavailable payment methods are refused', async () => {

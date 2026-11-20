@@ -254,10 +254,17 @@ describe('the deployment steps of README', () => {
 });
 
 describe('start-up problems are explained to the person running the site', () => {
+  // Resolves when the server has stopped; a server that keeps running where
+  // it should refuse is stopped after a moment (its exit code is then null).
+  const stopped = async (srv) => {
+    const timer = setTimeout(() => srv.child.kill('SIGKILL'), 8000);
+    const { code } = await srv.exited;
+    clearTimeout(timer);
+    return code;
+  };
   const failing = async (envText, env = {}) => {
     const srv = startServer(appDir(envText), env);
-    const { code } = await srv.exited;
-    return { code, out: srv.out, err: srv.err };
+    return { code: await stopped(srv), out: srv.out, err: srv.err };
   };
 
   test('a setting the server cannot use: exit code 78, the variable and the file to fix', async () => {
@@ -289,8 +296,7 @@ describe('start-up problems are explained to the person running the site', () =>
     const dir = appDir(editEnv(EXAMPLE, MINIMAL));
     fs.rmSync(path.join(dir, 'dist'), { recursive: true });
     const srv = startServer(dir);
-    const { code } = await srv.exited;
-    assert.equal(code, 1);
+    assert.equal(await stopped(srv), 1);
     assert.match(srv.err, /LỖI: máy chủ không khởi động được\.\n {2}Chưa có bản build trong .*dist\.\n {2}Chạy "npm ci" rồi "npm run build"/);
   });
 
@@ -321,8 +327,7 @@ describe('start-up problems are explained to the person running the site', () =>
     // read-only, pages load and only the first charge would fail.
     fs.chmodSync(file, 0o444);
     const second = startServer(dir);
-    const { code } = await second.exited;
-    assert.equal(code, 1, second.out + second.err);
+    assert.equal(await stopped(second), 1, second.out + second.err);
     assert.match(second.err, /LỖI: máy chủ không khởi động được\.\n {2}Không mở được cơ sở dữ liệu \S+pdfedit\.sqlite: .*readonly/);
     assert.match(second.err, /cần quyền ghi vào thư mục \S+data \(DATA_DIR\)/);
     assert.match(second.err, /chown -R \S+ \S+data$/m);

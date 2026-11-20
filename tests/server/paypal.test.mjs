@@ -1,6 +1,9 @@
 // PayPal (against a mocked PayPal API) and the test payment mode.
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { startApp, BANK_ENV, me } from './helpers.mjs';
 
 const API = 'https://api-m.sandbox.paypal.com';
@@ -277,6 +280,29 @@ describe('test payments', () => {
       assert.equal((await c.post('/api/pay/test/complete', { orderId: 'a'.repeat(32) })).status, 404);
     } finally {
       await srv.close();
+    }
+  });
+
+  test('test orders left from a trial cannot be completed once test mode is off', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdfedit-testmode-'));
+    try {
+      const trial = await startApp({ DATA_DIR: dir, SESSION_SECRET: 'same-secret-in-both-runs', PAYMENTS_TEST_MODE: '1' });
+      const c = trial.client();
+      const order = (await c.post('/api/orders', { packId: 'p500', provider: 'test' })).json.order;
+      const cookie = c.jar.get('pe_sid');
+      await trial.close();
+      // The same database, now without test payments.
+      const live = await startApp({ DATA_DIR: dir, SESSION_SECRET: 'same-secret-in-both-runs' });
+      try {
+        const again = live.client({ cookie: `pe_sid=${cookie}` });
+        assert.equal((await again.get(`/api/orders/${order.id}`)).status, 200, 'the order is still there');
+        assert.equal((await again.post('/api/pay/test/complete', { orderId: order.id })).status, 404);
+        assert.equal((await me(again)).credits, 0);
+      } finally {
+        await live.close();
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 

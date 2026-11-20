@@ -241,3 +241,23 @@ describe('free pages per IP address and day', () => {
     assert.equal(srv.billing.db.get('SELECT COUNT(*) AS n FROM ip_usage').n, 0);
   });
 });
+
+describe('charges per minute from one address', () => {
+  test('the 121st charge in a minute is refused before anything is looked at', async () => {
+    const clock = fakeClock();
+    const srv = await startApp({ FREE_PAGES: '1000' }, { clock });
+    try {
+      const c = srv.client();
+      for (let i = 0; i < 120; i++) assert.equal((await consume(c, 1)).status, 200, `charge ${i + 1}`);
+      const refused = await consume(c, 1);
+      assert.equal(refused.status, 429);
+      assert.equal(refused.json.error, 'rate_limited');
+      assert.ok(Number(refused.headers.get('retry-after')) > 0);
+      assert.equal((await me(c)).free.remaining, 880);
+      clock.advance(61 * 1000);
+      assert.equal((await consume(c, 1)).status, 200);
+    } finally {
+      await srv.close();
+    }
+  });
+});
