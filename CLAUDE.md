@@ -5,7 +5,7 @@ PDF editor in the browser (`src/renderer`, `src/core`), web layer with page mete
 ## Tests
 - `npm ci` first. `npm test` = unit (`tests/unit`) + API (`tests/server`), about 30 s.
 - `npm run test:e2e` builds `dist/` then runs the browser tests (`tests/e2e`, Playwright on Chromium; `tests/e2e/launch.mjs` uses `/opt/pw-browsers/chromium` or `PW_CHROMIUM` when present). One file: `npm run build` then `node --test --test-concurrency=1 tests/e2e/<file>.test.mjs`.
-- Some checks need `pdftotext` (poppler-utils); LibreOffice tests run only when `soffice` exists.
+- Some checks need `pdftotext` (poppler-utils); LibreOffice tests run only when `soffice` exists; `tests/e2e/23-webkit.test.mjs` (the main flows in WebKit, over WebDriver) runs only when WebKitGTK is installed (`apt install webkit2gtk-driver xvfb`, as CI does). Never run `playwright install` for it.
 - CI: `.github/workflows/ci.yml` runs on pushes to `ccr-*` branches (jobs `test` and `docker`).
 - Test notebook of the QA agent: `.test-fix-bug/SO-TAY.md`. Report of the test rounds: `TEST_REPORT.md`.
 - Test data that is generated: `tests/fixtures/odd-pdfs.mjs` (damaged, strange and large PDFs), `tests/fixtures/hostile.mjs` (a PDF made to attack the page), `fillBusyShop()` in `tests/server/helpers.mjs` (a database of 30,000 orders).

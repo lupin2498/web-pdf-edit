@@ -18,7 +18,7 @@ Mục tiêu: trước khi chủ dự án (người chưa từng vận hành web)
 |---|---|---|---|
 | Unit (`tests/unit`) | 64 (+8) | ✅ 64/64 | ✅ |
 | API máy chủ (`tests/server`), gồm test khởi động máy chủ thật theo README | 182 (+48) | ✅ 182/182 | ✅ |
-| Giao diện end-to-end (`tests/e2e`, Chromium) | 190 (+42) | ✅ 190/190 trên CI; trên máy lượt chạy đầy đủ gần nhất 189/190 (test đỏ là T3 bên dưới, lỗi của bài test; sau khi sửa tệp `e2e/11` chạy lại 4 lần đều xanh) | ✅ |
+| Giao diện end-to-end (`tests/e2e`; 190 trên Chromium, 5 trên WebKit) | 195 (+47) | ✅ (số của lượt chạy đầy đủ cuối ghi ở cuối mục này) | ✅ |
 | Image Docker: build, chạy thử, và chạy đúng như README với `--env-file` chép từ `.env.example` | — | chỉ dựng được tầng runtime (bước `npm ci` trong `docker build` không qua được proxy của máy thử) | ✅ |
 
 CI của nhánh: https://github.com/lupin2498/web-pdf-edit/actions?query=branch%3Accr-fb72b1a3-sbp81b (mỗi lần push một lượt; các lượt của đợt 2 đã đọc đều xanh, lượt cuối ghi ở cuối mục này).
@@ -69,6 +69,7 @@ Mức độ: Nghiêm trọng, Cao, Trung bình, Thấp. Cột cuối là commit 
 | N17 | Thấp | Đầu trang quản trị rộng hơn màn hình 10 px ở 381–430 px (mọi iPhone hiện nay), nút Đăng xuất bị cắt | Tên trang chỉ ẩn dưới 381 px | Khoảng cách và nút gọn hơn trên điện thoại; tên trang tự co lại trước khi nút bị đẩy ra. Bản sửa đầu (fba728e) vừa khít với phông chữ của máy thử và vẫn thừa 1 px với phông của runner CI — CI đỏ ba lượt (41–43) vì đúng test này cho tới khi sửa lại | `e2e/11` (các bề rộng 320–430 px, với phông của trang và một phông rộng hơn hẳn) | fba728e, 50dc979 |
 | N18 | Thấp | Tệp vừa mở không có trong Tệp → Tệp gần đây cho tới khi quay lại màn hình chính; dòng tệp gần đây không mở được bằng bàn phím | Danh sách chỉ đọc khi hiện màn hình chính | Đọc lại mỗi khi có tệp mới; dòng nhận Tab, Enter | `e2e/16` | 6db38ad |
 | N19 | Thấp | Vùng tài liệu nhận focus mà không có dấu hiệu gì; trang có `/Rotate 45` xoay xong không tải xuống được | `outline: none`; pdf-lib từ chối góc không chia hết cho 90 | Viền khi tới bằng bàn phím; xoay từ 0° như cách trang được hiển thị | `e2e/16`, `e2e/22` | b733622, 15b33fe |
+| N20 | Trung bình | Sau một bản build mới, trình duyệt (hoặc CDN) đã từng tải worker của pdf.js vẫn dùng bản cũ tới một năm; iPhone cũ giữ mãi bản worker mà nó không chạy được | Thư mục `/assets/pdfjs-<phiên bản>/` được phục vụ với `immutable`, nhưng từ R4 tệp worker do bản build tạo ra nên nội dung có thể đổi dưới cùng một địa chỉ | Tên tệp worker mang mã băm nội dung (`pdf.worker-xxxxxxxx.mjs`) | `e2e/20` (+1) | dd5bd86 |
 
 #### c) Lỗi do chính đợt 2 gây ra, tự bắt và sửa trong đợt
 
@@ -127,7 +128,7 @@ Bài học được ghi vào sổ tay: mã dọn dẹp chạy sau một `await` 
 
 ### Chưa kiểm được ở môi trường này
 
-- **Engine khác Chromium (C9)**: chưa kiểm ở thời điểm viết: mọi test giao diện chạy trên Chromium (xem cập nhật ở cuối mục nếu có).
+- **Engine khác Chromium (C9)**: kiểm được một phần. WebKitGTK 2.52.6 của Ubuntu (engine của Safari, bản hiện hành) cài bằng apt và lái qua WebDriver chạy được các luồng chính: mở tệp bằng ô chọn tệp, vẽ trang và lớp chữ, tải xuống có trừ trang, chuyển văn bản/HTML/Word/ảnh, nén, in, hộp thoại mua, ảnh có EXIF xoay thành trang đứng, chuyển tệp từ trang chủ sang trình chỉnh sửa trong cửa sổ riêng tư (WebKit không lưu được tệp vào IndexedDB ở chế độ này: trình chỉnh sửa báo và đề nghị chọn lại, đúng như thiết kế) — `e2e/23-webkit` (5 test, chạy trên CI). **Chưa kiểm**: Safari thật trên macOS/iOS (nhất là iOS 15–16 cũ: chỉ có kiểm tĩnh bản build ở `e2e/20`), Firefox (không tải được về máy thử), và toàn bộ 190 test còn lại trên engine khác (chúng dùng Playwright với Chromium; không được cài thêm trình duyệt cho Playwright).
 - **Trình duyệt nhúng thật** (Zalo, Messenger, Facebook, TikTok): chỉ giả lập User-Agent trên Chromium. Chưa biết ứng dụng nào thật sự chặn tải tệp; cảnh báo được hiện cho tất cả.
 - **Thanh toán thật** SePay/PayPal (kể cả sandbox) và **tài liệu chính thức**: `docs.sepay.vn`, `developer.sepay.vn`, `developer.paypal.com` nằm ngoài mạng được phép của máy thử. Đối chiếu qua kết quả tìm kiếm web: SePay khớp ở tiêu đề `Authorization: Apikey …`, chữ ký HMAC trên `timestamp.body` trong 5 phút, trả lời `{"success": true}`, gửi lại tới 8 lần trong khoảng 33 phút khi không nhận 2xx, chống trùng theo `id`; PayPal khớp ở điểm cuối capture, trạng thái `COMPLETED`, mã capture trong `payments`, `Prefer: return=representation`. Chưa xác nhận được: `custom_id` trong trả lời capture, lỗi `ORDER_ALREADY_CAPTURED`, liên kết `payer-action`, tiêu đề `PayPal-Request-Id`.
 - **Lệnh cài Node.js** của hướng dẫn (`deb.nodesource.com`) bị proxy chặn; diễn tập dùng Node 22 có sẵn.
@@ -182,6 +183,7 @@ Các khối lệnh đã diễn tập nằm trong README, mục "Máy chủ Linux
 | `e2e/17-inapp-browser` (5), `e2e/18-third-party` (2), `e2e/19-hostile-pdf` (2), `e2e/20-browser-support` (4) | Cảnh báo trước khi trừ trang; không gì về tài liệu rời máy; PDF tấn công; bản build với trình duyệt cũ |
 | `e2e/21-export-gates` (6) | Mọi đường xuất chờ lệnh trừ; tài liệu mới và tài liệu làm phẳng bị tính; tải miễn phí không đánh dấu trang đã trả |
 | `e2e/22-odd-files` (12) | Tệp hỏng, lạ, 1.500 trang, 112 MB; bộ nhớ sau khi đóng; đóng tài liệu khi đang mở |
+| `e2e/23-webkit` (5) | Các luồng chính trên WebKit thật qua WebDriver (tự bỏ qua, có ghi lý do, khi máy không có WebKitGTK) |
 | `e2e/16-accessibility` (+7), `e2e/12-mobile` (+1), `e2e/13` (+1), `e2e/14` (+1), `e2e/11` (+1) | Chỉ bàn phím (thẻ, menu, hộp thoại, tệp gần đây, vùng tài liệu), phóng to 200 %, vùng chạm, mất mạng khi chuyển đổi, sửa trong lúc trừ trang, trang quản trị lớn và trên điện thoại |
 
 Lượt CI cuối đã đọc: xem bản tóm tắt bàn giao (cập nhật sau mỗi lần push).

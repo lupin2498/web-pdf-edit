@@ -16,8 +16,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: System packages (pdftotext for PDF checks)
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: System packages (pdftotext for PDF checks, WebKitGTK for the second-engine test)
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils webkit2gtk-driver xvfb
       - run: npm ci
       - name: Browser for end-to-end tests
         run: npx playwright-core install --with-deps chromium
