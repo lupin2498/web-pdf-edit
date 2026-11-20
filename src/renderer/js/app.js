@@ -18,6 +18,13 @@ import { formatMoney, packPrice } from '../../web/config.js';
 // Tasks that act on the document a landing page handed over.
 const TOOL_ACTIONS = new Set(['edit', 'organize', 'split', 'compress', 'word', 'image', 'text', 'protect', 'sign', 'annotate', 'convert']);
 
+/**
+ * True for the second click of a double click. Buttons that hand over a file
+ * right away ignore it: a quick export is over before the second click
+ * arrives, and the same file was downloaded twice.
+ */
+const secondClick = (e) => !!e && e.detail > 1;
+
 export class App {
   constructor(root) {
     this.root = root;
@@ -404,7 +411,7 @@ export class App {
         ],
       ],
       convert: [
-        [cmd('toWord', 'toWord', t('convert.toWord'), () => F.convert.toWord(doc)), cmd('toImage', 'toImage', t('convert.toImage'), () => F.convert.toImages(doc)), cmd('toText', 'toText', t('convert.toText'), () => F.convert.toText(doc)), cmd('toHtml', 'toHtml', t('convert.toHtml'), () => F.convert.toHtml(doc))],
+        [cmd('toWord', 'toWord', t('convert.toWord'), () => F.convert.toWord(doc), { once: true }), cmd('toImage', 'toImage', t('convert.toImage'), () => F.convert.toImages(doc)), cmd('toText', 'toText', t('convert.toText'), () => F.convert.toText(doc), { once: true }), cmd('toHtml', 'toHtml', t('convert.toHtml'), () => F.convert.toHtml(doc), { once: true })],
         [cmd('fromImages', 'image', t('create.fromImages'), () => F.create.fromImages(this), { needsDoc: false }), cmd('blank', 'newFile', t('create.blank'), () => F.create.blank(this), { needsDoc: false })],
       ],
       protect: [
@@ -443,7 +450,7 @@ export class App {
       this.ribbonTabsEl.appendChild(h('button', { class: `ribbon-tab ${this.ribbonTab === id ? 'active' : ''}`, dataset: { rtab: id }, onclick: () => this.selectRibbonTab(id) }, label));
     }
     this.ribbonTabsEl.appendChild(h('div', { class: 'ribbon-tabs-spacer', style: { flex: '1' } }));
-    this.downloadBtn = h('button', { class: 'download-btn', 'data-cmd': 'download', disabled: true, 'data-tip': `${t('web.download')} (Ctrl+S)`, onclick: () => this.save(this.activeDoc) }, icon('download'), h('span', null, t('web.download')));
+    this.downloadBtn = h('button', { class: 'download-btn', 'data-cmd': 'download', disabled: true, 'data-tip': `${t('web.download')} (Ctrl+S)`, onclick: (e) => secondClick(e) || this.save(this.activeDoc) }, icon('download'), h('span', null, t('web.download')));
     this.ribbonTabsEl.appendChild(h('button', { class: 'icon-btn', 'data-tip': t('panel.search'), onclick: () => this.activeDoc && this.activeDoc.togglePanel('search', true) }, icon('search')));
     this.ribbonTabsEl.appendChild(h('button', { class: 'icon-btn', 'data-tip': t('props.title'), onclick: () => this.activeDoc && this.activeDoc.toggleProps() }, icon('panelRight')));
     this.ribbonTabsEl.appendChild(h('button', { class: 'icon-btn', 'data-tip': t('settings.title'), onclick: () => this.features.settings.open(this) }, icon('settings')));
@@ -486,7 +493,9 @@ export class App {
           h('span', null, b.label),
           b.menu ? icon('chevronDown', 'rb-caret') : null,
         );
-        btn.addEventListener('click', async () => {
+        btn.addEventListener('click', async (e) => {
+          // (a command that hands over a file at once is not run again by the second click of a double click)
+          if (b.once && secondClick(e)) return;
           if (b.menu) {
             const items = await b.menu();
             if (items && items.length) showMenu(btn, items);

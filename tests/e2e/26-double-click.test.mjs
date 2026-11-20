@@ -63,3 +63,37 @@ test('a double click on "Buy more" opens the purchase dialog, and the dialog sta
   await page.waitForSelector('.modal', { state: 'detached', timeout: 5000 });
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+test('a double click on Download, or on a conversion that delivers at once, hands over one file', async () => {
+  const { page } = ctx;
+  const free = await quota(page);
+  const pages = await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    d.session.rotatePages([d.session.state.pages[0].uid], 90);
+    return d.session.state.pages.length;
+  });
+  await page.waitForSelector('.download-btn:not([disabled])');
+  await doubleClick(page, '.download-btn');
+  await page.waitForFunction(() => window.api.test.downloads().length >= 1 && !window.__app.activeDoc.session.dirty && !document.querySelector('.busy'), null, { timeout: 20000 });
+  await page.waitForTimeout(800);
+  assert.deepEqual(await files(page), ['standard.pdf']);
+  await page.click('.ribbon-tab[data-rtab="convert"]');
+  for (const [cmd, name] of [
+    ['toText', 'standard.txt'],
+    ['toHtml', 'standard.html'],
+    ['toWord', 'standard.docx'],
+  ]) {
+    const had = (await files(page)).length;
+    await page.waitForSelector(`.rb-btn[data-cmd="${cmd}"]:not([disabled])`);
+    await doubleClick(page, `.rb-btn[data-cmd="${cmd}"]`);
+    await page.waitForFunction((n) => window.api.test.downloads().length > n && !document.querySelector('.busy'), had, { timeout: 30000 });
+    await page.waitForTimeout(800);
+    assert.deepEqual((await files(page)).slice(had), [name], cmd);
+  }
+  assert.equal(await quota(page), free - pages, 'the pages were charged once');
+  // Clicking again on purpose still downloads again (and costs nothing).
+  await page.click('.download-btn');
+  await page.waitForFunction(() => window.api.test.downloads().filter((d) => d.name === 'standard.pdf').length === 2, null, { timeout: 20000 });
+  assert.equal(await quota(page), free - pages);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
