@@ -107,11 +107,13 @@ async function render() {
   }
   const st = data.stats;
   const cfg = data.config;
-  const warnings = [];
+  // Settings the server could not use as they are (sample values left in
+  // .env and the like); the same lines are printed when the server starts.
+  const warnings = [...(cfg.warnings || [])];
   if (!cfg.providers.length) warnings.push('Chưa cấu hình phương thức thanh toán nào (BANK_* hoặc PAYPAL_*).');
   if (cfg.providers.includes('test')) warnings.push('PAYMENTS_TEST_MODE đang bật: ai cũng có thể hoàn tất đơn mà không trả tiền. Tắt trước khi chạy thật.');
   if (cfg.providers.includes('bank') && !cfg.sepay) warnings.push('Chuyển khoản chưa có SePay: hãy xác nhận đơn thủ công ở bảng dưới khi nhận được tiền.');
-  if (!cfg.siteUrl) warnings.push('Chưa đặt SITE_URL (cần cho sitemap, liên kết chuẩn và PayPal).');
+  if (!cfg.siteUrl && !warnings.some((w) => w.includes('SITE_URL'))) warnings.push('Chưa đặt SITE_URL (cần cho sitemap, liên kết chuẩn và PayPal).');
 
   const view = h('div', null);
   if (notice) {

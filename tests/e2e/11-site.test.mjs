@@ -346,6 +346,13 @@ test('the admin page confirms a bank transfer by hand', async () => {
   await page.click('.admin-login button[type=submit]');
   await page.waitForSelector('.stat-grid .stat');
   assert.ok((await page.$$('.stat-grid .stat')).length >= 8);
+  // What the server could not use as configured is shown in red (this test
+  // server keeps the sample contact address of .env.example).
+  const notices = await page.$$eval('.notice.err', (els) => els.map((e) => e.textContent));
+  assert.equal(notices.length, 3, notices.join(' | '));
+  assert.match(notices[0], /^CONTACT_EMAIL còn là địa chỉ mẫu \(hotro@example\.com\)/);
+  assert.match(notices[1], /^PAYMENTS_TEST_MODE đang bật/);
+  assert.match(notices[2], /^Chưa đặt SITE_URL/);
   const row = page.locator('table.data tr', { hasText: order.code });
   await row.waitFor();
   await row.locator('button').click();

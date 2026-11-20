@@ -390,7 +390,7 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     // ---- admin
     if (p.startsWith('/api/admin/')) {
       admin(ctx);
-      if (p === '/api/admin/stats' && method === 'GET') return sendJson(res, 200, { stats: billing.stats(), config: { free: config.free, packs: config.packs, providers: config.providers, siteUrl: config.siteUrl, sepay: !!(config.payments.bank.sepayApiKey || config.payments.bank.sepayWebhookSecret), adsense: !!config.ads.adsenseClient } });
+      if (p === '/api/admin/stats' && method === 'GET') return sendJson(res, 200, { stats: billing.stats(), config: { free: config.free, packs: config.packs, providers: config.providers, siteUrl: config.siteUrl, sepay: !!(config.payments.bank.sepayApiKey || config.payments.bank.sepayWebhookSecret), adsense: !!config.ads.adsenseClient, warnings: config.warnings || [] } });
       if (p === '/api/admin/orders' && method === 'GET') {
         const status = ctx.url.searchParams.get('status');
         return sendJson(res, 200, { orders: billing.adminOrders({ status: /^(pending|paid|expired|cancelled)$/.test(status || '') ? status : null, limit: 200 }) });

@@ -88,7 +88,23 @@ describe('admin API', () => {
     assert.ok(stats.usage.all.free >= 5);
     assert.deepEqual(config.providers, ['bank', 'test']);
     assert.equal(config.sepay, true);
+    // The test settings use the holder name of .env.example with a real account number.
+    assert.equal(config.warnings.length, 1);
+    assert.match(config.warnings[0], /^BANK_ACCOUNT_NAME còn là tên mẫu \(NGUYEN VAN A\)/);
     assert.equal(JSON.stringify(r.json).includes('sepay-key-123'), false);
+  });
+
+  test('settings left at their sample values are listed for the admin page', async () => {
+    const other = await startApp({ ADMIN_TOKEN, BANK_CODE: 'MB', BANK_ACCOUNT: '0123456789', CONTACT_EMAIL: 'hotro@example.com' });
+    try {
+      const { config } = (await other.client().get('/api/admin/stats', { headers: auth })).json;
+      assert.deepEqual(config.providers, []);
+      assert.equal(config.warnings.length, 2);
+      assert.match(config.warnings[0], /^BANK_ACCOUNT còn là số tài khoản mẫu/);
+      assert.match(config.warnings[1], /^CONTACT_EMAIL còn là địa chỉ mẫu/);
+    } finally {
+      await other.close();
+    }
   });
 
   test('orders can be listed and filtered', async () => {
