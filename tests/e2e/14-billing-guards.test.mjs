@@ -238,7 +238,8 @@ test('what is edited while the pages are being charged is kept, not replaced by 
     });
     let before = downloadCount(slow, 'standard.pdf');
     await page.click('.download-btn');
-    await inFlight;
+    // (a download that never asks the server must fail this test, not hang it)
+    await Promise.race([inFlight, new Promise((_, reject) => setTimeout(() => reject(new Error('the download did not charge any page within 20 s')), 20000))]);
     // Two more quarter turns of page 1 with the ribbon button.
     await page.click('.rb-btn[data-cmd="rotR"]');
     await page.click('.rb-btn[data-cmd="rotR"]');

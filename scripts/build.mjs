@@ -4,7 +4,7 @@
 //
 //   node scripts/build.mjs          production build (minified, pre-compressed)
 //   node scripts/build.mjs --dev    readable bundles with inline source maps
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -19,6 +19,10 @@ const pdfjsPkg = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', 'pdf
 // The site is served from the root of its domain (see server/).
 const base = '/';
 
+// Oldest browsers the site supports. esbuild lowers syntax for them; it adds
+// no APIs (see tests/e2e/20-browser-support.test.mjs).
+export const TARGETS = ['chrome100', 'edge100', 'firefox100', 'safari15.4'];
+
 const started = Date.now();
 fs.rmSync(outdir, { recursive: true, force: true });
 fs.mkdirSync(path.join(outdir, 'assets'), { recursive: true });
@@ -29,7 +33,13 @@ fs.mkdirSync(path.join(outdir, 'assets'), { recursive: true });
 const pdfjsRoot = path.join(root, 'node_modules', 'pdfjs-dist');
 const pdfjsDir = `assets/pdfjs-${pdfjsPkg.version}`;
 fs.mkdirSync(path.join(outdir, pdfjsDir), { recursive: true });
-fs.copyFileSync(path.join(pdfjsRoot, 'legacy', 'build', 'pdf.worker.min.mjs'), path.join(outdir, pdfjsDir, 'pdf.worker.mjs'));
+// The worker is not part of a bundle, so esbuild never saw it: as shipped by
+// pdf.js it has a class static block, which Safari before 16.4 cannot parse
+// (no PDF would open there at all). It is lowered to the same targets as the
+// editor.
+const workerSource = fs.readFileSync(path.join(pdfjsRoot, 'legacy', 'build', 'pdf.worker.min.mjs'), 'utf8');
+const worker = await transform(workerSource, { target: TARGETS, format: 'esm', minify: !dev, legalComments: 'none' });
+fs.writeFileSync(path.join(outdir, pdfjsDir, 'pdf.worker.mjs'), worker.code);
 for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
   const src = path.join(pdfjsRoot, dir);
   if (fs.existsSync(src)) fs.cpSync(src, path.join(outdir, pdfjsDir, dir), { recursive: true });
@@ -62,7 +72,7 @@ const result = await build({
   publicPath: base,
   format: 'esm',
   splitting: true,
-  target: ['chrome100', 'edge100', 'firefox100', 'safari15.4'],
+  target: TARGETS,
   sourcemap: dev ? 'inline' : false,
   minify: !dev,
   legalComments: 'none',
