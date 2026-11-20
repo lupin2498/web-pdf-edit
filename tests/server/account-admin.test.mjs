@@ -91,7 +91,7 @@ describe('admin API', () => {
     // The test settings use the holder name of .env.example with a real account number.
     assert.equal(config.warnings.length, 1);
     assert.match(config.warnings[0], /^BANK_ACCOUNT_NAME còn là tên mẫu \(NGUYEN VAN A\)/);
-    assert.equal(JSON.stringify(r.json).includes('sepay-key-123'), false);
+    assert.equal(JSON.stringify(r.json).includes('sepay-key-1234567'), false);
   });
 
   test('settings left at their sample values are listed for the admin page', async () => {
@@ -175,7 +175,7 @@ describe('admin API', () => {
   test('payments that need attention', async () => {
     const r = await srv.client().request('POST', '/api/pay/sepay/webhook', {
       body: JSON.stringify({ id: 777, transferType: 'in', transferAmount: 5000, content: 'no code here', accountNumber: '1903456789012' }),
-      headers: { 'content-type': 'application/json', authorization: 'Apikey sepay-key-123' },
+      headers: { 'content-type': 'application/json', authorization: 'Apikey sepay-key-1234567' },
     });
     assert.equal(r.json.status, 'not_found');
     const list = (await srv.client().get('/api/admin/payments?attention=1', { headers: auth })).json.payments;

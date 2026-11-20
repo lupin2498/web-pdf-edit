@@ -137,6 +137,9 @@ export function loadConfig(env = process.env) {
   // ---- PayPal
   const paypalEnv = /^(sandbox|test)$/i.test(env.PAYPAL_ENV || '') ? 'sandbox' : 'live';
   const paypalEnabled = !!(env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET);
+  // Whoever guesses the key can report transfers that never happened.
+  const sepayKey = String(env.SEPAY_API_KEY || '').trim();
+  if (sepayKey && sepayKey.length < 16) warnings.push(`SEPAY_API_KEY chỉ có ${sepayKey.length} ký tự nên dễ bị dò ra (ai biết khóa này đều báo được "đã nhận tiền"). Đặt một chuỗi ngẫu nhiên từ 16 ký tự, ví dụ tạo bằng "openssl rand -hex 24", ở cả SePay và .env.`);
   if (!paypalEnabled && (env.PAYPAL_CLIENT_ID || env.PAYPAL_CLIENT_SECRET)) warnings.push('PayPal cần cả PAYPAL_CLIENT_ID và PAYPAL_CLIENT_SECRET: mới có một trong hai nên PayPal đang TẮT.');
 
   // ---- ads

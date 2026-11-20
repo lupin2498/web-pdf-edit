@@ -7,7 +7,7 @@ import path from 'node:path';
 import { loadConfig } from '../../server/config.mjs';
 import { createApp } from '../../server/app.mjs';
 
-export const BANK_ENV = { BANK_CODE: 'MB', BANK_ACCOUNT: '1903456789012', BANK_ACCOUNT_NAME: 'Nguyen Van A', SEPAY_API_KEY: 'sepay-key-123' };
+export const BANK_ENV = { BANK_CODE: 'MB', BANK_ACCOUNT: '1903456789012', BANK_ACCOUNT_NAME: 'Nguyen Van A', SEPAY_API_KEY: 'sepay-key-1234567' };
 export const ADMIN_TOKEN = 'admin-token-123456';
 
 /** A minimal built site so that static serving can be tested without a build. */

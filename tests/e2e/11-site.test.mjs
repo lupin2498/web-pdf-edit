@@ -11,7 +11,7 @@ const PACKS = JSON.stringify([
   { id: 's50', pages: 50, vnd: 20000, usd: 2.99, popular: true },
 ]);
 const ADMIN = 'admin-token-123456';
-const ENV = { FREE_PAGES: '7', PACKS, ADMIN_TOKEN: ADMIN, CONTACT_EMAIL: 'hotro@example.com', BANK_CODE: 'MB', BANK_ACCOUNT: '1903456789012', SEPAY_API_KEY: 'k-123456' };
+const ENV = { FREE_PAGES: '7', PACKS, ADMIN_TOKEN: ADMIN, CONTACT_EMAIL: 'hotro@example.com', BANK_CODE: 'MB', BANK_ACCOUNT: '1903456789012', SEPAY_API_KEY: 'k-1234567890123456' };
 const PDF = path.join(FIXTURES, 'standard.pdf');
 const PDF2 = path.join(FIXTURES, 'ten-pages.pdf');
 const PNG = path.join(ROOT, 'tests', 'fixtures', 'sample.png');

@@ -134,6 +134,9 @@ describe('loadConfig', () => {
     assert.match(loadConfig({ BANK_CODE: 'MB', BANK_ACCOUNT: '' }).warnings.join('\n'), /^Đã có BANK_CODE nhưng chưa có BANK_ACCOUNT.*đang TẮT/);
     assert.match(loadConfig({ PAYPAL_CLIENT_ID: 'a' }).warnings.join('\n'), /^PayPal cần cả PAYPAL_CLIENT_ID và PAYPAL_CLIENT_SECRET/);
     assert.match(loadConfig({ PAYPAL_CLIENT_SECRET: 'b' }).warnings.join('\n'), /^PayPal cần cả/);
+    // A short SePay key can be guessed; whoever has it can report transfers.
+    assert.match(loadConfig({ ...BANK_ENV, SEPAY_API_KEY: 'abc123' }).warnings.join('\n'), /SEPAY_API_KEY chỉ có 6 ký tự nên dễ bị dò ra.*openssl rand -hex 24/);
+    assert.equal(loadConfig({ ...BANK_ENV, SEPAY_API_KEY: 'a'.repeat(16) }).warnings.some((w) => /SEPAY_API_KEY/.test(w)), false);
     // The empty lines of .env.example are not a half-filled setting.
     assert.deepEqual(loadConfig({ BANK_CODE: '', BANK_ACCOUNT: '', BANK_ACCOUNT_NAME: '', PAYPAL_CLIENT_ID: '', PAYPAL_CLIENT_SECRET: '' }).warnings, []);
   });
@@ -189,7 +192,7 @@ describe('publicConfig', () => {
     const c = loadConfig({ ...BANK_ENV, SEPAY_WEBHOOK_SECRET: 'whsec-123', PAYPAL_CLIENT_ID: 'cid-123', PAYPAL_CLIENT_SECRET: 'secret-123', ADMIN_TOKEN: 'admin-123456789', SESSION_SECRET: 'sess-123', CONTACT_EMAIL: 'help@example.com' });
     const p = publicConfig(c);
     const text = JSON.stringify(p);
-    for (const s of ['sepay-key-123', 'whsec-123', 'cid-123', 'secret-123', 'admin-123456789', 'sess-123']) assert.equal(text.includes(s), false, s);
+    for (const s of ['sepay-key-1234567', 'whsec-123', 'cid-123', 'secret-123', 'admin-123456789', 'sess-123']) assert.equal(text.includes(s), false, s);
     assert.deepEqual(p.bank, { bankName: 'MB Bank', bankCode: 'MB', account: '1903456789012', accountName: 'NGUYEN VAN A' });
     assert.deepEqual(p.paypal, { env: 'live' });
     assert.deepEqual(p.free, { pages: 5, resetDays: 0 });

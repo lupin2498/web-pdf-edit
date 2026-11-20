@@ -25,7 +25,7 @@ function tx({ id = ++txSeq, content, amount, type = 'in', account = '19034567890
 const hook = (srv, body, headers = {}) =>
   srv.client().request('POST', '/api/pay/sepay/webhook', {
     body: typeof body === 'string' ? body : JSON.stringify(body),
-    headers: { 'content-type': 'application/json', authorization: 'Apikey sepay-key-123', ...headers },
+    headers: { 'content-type': 'application/json', authorization: 'Apikey sepay-key-1234567', ...headers },
   });
 
 async function bankOrder(srv, packId = 'p100') {
@@ -46,7 +46,7 @@ describe('SePay webhook with an API key', () => {
 
   test('requests without the right key are refused', async () => {
     const body = tx({ content: 'x', amount: 1000 });
-    for (const authorization of [undefined, '', 'Apikey wrong', 'sepay-key-1234', 'Basic sepay-key-123']) {
+    for (const authorization of [undefined, '', 'Apikey wrong', 'sepay-key-1234', 'Basic sepay-key-1234567']) {
       const headers = authorization === undefined ? { authorization: '' } : { authorization };
       const r = await hook(srv, body, headers);
       assert.equal(r.status, 401, String(authorization));
@@ -55,7 +55,7 @@ describe('SePay webhook with an API key', () => {
   });
 
   test('the key is accepted with the documented prefixes', async () => {
-    for (const authorization of ['Apikey sepay-key-123', 'apikey sepay-key-123', 'Bearer Apikey sepay-key-123', 'Bearer sepay-key-123']) {
+    for (const authorization of ['Apikey sepay-key-1234567', 'apikey sepay-key-1234567', 'Bearer Apikey sepay-key-1234567', 'Bearer sepay-key-1234567']) {
       const r = await hook(srv, tx({ content: 'no code', amount: 1000 }), { authorization });
       assert.equal(r.status, 200, authorization);
       assert.equal(r.json.success, true);
@@ -80,7 +80,7 @@ describe('SePay webhook with an API key', () => {
     const { c, order } = await bankOrder(srv);
     const r = await srv.client().request('POST', '/api/pay/sepay/webhook/', {
       body: JSON.stringify(tx({ content: order.code, amount: 39000 })),
-      headers: { 'content-type': 'application/json', authorization: 'Apikey sepay-key-123' },
+      headers: { 'content-type': 'application/json', authorization: 'Apikey sepay-key-1234567' },
     });
     assert.equal(r.status, 200);
     assert.deepEqual(r.json, { success: true, status: 'paid' });
@@ -237,7 +237,7 @@ describe('SePay webhook with an HMAC signature', () => {
     const future = String(Math.floor(clock() / 1000) + 6 * 60);
     assert.equal((await signed(raw, future)).status, 401);
     assert.equal((await signed(raw, 'abc', sign(raw, 'abc'))).status, 401);
-    const withKey = await hook(srv, raw, { authorization: 'Apikey sepay-key-123' });
+    const withKey = await hook(srv, raw, { authorization: 'Apikey sepay-key-1234567' });
     assert.equal(withKey.status, 401);
   });
 });
