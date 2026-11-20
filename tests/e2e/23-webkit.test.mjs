@@ -46,8 +46,24 @@ async function wd(method, pathname, body) {
 const run = (script, args = []) => wd('POST', `/session/${sid}/execute/sync`, { script, args });
 const runAsync = (script, args = []) => wd('POST', `/session/${sid}/execute/async`, { script, args });
 const find = async (css) => Object.values(await wd('POST', `/session/${sid}/element`, { using: 'css selector', value: css }))[0];
-/** A real click, as WebDriver does it (scrolls into view, checks that nothing covers the element). */
-const click = async (css) => wd('POST', `/session/${sid}/element/${await find(css)}/click`, {});
+/**
+ * A real click, as WebDriver does it (scrolls into view, checks that nothing
+ * covers the element). The ribbon is redrawn whenever the document or the
+ * allowance changes, so an element found a moment ago may have been replaced
+ * by its twin: it is then looked up again (a few times, and it says so), as
+ * Playwright does on its own.
+ */
+const click = async (css) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await wd('POST', `/session/${sid}/element/${await find(css)}/click`, {});
+    } catch (e) {
+      if (attempt >= 3 || !/stale element reference/.test(e.message)) throw e;
+      console.warn(`WebKit: ${css} was redrawn between lookup and click; looking it up again (${attempt})`);
+      await sleep(100);
+    }
+  }
+};
 async function until(script, timeout = 60000, what = script) {
   const start = Date.now();
   for (;;) {
