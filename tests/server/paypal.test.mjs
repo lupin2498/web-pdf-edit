@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { startApp, BANK_ENV, me } from './helpers.mjs';
 
 const API = 'https://api-m.sandbox.paypal.com';
-const PAYPAL_ENV = { PAYPAL_CLIENT_ID: 'client-id', PAYPAL_CLIENT_SECRET: 'client-secret', PAYPAL_ENV: 'sandbox', SITE_URL: 'https://pdf.example.com' };
+const PAYPAL_ENV = { PAYPAL_CLIENT_ID: 'client-id', PAYPAL_CLIENT_SECRET: 'client-secret', PAYPAL_ENV: 'sandbox', SITE_URL: 'https://pdf.mysite.test' };
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -113,8 +113,8 @@ describe('PayPal', () => {
     assert.equal(unit.custom_id, order.id);
     assert.equal(unit.reference_id, order.code);
     const ctx = sent.payment_source.paypal.experience_context;
-    assert.equal(ctx.return_url, 'https://pdf.example.com/api/pay/paypal/return');
-    assert.equal(ctx.cancel_url, 'https://pdf.example.com/api/pay/paypal/cancel');
+    assert.equal(ctx.return_url, 'https://pdf.mysite.test/api/pay/paypal/return');
+    assert.equal(ctx.cancel_url, 'https://pdf.mysite.test/api/pay/paypal/cancel');
     assert.equal(ctx.shipping_preference, 'NO_SHIPPING');
     const tokenCall = pp.calls.find((x) => x.url.endsWith('/v1/oauth2/token'));
     assert.equal(tokenCall.headers.Authorization, `Basic ${Buffer.from('client-id:client-secret').toString('base64')}`);

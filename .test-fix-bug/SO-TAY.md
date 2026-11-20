@@ -48,7 +48,12 @@
 - [ ] Đề xuất cho chủ dự án (quyết định kinh doanh, chưa làm): giới hạn trang miễn phí theo IP mặc định 100/ngày cho phép mở cửa sổ ẩn danh để lấy thêm trang; chuyển khoản thiếu rồi bù không tự cộng dồn; chuyển thừa không được đánh dấu cần xem; tìm kiếm không dấu; hướng dẫn mở bằng Chrome/Safari khi chạy trong Zalo/Messenger; chính sách bảo mật nói "nếu bạn bật" ghi nhớ tệp gần đây trong khi tùy chọn bật sẵn, chưa nhắc Google Analytics và nội dung chuyển khoản lưu kèm đơn; webhook PayPal cho capture `PENDING`.
 
 ## Ghi nhanh
-- (trống)
+- [2026-11-20] Máy cloud: `apt-get update` + `apt-get install -y caddy sqlite3` chạy được (Caddy 2.6.2, đúng bản của Ubuntu 24.04). Docker daemon bật tay được: `nohup dockerd > <scratchpad>/dockerd.log 2>&1 &` (nhớ tắt cuối phiên); `docker pull` qua proxy được, nhưng `docker build` có bước `npm ci` thì không (container build không có CA của proxy) → dựng image chỉ gồm tầng runtime của Dockerfile từ `dist/` build sẵn (`-f <scratchpad>/Dockerfile.runtime`, kèm `.dockerignore` riêng không loại `dist`).
+- [2026-11-20] systemd thật để thử unit, `systemctl status`, journal, cron: image `ubuntu:24.04` + `systemd systemd-sysv cron caddy sqlite3`, chạy `docker run -d --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock -v /opt/node22:/opt/node22:ro <image>` (CMD `/sbin/init`); Node gắn từ máy ngoài, `node_modules` chép bằng tar (container không có mạng cho npm).
+- [2026-11-20] Thử qua reverse proxy: Caddyfile của hướng dẫn + `tls internal`, tên miền thử ghi vào `/etc/hosts`; curl phải có `--noproxy '*' -k` (không thì đi qua proxy của phiên và bị 403), Chromium của Playwright cần `args: ['--no-proxy-server']` và `ignoreHTTPSErrors`. IP nguồn khác: `curl --interface 127.0.0.2`.
+- [2026-11-20] Proxy của phiên chặn `deb.nodesource.com`, `developer.paypal.com`, `docs.sepay.vn`, `sepay.vn` (403): không kiểm được lệnh cài Node của hướng dẫn và tài liệu SePay/PayPal bằng curl.
+- [2026-11-20] Repo GitHub đang riêng tư và nhánh mặc định là `ccr-27255c8e-9intxm` (bản trước đợt 1): `git clone` trên máy chủ cần token; mã đã sửa nằm ở `ccr-fb72b1a3-sbp81b`.
+- [2026-11-20] Test chạy máy chủ như tiến trình con (`tests/server/deploy.test.mjs`): khi bộ test chạy bằng root (máy cloud), tiến trình con chạy bằng uid 65534 để quyền tệp có ý nghĩa; trên CI (không phải root) chạy bằng chính người dùng đó. SQLite tạo `-wal`/`-shm` với quyền của tệp chính: sửa quyền phải làm cho cả thư mục.
 
 ## Nhật ký
 - 2026-11-19 (tiếp) | nhánh ccr-fb72b1a3-sbp81b | phạm vi: SEO/trang công khai, Docker, cấu hình, vòng đời, biểu mẫu, ảnh trong PDF, giới hạn canvas iOS, thanh toán hết hạn | unit 56, API 134, e2e 148 | sửa thêm 7 lỗi (2 cao) + 1 test cấu trúc trang | 0 lần đỏ do môi trường | ~1 giờ

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { startApp, fakeClock, BANK_ENV, me, MINUTE } from './helpers.mjs';
 
 let txSeq = 1000;
-function tx({ id = ++txSeq, content, amount, type = 'in', account = '0123456789', subAccount = null, code = null } = {}) {
+function tx({ id = ++txSeq, content, amount, type = 'in', account = '1903456789012', subAccount = null, code = null } = {}) {
   return {
     id,
     gateway: 'MBBank',
@@ -194,7 +194,7 @@ describe('SePay webhook with a virtual account', () => {
 
   test('the virtual account number is reported as subAccount', async () => {
     const { c, order } = await bankOrder(srv, 'p20');
-    const r = await hook(srv, tx({ content: order.code, amount: 10000, account: '0123456789', subAccount: 'VQRQ123456' }));
+    const r = await hook(srv, tx({ content: order.code, amount: 10000, account: '1903456789012', subAccount: 'VQRQ123456' }));
     assert.equal(r.json.status, 'paid');
     assert.equal((await me(c)).credits, 20);
   });

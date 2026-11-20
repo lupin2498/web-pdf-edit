@@ -129,7 +129,7 @@ describe('session cookie', () => {
 
 describe('secure cookies', () => {
   test('when SITE_URL is https', async () => {
-    const srv = await startApp({ SITE_URL: 'https://pdf.example.com' });
+    const srv = await startApp({ SITE_URL: 'https://pdf.mysite.test' });
     try {
       const r = await srv.client().get('/api/me');
       assert.match(r.setCookies[0], /; Secure/);

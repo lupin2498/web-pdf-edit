@@ -30,7 +30,7 @@ describe('bank transfer orders', () => {
     assert.equal(pay.type, 'bank');
     assert.equal(pay.bankName, 'MB Bank');
     assert.equal(pay.bankCode, 'MB');
-    assert.equal(pay.account, '0123456789');
+    assert.equal(pay.account, '1903456789012');
     assert.equal(pay.accountName, 'NGUYEN VAN A');
     assert.equal(pay.amount, 39000);
     assert.equal(pay.content, order.code);
@@ -50,7 +50,7 @@ describe('bank transfer orders', () => {
     assert.equal(merchant['02'], 'QRIBFTTA');
     const beneficiary = parseTlv(merchant['01']);
     assert.equal(beneficiary['00'], '970422');
-    assert.equal(beneficiary['01'], '0123456789');
+    assert.equal(beneficiary['01'], '1903456789012');
     assert.equal(parseTlv(t['62'])['08'], order.code);
   });
 

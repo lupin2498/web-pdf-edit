@@ -8,7 +8,7 @@ import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, devices
 let server;
 before(async () => {
   await ensureFixtures();
-  server = await startServer({ PAYMENTS_TEST_MODE: '1', BANK_CODE: 'MB', BANK_ACCOUNT: '0123456789', ADMIN_TOKEN: 'admin-token-123456' });
+  server = await startServer({ PAYMENTS_TEST_MODE: '1', BANK_CODE: 'MB', BANK_ACCOUNT: '1903456789012', ADMIN_TOKEN: 'admin-token-123456' });
 });
 after(async () => {
   await server?.close();

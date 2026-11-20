@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadConfig, publicConfig, loadEnvFile, DEFAULT_PACKS } from '../../server/config.mjs';
+import { loadConfig, publicConfig, loadEnvFile, ConfigError, DEFAULT_PACKS } from '../../server/config.mjs';
 import { findBank } from '../../server/payments/banks.mjs';
 import { BANK_ENV } from './helpers.mjs';
 
@@ -45,20 +45,20 @@ describe('loadConfig', () => {
 
   test('invalid packs are reported', () => {
     for (const [packs, re] of [
-      ['{not json', /PACKS is not valid JSON/],
-      ['{}', /non-empty JSON array/],
-      ['[]', /non-empty JSON array/],
-      [JSON.stringify([{ id: 'a', pages: 10, vnd: 1 }, { id: 'a', pages: 20, vnd: 2 }]), /duplicate id/],
-      [JSON.stringify([{ id: 'bad id', pages: 10, vnd: 1 }]), /invalid or duplicate id/],
-      [JSON.stringify([{ id: 'a', pages: 0, vnd: 1 }]), /pages must be a positive integer/],
-      [JSON.stringify([{ id: 'a', pages: 10 }]), /needs a price/],
+      ['{not json', /PACKS không phải JSON hợp lệ/],
+      ['{}', /PACKS phải là một mảng JSON/],
+      ['[]', /PACKS phải là một mảng JSON/],
+      [JSON.stringify([{ id: 'a', pages: 10, vnd: 1 }, { id: 'a', pages: 20, vnd: 2 }]), /PACKS, gói thứ 2: "id" không hợp lệ hoặc bị trùng/],
+      [JSON.stringify([{ id: 'bad id', pages: 10, vnd: 1 }]), /PACKS, gói thứ 1: "id" không hợp lệ hoặc bị trùng/],
+      [JSON.stringify([{ id: 'a', pages: 0, vnd: 1 }]), /PACKS, gói thứ 1: "pages" phải là số nguyên dương/],
+      [JSON.stringify([{ id: 'a', pages: 10 }]), /PACKS, gói thứ 1: cần có giá/],
     ]) {
       assert.throws(() => loadConfig({ PACKS: packs }), re, packs);
     }
   });
 
   test('ad settings are validated', () => {
-    assert.throws(() => loadConfig({ ADSENSE_CLIENT: 'pub-123' }), /ADSENSE_CLIENT/);
+    assert.throws(() => loadConfig({ ADSENSE_CLIENT: 'pub-123' }), /ADSENSE_CLIENT phải có dạng ca-pub-/);
     assert.throws(() => loadConfig({ ADSENSE_CLIENT: 'ca-pub-1234567890', ADSENSE_SLOT_APP_HOME: 'abc' }), /ADSENSE_SLOT_APP_HOME/);
     const c = loadConfig({ ADSENSE_CLIENT: 'ca-pub-1234567890', ADSENSE_SLOT_LANDING_TOP: '1234567', ADS_HTML_APP_SIDE: '<b>ad</b>', ADS_HOUSE: 'false', ADS_HIDE_FOR_PAID: '0' });
     assert.deepEqual(c.ads.slots, { landing_top: '1234567' });
@@ -70,7 +70,7 @@ describe('loadConfig', () => {
   });
 
   test('bank settings', () => {
-    assert.throws(() => loadConfig({ BANK_CODE: 'NOPE', BANK_ACCOUNT: '123456' }), /Unknown bank "NOPE"/);
+    assert.throws(() => loadConfig({ BANK_CODE: 'NOPE', BANK_ACCOUNT: '123456' }), /BANK_CODE "NOPE" không có trong danh sách ngân hàng.*VCB/);
     assert.throws(() => loadConfig({ BANK_CODE: 'VCB', BANK_ACCOUNT: '12-34' }), /BANK_ACCOUNT/);
     // Longer numbers do not fit in a VietQR code.
     assert.throws(() => loadConfig({ BANK_CODE: 'VCB', BANK_ACCOUNT: '1'.repeat(20) }), /BANK_ACCOUNT/);
@@ -99,37 +99,83 @@ describe('loadConfig', () => {
     assert.equal(loadConfig({ PAYPAL_CLIENT_ID: 'a', PAYPAL_CLIENT_SECRET: 'b', PAYPAL_ENV: 'Sandbox' }).payments.paypal.apiBase, 'https://api-m.sandbox.paypal.com');
   });
 
-  test('sample values of .env.example are refused in production', () => {
+  test('sample values of .env.example are never used; the server starts and says what to fill in', () => {
     const sample = { BANK_CODE: 'MB', BANK_ACCOUNT: '0123456789', BANK_ACCOUNT_NAME: 'NGUYEN VAN A', SITE_URL: 'https://pdf.example.com', CONTACT_EMAIL: 'hotro@example.com' };
-    assert.throws(() => loadConfig({ ...sample, NODE_ENV: 'production' }), /BANK_ACCOUNT and SITE_URL still have the sample value/);
-    assert.throws(() => loadConfig({ ...sample, SITE_URL: 'https://pdf.mysite.vn', NODE_ENV: 'production' }), /BANK_ACCOUNT still has the sample value/);
-    assert.throws(() => loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', NODE_ENV: 'production' }), /SITE_URL still has the sample value/);
+    for (const mode of [{ NODE_ENV: 'production' }, {}]) {
+      // No buyer is shown the sample account: bank transfers are off.
+      const c = loadConfig({ ...sample, ...mode });
+      assert.deepEqual(c.providers, [], JSON.stringify(mode));
+      assert.equal(c.payments.bank.enabled, false);
+      assert.equal(c.payments.bank.account, '');
+      assert.equal(publicConfig(c).bank, null);
+      assert.equal(JSON.stringify(publicConfig(c)).includes('0123456789'), false);
+      // Pages do not point to example.com.
+      assert.equal(c.siteUrl, '');
+      assert.equal(c.warnings.length, 3);
+      assert.match(c.warnings[0], /^SITE_URL còn là địa chỉ mẫu \(pdf\.example\.com\)/);
+      assert.match(c.warnings[1], /^BANK_ACCOUNT còn là số tài khoản mẫu \(0123456789\): thanh toán chuyển khoản đang TẮT/);
+      assert.match(c.warnings[2], /^CONTACT_EMAIL còn là địa chỉ mẫu \(hotro@example\.com\)/);
+    }
+    // The real account with the sample holder name works, with a reminder.
     const real = loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', SITE_URL: 'https://pdf.mysite.vn', NODE_ENV: 'production' });
-    assert.deepEqual(real.warnings, ['CONTACT_EMAIL is still the sample address of .env.example', 'BANK_ACCOUNT_NAME is still the sample name of .env.example']);
+    assert.deepEqual(real.providers, ['bank']);
+    assert.equal(real.siteUrl, 'https://pdf.mysite.vn');
+    assert.equal(real.warnings.length, 2);
+    assert.match(real.warnings[0], /^CONTACT_EMAIL còn là địa chỉ mẫu/);
+    assert.match(real.warnings[1], /^BANK_ACCOUNT_NAME còn là tên mẫu \(NGUYEN VAN A\)/);
     assert.deepEqual(loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', BANK_ACCOUNT_NAME: 'TRAN THI B', SITE_URL: 'https://pdf.mysite.vn', CONTACT_EMAIL: 'hotro@mysite.vn', NODE_ENV: 'production' }).warnings, []);
     // SITE_URL left out: relative page addresses and PayPal returns that follow the Host header.
-    assert.match(loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', BANK_ACCOUNT_NAME: 'TRAN THI B', SITE_URL: '', CONTACT_EMAIL: 'hotro@mysite.vn', NODE_ENV: 'production' }).warnings.join('\n'), /^SITE_URL is not set/);
-    // Outside production (tests, trying it out) the samples are fine.
-    assert.equal(loadConfig(sample).payments.bank.account, '0123456789');
+    assert.match(loadConfig({ ...sample, BANK_ACCOUNT: '1903456789012', BANK_ACCOUNT_NAME: 'TRAN THI B', SITE_URL: '', CONTACT_EMAIL: 'hotro@mysite.vn', NODE_ENV: 'production' }).warnings.join('\n'), /^Chưa đặt SITE_URL/);
+    assert.deepEqual(loadConfig({ SITE_URL: '' }).warnings, []);
+  });
+
+  test('half-filled payment settings are reported', () => {
+    assert.match(loadConfig({ BANK_ACCOUNT: '1903456789012' }).warnings.join('\n'), /^Đã có BANK_ACCOUNT nhưng chưa có BANK_CODE.*đang TẮT/);
+    assert.match(loadConfig({ BANK_CODE: 'MB', BANK_ACCOUNT: '' }).warnings.join('\n'), /^Đã có BANK_CODE nhưng chưa có BANK_ACCOUNT.*đang TẮT/);
+    assert.match(loadConfig({ PAYPAL_CLIENT_ID: 'a' }).warnings.join('\n'), /^PayPal cần cả PAYPAL_CLIENT_ID và PAYPAL_CLIENT_SECRET/);
+    assert.match(loadConfig({ PAYPAL_CLIENT_SECRET: 'b' }).warnings.join('\n'), /^PayPal cần cả/);
+    // The empty lines of .env.example are not a half-filled setting.
+    assert.deepEqual(loadConfig({ BANK_CODE: '', BANK_ACCOUNT: '', BANK_ACCOUNT_NAME: '', PAYPAL_CLIENT_ID: '', PAYPAL_CLIENT_SECRET: '' }).warnings, []);
+  });
+
+  test('settings the server cannot work with are ConfigErrors that name the variable', () => {
+    for (const env of [
+      { TRUST_PROXY: 'x' },
+      { SITE_URL: 'https://a b' },
+      { SITE_URL: 'https://a.vn/x' },
+      { PACKS: '{' },
+      { PACKS: '[]' },
+      { PACKS: '[{"id":"a","pages":0,"vnd":1}]' },
+      { PACKS: '[null]' },
+      { PACKS: '[20]' },
+      { BANK_CODE: 'NOPE' },
+      { BANK_CODE: 'MB', BANK_ACCOUNT: '1-2' },
+      { ADSENSE_CLIENT: 'x' },
+      { ADSENSE_CLIENT: 'ca-pub-1234567890', ADSENSE_SLOT_APP_HOME: 'abc' },
+      { PAYMENTS_TEST_MODE: '1', NODE_ENV: 'production' },
+    ]) {
+      const name = Object.keys(env).filter((k) => k !== 'NODE_ENV').pop();
+      assert.throws(() => loadConfig(env), (e) => e instanceof ConfigError && e.message.startsWith(name), JSON.stringify(env));
+    }
   });
 
   test('test payments are refused in production', () => {
-    assert.throws(() => loadConfig({ ...BANK_ENV, PAYMENTS_TEST_MODE: '1', NODE_ENV: 'production' }), /PAYMENTS_TEST_MODE.*NODE_ENV=production/);
-    assert.deepEqual(loadConfig({ ...BANK_ENV, BANK_ACCOUNT: '1903456789012', PAYMENTS_TEST_MODE: '0', NODE_ENV: 'production' }).providers, ['bank']);
+    assert.throws(() => loadConfig({ ...BANK_ENV, PAYMENTS_TEST_MODE: '1', NODE_ENV: 'production' }), /PAYMENTS_TEST_MODE đang bật.*NODE_ENV=production.*Xóa dòng PAYMENTS_TEST_MODE/);
+    assert.deepEqual(loadConfig({ ...BANK_ENV, PAYMENTS_TEST_MODE: '0', NODE_ENV: 'production' }).providers, ['bank']);
     assert.deepEqual(loadConfig({ PAYMENTS_TEST_MODE: '1', NODE_ENV: 'development' }).providers, ['test']);
   });
 
   test('SITE_URL', () => {
-    assert.equal(loadConfig({ SITE_URL: 'pdf.example.com/' }).siteUrl, 'https://pdf.example.com');
+    assert.equal(loadConfig({ SITE_URL: 'pdf.mysite.vn/' }).siteUrl, 'https://pdf.mysite.vn');
     assert.equal(loadConfig({ SITE_URL: 'http://localhost:3000' }).siteUrl, 'http://localhost:3000');
-    assert.equal(loadConfig({ SITE_URL: 'HTTPS://PDF.Example.com' }).siteUrl, 'https://pdf.example.com');
-    assert.throws(() => loadConfig({ SITE_URL: 'https://example.com/pdf' }), /SITE_URL must be just the scheme and host/);
-    assert.throws(() => loadConfig({ SITE_URL: 'https://exa mple.com' }), /SITE_URL is not a valid URL/);
+    assert.equal(loadConfig({ SITE_URL: 'HTTPS://PDF.MySite.vn' }).siteUrl, 'https://pdf.mysite.vn');
+    assert.throws(() => loadConfig({ SITE_URL: 'https://mysite.vn/pdf' }), /SITE_URL chỉ gồm giao thức và tên miền.*https:\/\/mysite\.vn\/pdf/);
+    assert.throws(() => loadConfig({ SITE_URL: 'https://my site.vn' }), /SITE_URL không phải địa chỉ hợp lệ/);
   });
 
   test('TRUST_PROXY', () => {
     for (const [v, want] of [['', 0], ['0', 0], ['false', 0], ['true', 1], ['1', 1], ['2', 2], ['Cloudflare', 'cloudflare']]) assert.equal(loadConfig({ TRUST_PROXY: v }).trustProxy, want, v);
-    assert.throws(() => loadConfig({ TRUST_PROXY: '10.0.0.1' }), /TRUST_PROXY/);
+    assert.throws(() => loadConfig({ TRUST_PROXY: '10.0.0.1' }), /TRUST_PROXY phải là 0, số reverse proxy.*"10\.0\.0\.1"/);
   });
 
   test('DATA_DIR', () => {
@@ -144,7 +190,7 @@ describe('publicConfig', () => {
     const p = publicConfig(c);
     const text = JSON.stringify(p);
     for (const s of ['sepay-key-123', 'whsec-123', 'cid-123', 'secret-123', 'admin-123456789', 'sess-123']) assert.equal(text.includes(s), false, s);
-    assert.deepEqual(p.bank, { bankName: 'MB Bank', bankCode: 'MB', account: '0123456789', accountName: 'NGUYEN VAN A' });
+    assert.deepEqual(p.bank, { bankName: 'MB Bank', bankCode: 'MB', account: '1903456789012', accountName: 'NGUYEN VAN A' });
     assert.deepEqual(p.paypal, { env: 'live' });
     assert.deepEqual(p.free, { pages: 5, resetDays: 0 });
     assert.equal(p.contactEmail, 'help@example.com');

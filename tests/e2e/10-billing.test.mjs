@@ -33,7 +33,7 @@ const ENV = {
   FREE_IP_DAILY_PAGES: '0',
   PAYMENTS_TEST_MODE: '1',
   BANK_CODE: 'MB',
-  BANK_ACCOUNT: '0123456789',
+  BANK_ACCOUNT: '1903456789012',
   BANK_ACCOUNT_NAME: 'Nguyen Van A',
   SEPAY_API_KEY: SEPAY_KEY,
 };
@@ -212,10 +212,10 @@ test('a bank transfer reported by SePay completes the order in the open dialog',
   const code = (await page.textContent(`${paywall} .pw-row.code .pw-row-value`)).trim();
   assert.match(code, /^PE[A-Z0-9]{8}$/);
   const payload = await page.getAttribute(`${paywall} .pw-qr`, 'data-payload');
-  assert.ok(payload.includes(code) && payload.includes('0123456789') && payload.includes('970422'), payload);
+  assert.ok(payload.includes(code) && payload.includes('1903456789012') && payload.includes('970422'), payload);
   const res = await sepayWebhook(
     server,
-    { id: 92704, gateway: 'MBBank', transactionDate: '2026-11-12 10:00:00', accountNumber: '0123456789', code: null, content: `MBVCB.3278907687 ${code.slice(0, 5).toLowerCase()}-${code.slice(5)} chuyen tien`, transferType: 'in', transferAmount: 39000, accumulated: 1000000, subAccount: null, referenceCode: 'FT123', description: '' },
+    { id: 92704, gateway: 'MBBank', transactionDate: '2026-11-12 10:00:00', accountNumber: '1903456789012', code: null, content: `MBVCB.3278907687 ${code.slice(0, 5).toLowerCase()}-${code.slice(5)} chuyen tien`, transferType: 'in', transferAmount: 39000, accumulated: 1000000, subAccount: null, referenceCode: 'FT123', description: '' },
     SEPAY_KEY,
   );
   assert.equal(res.status, 200);
@@ -246,7 +246,7 @@ test('a transfer that reaches the bank after the order ran out still completes i
     assert.match(await page.textContent(`${paywall} .pw-status`), /đừng chuyển lại/);
     const res = await sepayWebhook(
       srv,
-      { id: 92800, gateway: 'MBBank', transactionDate: '2026-11-12 11:01:00', accountNumber: '0123456789', code: null, content: `${code} chuyen tien`, transferType: 'in', transferAmount: 39000, accumulated: 1000000, subAccount: null, referenceCode: 'FT124', description: '' },
+      { id: 92800, gateway: 'MBBank', transactionDate: '2026-11-12 11:01:00', accountNumber: '1903456789012', code: null, content: `${code} chuyen tien`, transferType: 'in', transferAmount: 39000, accumulated: 1000000, subAccount: null, referenceCode: 'FT124', description: '' },
       SEPAY_KEY,
     );
     assert.equal(res.status, 200);

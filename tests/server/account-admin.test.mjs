@@ -158,7 +158,7 @@ describe('admin API', () => {
 
   test('payments that need attention', async () => {
     const r = await srv.client().request('POST', '/api/pay/sepay/webhook', {
-      body: JSON.stringify({ id: 777, transferType: 'in', transferAmount: 5000, content: 'no code here', accountNumber: '0123456789' }),
+      body: JSON.stringify({ id: 777, transferType: 'in', transferAmount: 5000, content: 'no code here', accountNumber: '1903456789012' }),
       headers: { 'content-type': 'application/json', authorization: 'Apikey sepay-key-123' },
     });
     assert.equal(r.json.status, 'not_found');

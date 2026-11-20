@@ -292,7 +292,8 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
       limit(ctx, 'order-poll', 240, MINUTE);
       const view = billing.orderView(order);
       const body = { order: view, account: billing.view(id, ctx.ipHash) };
-      if (view.status === 'pending' && order.provider === 'bank') body.pay = bankInstructions(order);
+      // Transfer details exist only while bank transfers are configured.
+      if (view.status === 'pending' && order.provider === 'bank' && config.payments.bank.enabled) body.pay = bankInstructions(order);
       return sendJson(res, 200, body);
     }
 

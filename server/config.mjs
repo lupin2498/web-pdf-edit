@@ -14,9 +14,19 @@ export const DEFAULT_PACKS = [
 
 export const AD_PLACEMENTS = ['landing_top', 'landing_mid', 'landing_bottom', 'app_home', 'app_side'];
 
-// Sample values of .env.example that must not reach a production server.
+// Sample values shown in .env.example. They are never used as they are:
+// buyers would transfer money to the sample account, or PayPal would send
+// them back to example.com. The server starts without them and says so.
 const EXAMPLE_BANK_ACCOUNT = '0123456789';
 const EXAMPLE_BANK_ACCOUNT_NAME = 'NGUYEN VAN A';
+const exampleHost = (u) => /(^|\.)example\.(com|org|net)$/i.test(new URL(u).hostname);
+
+/**
+ * A setting the server cannot work with. The messages are written for the
+ * person who runs the site (in Vietnamese, like README and .env.example):
+ * the variable first, then what to put there.
+ */
+export class ConfigError extends Error {}
 
 function bool(v, def = false) {
   if (v === undefined || v === null || v === '') return def;
@@ -37,7 +47,7 @@ function parseTrustProxy(v) {
   if (s === 'cloudflare') return 'cloudflare';
   if (/^(true|yes|on)$/.test(s)) return 1;
   if (/^[1-9]$/.test(s)) return Number(s);
-  throw new Error('TRUST_PROXY must be 0, the number of reverse proxies (1-9) or "cloudflare"');
+  throw new ConfigError(`TRUST_PROXY phải là 0, số reverse proxy đứng trước máy chủ (1-9) hoặc "cloudflare" (đang là "${String(v).trim()}")`);
 }
 
 function parseSiteUrl(v) {
@@ -48,10 +58,10 @@ function parseSiteUrl(v) {
   try {
     url = new URL(s);
   } catch {
-    throw new Error(`SITE_URL is not a valid URL: ${v}`);
+    throw new ConfigError(`SITE_URL không phải địa chỉ hợp lệ: "${v}". Ví dụ đúng: https://tenmien.com`);
   }
   // The site is served from the root of its domain.
-  if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new Error('SITE_URL must be just the scheme and host, e.g. https://pdf.example.com');
+  if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new ConfigError(`SITE_URL chỉ gồm giao thức và tên miền, ví dụ https://tenmien.com (đang là "${v}")`);
   return url.origin;
 }
 
@@ -61,18 +71,19 @@ function parsePacks(raw) {
   try {
     list = JSON.parse(raw);
   } catch (e) {
-    throw new Error(`PACKS is not valid JSON: ${e.message}`);
+    throw new ConfigError(`PACKS không phải JSON hợp lệ (${e.message}). Xem mẫu trong .env.example`);
   }
-  if (!Array.isArray(list) || !list.length) throw new Error('PACKS must be a non-empty JSON array');
+  if (!Array.isArray(list) || !list.length) throw new ConfigError('PACKS phải là một mảng JSON có ít nhất một gói. Xem mẫu trong .env.example');
   const seen = new Set();
   return list.map((p, i) => {
+    if (!p || typeof p !== 'object') throw new ConfigError(`PACKS, gói thứ ${i + 1}: phải có dạng {"id":"p20","pages":20,"vnd":10000,"usd":1.49}`);
     const id = String(p.id || `p${p.pages}`);
     const pages = int(p.pages, 0);
     const vnd = int(p.vnd, 0);
     const usd = Number(p.usd) || 0;
-    if (!/^[a-z0-9_-]{1,24}$/i.test(id) || seen.has(id)) throw new Error(`PACKS[${i}]: invalid or duplicate id`);
-    if (pages <= 0) throw new Error(`PACKS[${i}]: pages must be a positive integer`);
-    if (vnd <= 0 && usd <= 0) throw new Error(`PACKS[${i}]: needs a price (vnd and/or usd)`);
+    if (!/^[a-z0-9_-]{1,24}$/i.test(id) || seen.has(id)) throw new ConfigError(`PACKS, gói thứ ${i + 1}: "id" không hợp lệ hoặc bị trùng (chỉ gồm chữ, số, "-" và "_", tối đa 24 ký tự)`);
+    if (pages <= 0) throw new ConfigError(`PACKS, gói thứ ${i + 1}: "pages" phải là số nguyên dương`);
+    if (vnd <= 0 && usd <= 0) throw new ConfigError(`PACKS, gói thứ ${i + 1}: cần có giá ("vnd" và/hoặc "usd")`);
     seen.add(id);
     return { id, pages, vnd, usd: Math.round(usd * 100) / 100, popular: !!p.popular };
   });
@@ -85,7 +96,19 @@ function parsePacks(raw) {
 export function loadConfig(env = process.env) {
   // ":memory:" keeps everything in RAM (used by tests).
   const dataDir = env.DATA_DIR === ':memory:' ? ':memory:' : path.resolve(ROOT, env.DATA_DIR || 'data');
-  const siteUrl = parseSiteUrl(env.SITE_URL);
+  const production = String(env.NODE_ENV || '').trim() === 'production';
+  // What the operator should know: printed at start-up and shown in /admin.
+  const warnings = [];
+  let siteUrl = parseSiteUrl(env.SITE_URL);
+  if (siteUrl && exampleHost(siteUrl)) {
+    warnings.push(`SITE_URL còn là địa chỉ mẫu (${new URL(siteUrl).hostname}) nên bị bỏ qua. Đặt SITE_URL=https://<tên miền của bạn> trong .env rồi khởi động lại máy chủ.`);
+    siteUrl = '';
+  } else if (!siteUrl && production) {
+    // Without it the pages only have relative addresses (canonical, sharing
+    // previews), and behind a proxy that does not pass the Host header PayPal
+    // sends buyers back to the proxy's internal address.
+    warnings.push('Chưa đặt SITE_URL: liên kết chuẩn, sitemap và ảnh xem trước khi chia sẻ chỉ có địa chỉ tương đối, PayPal đưa người mua về địa chỉ mà yêu cầu đi tới. Đặt SITE_URL=https://<tên miền của bạn> trong .env.');
+  }
 
   const freePages = int(env.FREE_PAGES, 5, 0, 100000);
   const packs = parsePacks(env.PACKS);
@@ -93,27 +116,38 @@ export function loadConfig(env = process.env) {
   // ---- bank transfer (VietQR, confirmed by a SePay webhook or by the admin)
   const bankInput = String(env.BANK_BIN || env.BANK_CODE || '').trim();
   const bank = bankInput ? findBank(bankInput) : null;
-  if (bankInput && !bank) throw new Error(`Unknown bank "${bankInput}". Use a 6-digit BIN (BANK_BIN) or one of: ${BANKS.map((b) => b.code).join(', ')}`);
+  if (bankInput && !bank) throw new ConfigError(`BANK_CODE "${bankInput}" không có trong danh sách ngân hàng. Dùng mã BIN 6 số (BANK_BIN) hoặc một trong các mã: ${BANKS.map((b) => b.code).join(', ')}`);
   const bankAccount = String(env.BANK_ACCOUNT || '').replace(/\s+/g, '');
   // NAPAS (VietQR) account numbers have at most 19 characters.
-  if (bankAccount && !/^[A-Za-z0-9]{4,19}$/.test(bankAccount)) throw new Error('BANK_ACCOUNT must be 4-19 letters or digits');
+  if (bankAccount && !/^[A-Za-z0-9]{4,19}$/.test(bankAccount)) throw new ConfigError('BANK_ACCOUNT phải là số tài khoản gồm 4-19 chữ số hoặc chữ cái (không có dấu chấm hay gạch nối)');
   let orderPrefix = String(env.ORDER_PREFIX || 'PE').toUpperCase().replace(/[^A-Z]/g, '');
   if (orderPrefix.length < 2 || orderPrefix.length > 6) orderPrefix = 'PE';
-  const bankEnabled = !!(bank && bankAccount);
+  let bankEnabled = !!(bank && bankAccount);
+  // The sample account is never a payment method: no buyer may be shown it.
+  const sampleAccount = bankAccount === EXAMPLE_BANK_ACCOUNT;
+  if (sampleAccount) {
+    bankEnabled = false;
+    warnings.push(`BANK_ACCOUNT còn là số tài khoản mẫu (${EXAMPLE_BANK_ACCOUNT}): thanh toán chuyển khoản đang TẮT. Điền BANK_CODE, BANK_ACCOUNT, BANK_ACCOUNT_NAME của bạn trong .env rồi khởi động lại máy chủ.`);
+  } else if (bankAccount && !bank) {
+    warnings.push('Đã có BANK_ACCOUNT nhưng chưa có BANK_CODE (mã ngân hàng, ví dụ MB, VCB) hoặc BANK_BIN: thanh toán chuyển khoản đang TẮT. Điền nốt trong .env rồi khởi động lại máy chủ.');
+  } else if (bank && !bankAccount) {
+    warnings.push('Đã có BANK_CODE nhưng chưa có BANK_ACCOUNT (số tài khoản nhận tiền): thanh toán chuyển khoản đang TẮT. Điền nốt trong .env rồi khởi động lại máy chủ.');
+  }
 
   // ---- PayPal
   const paypalEnv = /^(sandbox|test)$/i.test(env.PAYPAL_ENV || '') ? 'sandbox' : 'live';
   const paypalEnabled = !!(env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET);
+  if (!paypalEnabled && (env.PAYPAL_CLIENT_ID || env.PAYPAL_CLIENT_SECRET)) warnings.push('PayPal cần cả PAYPAL_CLIENT_ID và PAYPAL_CLIENT_SECRET: mới có một trong hai nên PayPal đang TẮT.');
 
   // ---- ads
   const adsenseClient = String(env.ADSENSE_CLIENT || '').trim();
-  if (adsenseClient && !/^ca-pub-\d{10,20}$/.test(adsenseClient)) throw new Error('ADSENSE_CLIENT must look like ca-pub-1234567890123456');
+  if (adsenseClient && !/^ca-pub-\d{10,20}$/.test(adsenseClient)) throw new ConfigError(`ADSENSE_CLIENT phải có dạng ca-pub-1234567890123456 (đang là "${adsenseClient}")`);
   const slots = {};
   const customSlots = {};
   for (const p of AD_PLACEMENTS) {
     const id = String(env[`ADSENSE_SLOT_${p.toUpperCase()}`] || '').trim();
     if (id) {
-      if (!/^\d{6,20}$/.test(id)) throw new Error(`ADSENSE_SLOT_${p.toUpperCase()} must be the numeric ad-unit id`);
+      if (!/^\d{6,20}$/.test(id)) throw new ConfigError(`ADSENSE_SLOT_${p.toUpperCase()} phải là mã số của đơn vị quảng cáo (chỉ gồm chữ số, đang là "${id}")`);
       slots[p] = id;
     }
     const html = String(env[`ADS_HTML_${p.toUpperCase()}`] || '').trim();
@@ -148,7 +182,7 @@ export function loadConfig(env = process.env) {
         bin: bank ? bank.bin : '',
         bankCode: bank ? bank.code : '',
         bankName: bank ? bank.name : '',
-        account: bankAccount,
+        account: sampleAccount ? '' : bankAccount,
         accountName: String(env.BANK_ACCOUNT_NAME || '').trim().toUpperCase(),
         orderPrefix,
         sepayApiKey: String(env.SEPAY_API_KEY || '').trim(),
@@ -177,28 +211,14 @@ export function loadConfig(env = process.env) {
     logRequests: bool(env.LOG_REQUESTS, false),
   };
 
-  const production = String(env.NODE_ENV || '').trim() === 'production';
   // Test payments give pages away: a production server refuses to start
   // with them (NODE_ENV=production, as in the Docker image).
   if (config.payments.test.enabled && production) {
-    throw new Error('PAYMENTS_TEST_MODE lets anyone complete orders without paying; it cannot be used with NODE_ENV=production');
+    throw new ConfigError('PAYMENTS_TEST_MODE đang bật: ai cũng hoàn tất được đơn mà không trả tiền, nên máy chủ không chạy với NODE_ENV=production. Xóa dòng PAYMENTS_TEST_MODE trong .env (hoặc đặt PAYMENTS_TEST_MODE=0).');
   }
-  // Values copied unchanged from .env.example: buyers would transfer money to
-  // the sample account, or PayPal would send them back to example.com.
-  const exampleHost = (u) => /(^|\.)example\.(com|org|net)$/i.test(new URL(u).hostname);
-  config.warnings = [];
-  if (production) {
-    const left = [];
-    if (bankEnabled && bankAccount === EXAMPLE_BANK_ACCOUNT) left.push('BANK_ACCOUNT');
-    if (siteUrl && exampleHost(siteUrl)) left.push('SITE_URL');
-    if (left.length) throw new Error(`${left.join(' and ')} still ${left.length > 1 ? 'have' : 'has'} the sample value of .env.example: set the real value before running in production`);
-    // Without it the pages only have relative addresses (canonical, sharing
-    // previews), and behind a proxy that does not pass the Host header PayPal
-    // sends buyers back to the proxy's internal address.
-    if (!siteUrl) config.warnings.push('SITE_URL is not set: search engines and sharing previews get relative page addresses, and PayPal returns buyers to the address the request came in on');
-  }
-  if (/@example\.(com|org|net)$/i.test(config.contactEmail)) config.warnings.push('CONTACT_EMAIL is still the sample address of .env.example');
-  if (bankEnabled && config.payments.bank.accountName === EXAMPLE_BANK_ACCOUNT_NAME) config.warnings.push('BANK_ACCOUNT_NAME is still the sample name of .env.example');
+  if (/@example\.(com|org|net)$/i.test(config.contactEmail)) warnings.push(`CONTACT_EMAIL còn là địa chỉ mẫu (${config.contactEmail}): người dùng thấy địa chỉ này ở chân trang và trong chính sách bảo mật. Đặt email hỗ trợ của bạn trong .env.`);
+  if (bankEnabled && config.payments.bank.accountName === EXAMPLE_BANK_ACCOUNT_NAME) warnings.push(`BANK_ACCOUNT_NAME còn là tên mẫu (${EXAMPLE_BANK_ACCOUNT_NAME}): người mua thấy tên này khi chuyển khoản. Đặt tên chủ tài khoản của bạn (viết hoa, không dấu) trong .env.`);
+  config.warnings = warnings;
 
   // Packs that can actually be bought with the enabled payment methods.
   config.providers = [];

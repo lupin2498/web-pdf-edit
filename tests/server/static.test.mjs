@@ -23,7 +23,7 @@ function configOf(html) {
 describe('pages', () => {
   let srv;
   before(async () => {
-    srv = await startApp({ ...SECRETS, SITE_URL: 'https://pdf.example.com', SITE_NAME: 'PDF </script><script>alert(1)</script> & Co' });
+    srv = await startApp({ ...SECRETS, SITE_URL: 'https://pdf.mysite.test', SITE_NAME: 'PDF </script><script>alert(1)</script> & Co' });
   });
   after(() => srv.close());
 
@@ -37,14 +37,14 @@ describe('pages', () => {
     assert.equal(config.siteName, 'PDF </script><script>alert(1)</script> & Co');
     assert.equal(config.free.pages, 5);
     assert.deepEqual(config.providers, ['bank', 'paypal']);
-    assert.equal(config.bank.account, '0123456789');
-    for (const secret of Object.values(SECRETS).filter((v) => v.length > 8 && v !== '0123456789' && v !== 'Nguyen Van A')) {
+    assert.equal(config.bank.account, '1903456789012');
+    for (const secret of Object.values(SECRETS).filter((v) => v.length > 8 && v !== '1903456789012' && v !== 'Nguyen Van A')) {
       assert.equal(html.includes(secret), false, `secret ${secret} leaked`);
     }
     // The site name cannot close the script element or inject markup.
     assert.equal((html.match(/<script/g) || []).length, 1);
     assert.match(html, /<title>PDF &lt;\/script&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; Co<\/title>/);
-    assert.match(html, /<link rel="canonical" href="https:\/\/pdf\.example\.com\/">/);
+    assert.match(html, /<link rel="canonical" href="https:\/\/pdf\.mysite\.test\/">/);
     // Unknown placeholders are left alone.
     assert.match(html, /%%UNKNOWN_VAR%%/);
     // No ad script without AdSense.
@@ -189,18 +189,18 @@ describe('a site without a 404 page', () => {
 
 describe('generated files', () => {
   test('robots.txt and the sitemap use SITE_URL and skip hidden pages', async () => {
-    const srv = await startApp({ SITE_URL: 'https://pdf.example.com' });
+    const srv = await startApp({ SITE_URL: 'https://pdf.mysite.test' });
     try {
       const robots = await srv.raw({ path: '/robots.txt' });
       assert.equal(robots.status, 200);
       assert.match(robots.body.toString(), /Disallow: \/api\//);
-      assert.match(robots.body.toString(), /Sitemap: https:\/\/pdf\.example\.com\/sitemap\.xml/);
+      assert.match(robots.body.toString(), /Sitemap: https:\/\/pdf\.mysite\.test\/sitemap\.xml/);
       const sm = await srv.raw({ path: '/sitemap.xml' });
       assert.equal(sm.headers['content-type'], 'application/xml; charset=utf-8');
       const xml = sm.body.toString();
-      assert.match(xml, /<loc>https:\/\/pdf\.example\.com\/<\/loc>/);
-      assert.match(xml, /<loc>https:\/\/pdf\.example\.com\/app\/<\/loc>/);
-      assert.match(xml, /hreflang="en" href="https:\/\/pdf\.example\.com\/en\/"/);
+      assert.match(xml, /<loc>https:\/\/pdf\.mysite\.test\/<\/loc>/);
+      assert.match(xml, /<loc>https:\/\/pdf\.mysite\.test\/app\/<\/loc>/);
+      assert.match(xml, /hreflang="en" href="https:\/\/pdf\.mysite\.test\/en\/"/);
       assert.doesNotMatch(xml, /admin/);
     } finally {
       await srv.close();
@@ -210,10 +210,10 @@ describe('generated files', () => {
   test('sitemap URLs are escaped', async () => {
     const dist = fakeDist();
     fs.writeFileSync(path.join(dist, 'build.json'), JSON.stringify({ pages: [{ path: '/a&b/?x=<1>' }] }));
-    const srv = await startApp({ DIST_DIR: dist, SITE_URL: 'https://pdf.example.com' });
+    const srv = await startApp({ DIST_DIR: dist, SITE_URL: 'https://pdf.mysite.test' });
     try {
       const xml = (await srv.raw({ path: '/sitemap.xml' })).body.toString();
-      assert.match(xml, /<loc>https:\/\/pdf\.example\.com\/a&amp;b\/\?x=&lt;1&gt;<\/loc>/);
+      assert.match(xml, /<loc>https:\/\/pdf\.mysite\.test\/a&amp;b\/\?x=&lt;1&gt;<\/loc>/);
     } finally {
       await srv.close();
       fs.rmSync(dist, { recursive: true, force: true });
