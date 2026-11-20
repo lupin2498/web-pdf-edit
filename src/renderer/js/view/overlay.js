@@ -758,7 +758,7 @@ export class Overlay {
     this.editing = null;
     this.hidden.delete(id);
     el.remove();
-    this.docView.finishTextEdit(pageUid, id, text);
+    this.docView.session.track(this.docView.finishTextEdit(pageUid, id, text));
   }
 
   cancelEditing() {

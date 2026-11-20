@@ -1,0 +1,112 @@
+// Text that was typed a moment ago.
+//
+// The text of a text box is measured with its font before it is stored in
+// the document, and the font may still be on its way (a slow connection, the
+// first text of a visit). A download started in that moment was built
+// without the text. And the shortcuts for the file never reached the app
+// from inside a text box: the browser answered Ctrl+S with "save this web
+// page" and Ctrl+P by printing the screen.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { launchApp, closeBrowser, ensureFixtures, FIXTURES, ACTIVE, openDoc, appErrors, downloadCount, waitNewDownload, quota } from './launch.mjs';
+
+let ctx;
+// Font files are held back while `hold` is a promise that is not settled.
+let hold = null;
+before(async () => {
+  await ensureFixtures();
+  ctx = await launchApp({ env: { FREE_PAGES: '100' } });
+  await ctx.context.route('**/assets/fonts/**', async (route) => {
+    if (hold) await hold;
+    await route.continue();
+  });
+});
+after(async () => {
+  await ctx?.close();
+  await closeBrowser();
+});
+
+const textOf = (file) => execFileSync('pdftotext', ['-f', '1', '-l', '1', file, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
+const doc = (page) =>
+  page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    return { dirty: d.session.dirty, editing: !!d.overlay.editing, pages: d.session.state.pages.length, objects: d.session.state.pages[0].objects.map((o) => ({ text: o.text, size: o.size })) };
+  });
+const notices = (page) => page.$$eval('.toast', (els) => els.map((e) => e.textContent));
+
+/** Starts typing into a new text box at (dx, dy) of the first page (the box stays open). */
+async function typeOnPage(page, text, dx, dy) {
+  await page.waitForSelector('.rb-btn[data-cmd="addText"]:not([disabled])');
+  if ((await page.evaluate(() => window.__app.activeDoc.tools.tool)) !== 'addText') await page.click('.rb-btn[data-cmd="addText"]');
+  const box = await page.locator(`${ACTIVE} .page`).first().boundingBox();
+  await page.mouse.click(box.x + dx, box.y + dy);
+  await page.keyboard.type(text);
+  assert.equal(await page.evaluate(() => !!document.activeElement && document.activeElement.isContentEditable), true, 'the text box is being edited');
+}
+
+/** Presses the mouse on a control the way a hand does (90 ms). */
+async function press(page, selector) {
+  const at = await page.evaluate((sel) => {
+    const el = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, selector);
+  assert.ok(at, `${selector} is on the screen`);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.waitForTimeout(90);
+  await page.mouse.up();
+}
+
+test('a download started right after typing has the text, also while the font is still on its way', async (t) => {
+  const { page } = ctx;
+  let release;
+  hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  t.after(() => release());
+  await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+  const pages = (await doc(page)).pages;
+  const free = await quota(page);
+  await typeOnPage(page, 'Hop dong 2026', 200, 200);
+  const had = downloadCount(ctx, 'standard.pdf');
+  await press(page, '.download-btn');
+  // The font is not there yet: no file is handed over without the text.
+  await page.waitForTimeout(700);
+  assert.equal(downloadCount(ctx, 'standard.pdf'), had, 'nothing is downloaded before the text is in the document');
+  release();
+  hold = null;
+  const file = await waitNewDownload(ctx, 'standard.pdf', had);
+  assert.match(textOf(file), /Hop dong 2026/);
+  // One file, complete: nothing to download again, and the pages are charged once.
+  await page.waitForFunction(() => !window.__app.activeDoc.session.dirty, null, { timeout: 10000 });
+  assert.deepEqual((await notices(page)).filter((n) => /lần nữa|chưa nằm trong tệp/.test(n)), []);
+  assert.equal(downloadCount(ctx, 'standard.pdf'), had + 1);
+  assert.equal(await quota(page), free - pages);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
+// (A guard for what waits on the text box: this was right before, and stays so.)
+test('undo right after typing takes the text back, not the step before it', async () => {
+  const { page } = ctx;
+  // (a clean start: the document as downloaded, one new rotation, then a text)
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.__app.activeDoc.overlay.editing, null, { timeout: 5000 });
+  const before = await page.evaluate(() => window.__app.activeDoc.session.state.pages[0].rotate || 0);
+  await press(page, '.rb-btn[data-cmd="rotR"]');
+  await page.waitForFunction((r) => (window.__app.activeDoc.session.state.pages[0].rotate || 0) !== r, before, { timeout: 5000 });
+  const turned = await page.evaluate(() => window.__app.activeDoc.session.state.pages[0].rotate || 0);
+  const texts = (await doc(page)).objects.map((o) => o.text).filter(Boolean);
+  await typeOnPage(page, 'Go nham', 150, 150);
+  // Undo while the box is open (the command, as the ribbon and Ctrl+Z call it).
+  await page.evaluate(() => window.__app.undo());
+  await page.waitForFunction(() => !window.__app.activeDoc.overlay.editing, null, { timeout: 5000 });
+  // (what the text box still had to store is stored by now)
+  await page.waitForTimeout(400);
+  const after = await page.evaluate(() => ({ rotate: window.__app.activeDoc.session.state.pages[0].rotate || 0, texts: window.__app.activeDoc.session.state.pages[0].objects.map((o) => o.text).filter(Boolean) }));
+  assert.deepEqual(after, { rotate: turned, texts }, 'the text is gone, the rotation before it is kept');
+  assert.deepEqual(appErrors(ctx.logs), []);
+});

@@ -70,6 +70,7 @@ export class DocSession extends EventTarget {
     this.savedState = this.state;
     this.undoStack = [];
     this.redoStack = [];
+    this.pendingWork = new Set();
     this.assets = new Map();
     this.previews = new Map();
     this.libDocs = new Map();
@@ -565,7 +566,29 @@ export class DocSession extends EventTarget {
     return null;
   }
 
+  /**
+   * Work that changes the document in a moment: the text of a text box is
+   * measured with its font, which may still be loading, before it is stored.
+   * Whoever needs the document as the user sees it (a file being built, undo)
+   * waits for that with settled(); a file built in between lacked the text
+   * that was typed last.
+   */
+  track(promise) {
+    const entry = Promise.resolve(promise).then(
+      () => {},
+      () => {},
+    );
+    this.pendingWork.add(entry);
+    entry.then(() => this.pendingWork.delete(entry));
+    return promise;
+  }
+
+  async settled() {
+    while (this.pendingWork.size) await Promise.all([...this.pendingWork]);
+  }
+
   async buildBytes({ onProgress, pages, outline, security, standalone = false } = {}) {
+    await this.settled();
     const sources = {};
     const usedIds = new Set((pages || this.state.pages).filter((p) => p.src).map((p) => p.src.doc));
     if (this.baseId && !standalone) usedIds.add(this.baseId);

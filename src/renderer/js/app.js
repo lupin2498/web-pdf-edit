@@ -823,6 +823,8 @@ export class App {
     view.overlay.commitEditing();
     view.closeNotePopup();
     const s = view.session;
+    // (the text of a box that was just closed is in the document from here)
+    await s.settled();
     let path = s.filePath;
     if (saveAs || !path || s.isNewUnsaved) {
       path = await window.api.dialog.save({ defaultPath: path || `${stripExt(s.name)}.pdf`, filters: [{ name: t('filter.pdf'), extensions: ['pdf'] }], ask: saveAs });
@@ -842,6 +844,7 @@ export class App {
       // its newer state: continuing on top of the built file would silently
       // drop those edits. The file that was paid for is downloaded as built.
       view.overlay.commitEditing();
+      await s.settled();
       const current = s.changeStamp() === stamp;
       const res = await withBusy(t('file.saving'), async () => {
         if (current) await s.finishSave(path, built.bytes);
