@@ -157,14 +157,19 @@ export class Billing {
         if (prior.account_id !== accountId) throw new BillingError('invalid_op', 'opId already used');
         return { ok: true, repeated: true, charged: { free: prior.free_pages, paid: prior.paid_pages }, account: this.view(accountId, ipHash) };
       }
-      const acc = this.ensureAccount(accountId, { ipHash, userAgent });
-      const free = this.freeState(acc, ipHash);
+      // A browser that never charged or bought anything has no account row
+      // yet, and a refused charge does not make one: requests without a
+      // cookie cannot fill the database.
+      const known = this.getAccount(accountId);
+      const free = this.freeState(known, ipHash);
       const fromFree = Math.min(n, free.remaining);
       const fromPaid = n - fromFree;
-      if (fromPaid > acc.credits) {
-        if (free.reset) this.db.run('UPDATE accounts SET free_used = 0, free_period_start = ? WHERE id = ?', free.periodStart, acc.id);
-        return { ok: false, error: 'insufficient', needed: n, missing: fromPaid - acc.credits, account: this.view(accountId, ipHash) };
+      const have = known ? known.credits : 0;
+      if (fromPaid > have) {
+        if (known && free.reset) this.db.run('UPDATE accounts SET free_used = 0, free_period_start = ? WHERE id = ?', free.periodStart, known.id);
+        return { ok: false, error: 'insufficient', needed: n, missing: fromPaid - have, account: this.view(accountId, ipHash) };
       }
+      const acc = known || this.ensureAccount(accountId, { ipHash, userAgent });
       const now = this.now();
       const credits = acc.credits - fromPaid;
       this.db.run(

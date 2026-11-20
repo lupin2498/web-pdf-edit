@@ -33,6 +33,26 @@ describe('free pages and purchased pages', () => {
     assert.match(r.json.account.restoreCode, /^([A-HJ-NP-Z2-9]{4}-){4}[A-HJ-NP-Z2-9]{4}$/);
   });
 
+  test('a refused charge of a new visitor leaves nothing in the database', async () => {
+    const before = srv.app.db.get('SELECT COUNT(*) AS n FROM accounts').n;
+    // Requests without a cookie, each for more pages than anyone has for free.
+    for (let i = 0; i < 30; i++) {
+      const r = await consume(srv.client(), 6);
+      assert.equal(r.status, 402);
+      assert.equal(r.json.missing, 1);
+      assert.equal(r.json.account.id, null);
+      assert.equal(r.json.account.free.remaining, 5);
+    }
+    assert.equal(srv.app.db.get('SELECT COUNT(*) AS n FROM accounts').n, before);
+    // The same browser can still use its free pages afterwards.
+    const c = srv.client();
+    assert.equal((await consume(c, 6)).status, 402);
+    const ok = await consume(c, 5);
+    assert.equal(ok.status, 200);
+    assert.match(ok.json.account.id, /^[A-HJ-NP-Z2-9]{10}$/);
+    assert.equal(srv.app.db.get('SELECT COUNT(*) AS n FROM accounts').n, before + 1);
+  });
+
   test('a charge that is not covered fails with the missing count and charges nothing', async () => {
     const c = srv.client();
     await consume(c, 3);
