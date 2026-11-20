@@ -260,8 +260,10 @@ export class FontRegistry {
     const fallbacks = [];
     const chars = new Set(Array.from((text || '').normalize('NFC')));
     const missing = [...chars].filter((ch) => ch.trim() && !primary.hasChar(ch));
+    // Characters no font at hand can draw (uncovered): they would be missing
+    // from the file, so the editor tells the user.
+    let remaining = missing;
     if (missing.length) {
-      let remaining = missing;
       for (const famName of FALLBACK_FAMILIES) {
         if (!remaining.length) break;
         const fam = this.getFamily(famName);
@@ -302,7 +304,7 @@ export class FontRegistry {
       for (const r of runs(str)) w += r.face.metrics.measure(r.text);
       return w;
     };
-    return { runs, measure, metrics: primary, faces, synthBold: resolved.synthBold, synthItalic: resolved.synthItalic, descriptor: resolved.descriptor };
+    return { runs, measure, metrics: primary, faces, uncovered: remaining, synthBold: resolved.synthBold, synthItalic: resolved.synthItalic, descriptor: resolved.descriptor };
   }
 }
 

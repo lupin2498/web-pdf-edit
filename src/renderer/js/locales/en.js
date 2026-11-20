@@ -292,6 +292,7 @@ export default {
   'outline.titlePrompt': 'Bookmark title',
   'outline.untitled': '(untitled)',
   'page.cannotDeleteAll': 'Cannot delete all pages.',
+  'text.uncovered': 'The characters {chars} are not in the fonts of this app and will be missing from the downloaded file. Write them in Latin letters, or insert that text as a picture.',
   'page.delete': 'Delete',
   'page.deleteConfirm': 'Delete {n} selected pages?',
   'page.duplicate': 'Duplicate',

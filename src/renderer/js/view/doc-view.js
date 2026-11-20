@@ -493,6 +493,11 @@ export class DocView {
     }
     const rect = await this.fitTextRect(obj, text);
     this.session.updateObject(id, { text, rect }, 'editText', { merge: pristine });
+    // Characters none of the fonts of the app can draw look right on the
+    // screen (the browser fills in with a font of the computer) but would be
+    // missing from the file: say so now, not after the download.
+    const uncovered = (await getShaper(obj.font || {}, text)).uncovered || [];
+    if (uncovered.length) toast(t('text.uncovered', { chars: uncovered.slice(0, 12).join(' ') }), { type: 'error', timeout: 12000 });
   }
 
   async commitTextResize(obj, patch) {

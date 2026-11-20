@@ -144,3 +144,24 @@ test('undo right after typing takes the text back, not the step before it', asyn
   assert.deepEqual(after, { rotate: turned, texts }, 'the text is gone, the rotation before it is kept');
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+test('characters that no font of the app can draw are named when the text is stored', async () => {
+  const { page } = ctx;
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((el) => el.remove()));
+  const said = async () => (await notices(page)).filter((n) => /phông chữ/.test(n));
+  // Vietnamese is all there: nothing to say.
+  await typeOnPage(page, 'Hợp đồng số 12 – điều khoản', 150, 120);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.text === 'Hợp đồng số 12 – điều khoản'), null, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  assert.deepEqual(await said(), []);
+  // Chinese is not. On the screen the browser fills in with a font of the
+  // computer; the file would lack those characters without a word.
+  await typeOnPage(page, '合同 so 12', 150, 220);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((el) => /phông chữ/.test(el.textContent)), null, { timeout: 5000 });
+  const notice = (await said())[0];
+  assert.match(notice, /合 同/, 'the characters are named');
+  assert.doesNotMatch(notice, /\bs o\b|1 2/, 'and only those');
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
