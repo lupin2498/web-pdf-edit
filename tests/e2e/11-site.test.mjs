@@ -244,7 +244,13 @@ test('unknown addresses answer 404 with the 404 page', async () => {
 test('sitemap and robots', async () => {
   const sitemap = await fetch(`${server.url}/sitemap.xml`).then((r) => r.text());
   for (const p of ['/', '/en/', '/gop-pdf/', '/en/merge-pdf/', '/bang-gia/']) assert.ok(sitemap.includes(`${server.url}${p}<`), p);
-  for (const p of ['/app/', '/admin/', '/pay/', '404']) assert.ok(!sitemap.includes(p), p);
+  // Every address in it is on this site; only their paths are looked at
+  // (the port of the test server may well contain "404").
+  const urls = [...sitemap.matchAll(/(?:<loc>|href=")([^<"]+)/g)].map((m) => m[1]);
+  assert.ok(urls.length > 20, `${urls.length} addresses`);
+  for (const u of urls) assert.ok(u.startsWith(`${server.url}/`), u);
+  const paths = urls.map((u) => u.slice(server.url.length));
+  for (const p of ['/app/', '/admin/', '/pay/', '404']) assert.deepEqual(paths.filter((x) => x.includes(p)), [], p);
   assert.match(sitemap, /hreflang="en"/);
   const robots = await fetch(`${server.url}/robots.txt`).then((r) => r.text());
   assert.match(robots, /Sitemap: .*\/sitemap\.xml/);
