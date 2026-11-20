@@ -646,7 +646,13 @@ export async function buildPdf(opts) {
       }
     }
     // 2. Rotation and crop.
-    if (e.rotate) page.setRotation(degrees((((page.getRotation().angle + e.rotate) % 360) + 360) % 360));
+    if (e.rotate) {
+      // A rotation that is not a quarter turn is not valid: PDF readers show
+      // such a page unrotated, so turning it starts from there.
+      const stored = page.getRotation().angle;
+      const from = Number.isFinite(stored) && stored % 90 === 0 ? stored : 0;
+      page.setRotation(degrees((((from + e.rotate) % 360) + 360) % 360));
+    }
     if (e.crop) {
       const mb = page.getMediaBox();
       const x0 = Math.max(mb.x, Math.min(e.crop[0], e.crop[2]));

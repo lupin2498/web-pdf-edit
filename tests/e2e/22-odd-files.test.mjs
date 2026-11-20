@@ -180,6 +180,25 @@ test('running out of memory while a file is read is said in plain words', async 
   assert.equal(await docTabs(page), 0);
 });
 
+test('damaged and strange files that open can be changed and downloaded', async () => {
+  const { page } = ctx;
+  const start = await free(page);
+  const files = Object.entries(repairable());
+  for (const [name, bytes] of files) {
+    assert.deepEqual(await drop(page, name, bytes), { pages: 1 }, name);
+    // The page is drawn, on a canvas the browser can hold.
+    const canvas = await page.$eval(`${ACTIVE} .page canvas`, (c) => ({ w: c.width, h: c.height }));
+    assert.ok(canvas.w >= 1 && canvas.h >= 1 && canvas.w <= 4096 && canvas.h <= 4096, `${name}: canvas ${canvas.w} x ${canvas.h}`);
+    const result = await changeAndDownload(page, name);
+    assert.deepEqual(result, { file: name }, name);
+    const out = await PDFDocument.load(fs.readFileSync(await waitDownload(ctx, name)));
+    assert.equal(out.getPageCount(), 1, name);
+    assert.equal(out.getPage(0).getRotation().angle, 90, `${name}: the rotation is in the file`);
+    await closeAll(page);
+  }
+  assert.equal(await free(page), start - files.length, 'one page charged for each');
+});
+
 test('when a file cannot be written back the editor says so, hands nothing over and charges nothing', async () => {
   const { page } = ctx;
   const start = await free(page);
