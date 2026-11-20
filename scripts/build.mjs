@@ -4,6 +4,7 @@
 //
 //   node scripts/build.mjs          production build (minified, pre-compressed)
 //   node scripts/build.mjs --dev    readable bundles with inline source maps
+import crypto from 'node:crypto';
 import { build, transform } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +40,12 @@ fs.mkdirSync(path.join(outdir, pdfjsDir), { recursive: true });
 // editor.
 const workerSource = fs.readFileSync(path.join(pdfjsRoot, 'legacy', 'build', 'pdf.worker.min.mjs'), 'utf8');
 const worker = await transform(workerSource, { target: TARGETS, format: 'esm', minify: !dev, legalComments: 'none' });
-fs.writeFileSync(path.join(outdir, pdfjsDir, 'pdf.worker.mjs'), worker.code);
+// Everything in this directory is served as "never changes" for a year. The
+// other files are copied from the pdf.js release as they are; the worker is
+// made here and depends on the build too, so its name carries its content:
+// a browser that kept an older one fetches the new one.
+const workerFile = `pdf.worker-${crypto.createHash('sha256').update(worker.code).digest('hex').slice(0, 8)}.mjs`;
+fs.writeFileSync(path.join(outdir, pdfjsDir, workerFile), worker.code);
 for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
   const src = path.join(pdfjsRoot, dir);
   if (fs.existsSync(src)) fs.cpSync(src, path.join(outdir, pdfjsDir, dir), { recursive: true });
@@ -84,6 +90,7 @@ const result = await build({
     __APP_VERSION__: JSON.stringify(pkg.version),
     __BASE__: JSON.stringify(base),
     __PDFJS_BASE__: JSON.stringify(`${base}${pdfjsDir}/`),
+    __PDFJS_WORKER__: JSON.stringify(workerFile),
     __FONT_BASE__: JSON.stringify(`${base}assets/fonts/`),
   },
   platform: 'browser',

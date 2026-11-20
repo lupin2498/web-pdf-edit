@@ -128,7 +128,7 @@ test('every script served to browsers is at the syntax level of the build target
   assert.ok(fs.existsSync(path.join(DIST, 'build.json')), 'run "npm run build" first');
   const scripts = files(DIST, /\.(js|mjs)$/);
   assert.ok(scripts.length >= 8, `scripts found: ${scripts.length}`);
-  assert.ok(scripts.some((f) => /pdf\.worker\.mjs$/.test(f)), 'the pdf.js worker is one of them');
+  assert.ok(scripts.some((f) => /pdf\.worker-[0-9a-f]{8}\.mjs$/.test(f)), 'the pdf.js worker is one of them');
   const newer = [];
   for (const file of scripts) {
     const code = fs.readFileSync(file, 'utf8');
@@ -183,7 +183,7 @@ const LIBRARIES_REVIEWED = {
 
 test('newer APIs inside the bundled libraries are all on the reviewed list', () => {
   const build = JSON.parse(fs.readFileSync(path.join(DIST, 'build.json'), 'utf8'));
-  const bundles = [path.join(DIST, build.manifest.app.js), ...files(DIST, /^pdf\.worker\.mjs$/)];
+  const bundles = [path.join(DIST, build.manifest.app.js), ...files(DIST, /^pdf\.worker-[0-9a-f]{8}\.mjs$/)];
   assert.equal(bundles.length, 2);
   const unknown = [];
   for (const file of bundles) {
@@ -227,4 +227,28 @@ test('CSS features newer than the targets are all on the reviewed list', () => {
     for (const m of css.matchAll(/([a-z-]+):100dvh/g)) assert.ok(css.includes(`${m[1]}:100vh;${m[1]}:100dvh`), `${rel(file)}: ${m[1]}:100vh before 100dvh`);
   }
   assert.deepEqual(unknown, [], 'review each one (is anything unusable without it?) and add it to CSS_REVIEWED with what is lost');
+});
+
+test('a file served as "never changes" that the build makes itself carries its content in its name', async () => {
+  // The server tells browsers to keep /assets/pdfjs-<version>/ for a year
+  // without asking again. Its files are copied from the pdf.js release,
+  // except the worker, which the build lowers for old browsers: a worker
+  // that changes under the same address would stay stale in every browser
+  // that had already fetched it (and old iPhones would keep the one they
+  // cannot run).
+  const dirs = fs.readdirSync(path.join(DIST, 'assets')).filter((d) => /^pdfjs-[\d.]+$/.test(d));
+  assert.equal(dirs.length, 1, dirs.join(', '));
+  const dir = path.join(DIST, 'assets', dirs[0]);
+  const workers = fs.readdirSync(dir).filter((f) => /^pdf\.worker.*\.mjs$/.test(f));
+  assert.equal(workers.length, 1, workers.join(', '));
+  const crypto = await import('node:crypto');
+  const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, workers[0]))).digest('hex').slice(0, 8);
+  assert.equal(workers[0], `pdf.worker-${hash}.mjs`);
+  // The editor asks for exactly that file.
+  const editor = files(path.join(DIST, 'assets'), /^app-[A-Z0-9]{8}\.js$/);
+  assert.equal(editor.length, 1);
+  const code = fs.readFileSync(editor[0], 'utf8');
+  assert.ok(code.includes(workers[0]), 'the editor bundle names the worker file');
+  // The other scripts that are cached for good are named by esbuild after their content.
+  for (const f of files(path.join(DIST, 'assets'), /\.(js|mjs)$/).filter((x) => !x.startsWith(dir))) assert.match(path.basename(f), /-[A-Z0-9]{8}\.m?js$/, rel(f));
 });
