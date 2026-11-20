@@ -352,6 +352,67 @@ test('closing a document gives its memory back', async () => {
   await cdp.detach();
 });
 
+test('a document closed while it is still being opened goes quietly and takes no other tab with it', async () => {
+  // Its own window: every line of the console counts here.
+  const other = await launchApp({ server });
+  try {
+    const page = other.page;
+    // Another document is open, with a change that was not downloaded yet.
+    await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+    await page.evaluate(() => {
+      const d = window.__app.activeDoc;
+      d.session.rotatePages([d.session.state.pages[0].uid], 90);
+    });
+    const file = path.join(DIR, 'pages-300.pdf');
+    fs.writeFileSync(file, manyPages(300));
+    // Closed the instant its tab appears (its first page is being read then:
+    // with a large file that takes long enough to click), when its pages
+    // are laid out, and when the first page is drawn.
+    for (const when of ['tab', 'pages', 'tab', 'drawn', 'pages']) {
+      await page.evaluate(
+        async ({ u, when }) => {
+          const app = window.__app;
+          const mine = (tab) => tab.kind === 'doc' && tab.view.session.name === 'pages-300.pdf';
+          if (when === 'tab') {
+            const activate = app.activate;
+            app.activate = function (tab) {
+              activate.call(app, tab);
+              if (!mine(tab)) return;
+              app.activate = activate;
+              queueMicrotask(() => app.closeTab(tab));
+            };
+          }
+          const opening = app.openPaths([u]);
+          if (when !== 'tab') {
+            const there = () => app.active && mine(app.active) && !!document.querySelector(`.doc-view:not(.hidden) .page${when === 'drawn' ? ' canvas' : ''}`);
+            while (!there()) await new Promise((r) => setTimeout(r, 0));
+            await app.closeTab(app.active);
+          }
+          await opening;
+        },
+        { u: fileUrl(file), when },
+      );
+      await page.waitForTimeout(300);
+      const state = await page.evaluate(() => ({
+        tabs: window.__app.tabs.map((t) => (t.kind === 'home' ? 'home' : t.view.session.name)),
+        notice: document.querySelector('.modal') ? document.querySelector('.modal').innerText : null,
+        shown: window.__app.activeDoc ? window.__app.activeDoc.session.name : 'home',
+        views: document.querySelectorAll('.doc-view').length,
+      }));
+      // No "cannot open" notice, the home tab and the other document are still there, and one of them is shown.
+      assert.deepEqual(state, { tabs: ['home', 'standard.pdf'], notice: null, shown: 'standard.pdf', views: 1 }, `closed at "${when}"`);
+    }
+    assert.equal(await page.evaluate(() => window.__app.activeDoc.session.dirty && window.__app.activeDoc.session.state.pages[0].rotate), 90, 'the change of the other document is kept');
+    // Only the worker of the document that is still open is running.
+    const t0 = Date.now();
+    while (page.workers().length > 1 && Date.now() - t0 < 10000) await page.waitForTimeout(100);
+    assert.equal(page.workers().length, 1);
+    assert.deepEqual(appErrors(other.logs), []);
+  } finally {
+    await other.close();
+  }
+});
+
 test('nothing went wrong beyond what the editor reported', () => {
   // Refused files and failed downloads are logged by the editor (console.error);
   // an exception nobody caught would be a bug.

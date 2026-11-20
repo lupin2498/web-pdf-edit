@@ -658,12 +658,18 @@ export class App {
       this.activate(tab);
       await view.init();
     } catch (e) {
+      // Closed by the user while it was still being opened: closeTab() took
+      // the tab out and destroyed the view already (what was being read
+      // fails then), and that is nothing to report.
+      const closedMeanwhile = !!tab && !this.tabs.includes(tab);
+      if (closedMeanwhile) return null;
       if (tab) this.tabs.splice(this.tabs.indexOf(tab), 1);
       if (view) view.destroy();
       else session.destroy();
       if (tab) this.activate(this.tabs.includes(before) ? before : this.homeTab);
       throw e;
     }
+    if (!this.tabs.includes(tab)) return null;
     if (this.ribbonTab === 'page') view.setMode('organize');
     this.renderTabs();
     return view;

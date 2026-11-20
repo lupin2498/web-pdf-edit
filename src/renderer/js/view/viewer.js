@@ -155,6 +155,8 @@ export class PageView {
     try {
       if (this.entry.src) pdfPage = await this.session.getRenderPage(this.entry);
     } catch (e) {
+      // (a document closed while its page was being read is not an error)
+      if (this.session.closed) return;
       console.error(e);
       this.loading.textContent = t('viewer.renderError');
       return;
@@ -654,7 +656,9 @@ export class Viewer extends EventTarget {
       this.rendering++;
       best
         .render()
-        .catch((e) => console.error(e))
+        .catch((e) => {
+          if (!this.destroyed) console.error(e);
+        })
         .finally(() => {
           this.rendering--;
           this.pumpRender();
