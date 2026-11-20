@@ -1,5 +1,5 @@
 // Reusable form controls for the properties panel and dialogs.
-import { h, rgbToHex, hexToRgb } from './dom.js';
+import { h, rgbToHex, hexToRgb, keepPlainKeys } from './dom.js';
 import { icon } from './icons.js';
 import { t } from '../i18n.js';
 
@@ -96,7 +96,7 @@ export function numberInput({ value, min = -Infinity, max = Infinity, step = 1, 
       commit();
       input.blur();
     }
-    e.stopPropagation();
+    keepPlainKeys(e);
   });
   return suffix ? h('span', { class: 'prop-inline' }, input, h('span', { class: 'hint' }, suffix)) : input;
 }
@@ -152,7 +152,7 @@ export function selectInput({ options, value, onChange, width }) {
     options.map((o) => h('option', { value: o.value, selected: o.value === value }, o.label)),
   );
   sel.addEventListener('change', () => onChange(sel.value));
-  sel.addEventListener('keydown', (e) => e.stopPropagation());
+  sel.addEventListener('keydown', keepPlainKeys);
   return sel;
 }
 

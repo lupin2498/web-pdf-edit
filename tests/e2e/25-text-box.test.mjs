@@ -89,6 +89,40 @@ test('a download started right after typing has the text, also while the font is
   assert.deepEqual(appErrors(ctx.logs), []);
 });
 
+test('Ctrl+S and Ctrl+P pressed while typing are the download and the print of the app', async () => {
+  const { page } = ctx;
+  const free = await quota(page);
+  await typeOnPage(page, 'Dieu 5 bo sung', 200, 300);
+  let had = downloadCount(ctx, 'standard.pdf');
+  await page.keyboard.press('Control+s');
+  let file = await waitNewDownload(ctx, 'standard.pdf', had);
+  assert.match(textOf(file), /Dieu 5 bo sung/);
+  await page.waitForFunction(() => !window.__app.activeDoc.session.dirty, null, { timeout: 10000 });
+
+  // From a field of the properties panel as well (the size being typed is applied first).
+  await typeOnPage(page, 'Dieu 6', 200, 400);
+  await page.click(`${ACTIVE} .props-panel .props-body input[type="number"]`);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('18');
+  had = downloadCount(ctx, 'standard.pdf');
+  await page.keyboard.press('Control+s');
+  file = await waitNewDownload(ctx, 'standard.pdf', had);
+  assert.match(textOf(file), /Dieu 6/);
+  await page.waitForFunction(() => !window.__app.activeDoc.session.dirty, null, { timeout: 10000 });
+
+  // Ctrl+P: the print dialog of the app, with the text already in the document.
+  await typeOnPage(page, 'Dieu 7', 200, 500);
+  await page.keyboard.press('Control+p');
+  await page.waitForSelector('.modal', { timeout: 5000 });
+  assert.match(await page.$eval('.modal', (e) => e.textContent), /In/);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.text === 'Dieu 7'), null, { timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal', { state: 'detached', timeout: 5000 });
+  // (pages that were paid for are not charged again: the same pages all along)
+  assert.equal(await quota(page), free);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
 // (A guard for what waits on the text box: this was right before, and stays so.)
 test('undo right after typing takes the text back, not the step before it', async () => {
   const { page } = ctx;
