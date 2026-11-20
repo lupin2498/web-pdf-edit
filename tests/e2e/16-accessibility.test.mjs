@@ -407,6 +407,28 @@ test('keyboard only: a dialog takes the focus, is named after its title and give
   }
 });
 
+test('keyboard only: the document area shows that it has the focus', async () => {
+  const ctx = await launchApp({ server, files: [path.join(FIXTURES, 'ten-pages.pdf')] });
+  try {
+    const { page } = ctx;
+    await tabTo(page, '.viewer');
+    const ring = await page.evaluate(() => {
+      const cs = getComputedStyle(document.activeElement);
+      return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), offset: parseFloat(cs.outlineOffset) };
+    });
+    assert.ok(ring.style !== 'none' && ring.width >= 2 && ring.offset < 0, `a ring drawn inside the area: ${JSON.stringify(ring)}`);
+    // With the mouse there is no ring around the page being read.
+    await page.click('.ribbon-tab[data-rtab="home"]');
+    await page.mouse.click(700, 500);
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.viewer') && getComputedStyle(document.activeElement).outlineStyle), 'none');
+    // Page keys scroll the document from here.
+    await page.keyboard.press('PageDown');
+    await page.waitForFunction(() => document.querySelector('.doc-view:not(.hidden) .viewer').scrollTop > 300);
+  } finally {
+    await ctx.close();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Browser zoom of 200 % on a laptop (1366 x 768 or 1280 x 720): the pages get
 // half the width and height in CSS pixels. Nothing may need sideways
