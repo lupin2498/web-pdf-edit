@@ -3,21 +3,23 @@
 
 ## Đợt 2 đang ở đâu
 <!-- Cập nhật sau mỗi cụm việc để lần chạy sau (kể cả agent khác) tiếp tục được. Xóa mục này khi đợt 2 kết thúc và chuyển nội dung còn giá trị xuống các mục dưới. -->
-Cập nhật: 2026-11-20 14:40 UTC, HEAD d1472a1 (đã push). Lời giao việc: phản biện đợt 1 (A), lấp chỗ thiếu (B), 10 hạng mục mới (C1–C10), trước khi chạy thật có thu tiền.
-- **Lỗi lọt đợt 1 (làm đúng hướng dẫn thì máy chủ không khởi động)**: XONG, 9300164..d67fcb5. `.env.example` dùng được ngay, giá trị mẫu bị bỏ qua kèm cảnh báo, lỗi cấu hình thoát mã 78 bằng tiếng Việt, README có mục triển khai đã diễn tập, `tests/server/deploy.test.mjs` đọc README.
-- **A – phản biện đợt 1**: phía máy chủ XONG (53 đột biến ở chốt tính tiền/thanh toán, bổ sung test cho 4 chốt chưa ai canh, d1472a1). Phía trình duyệt: ĐANG DỞ — đã rà mã các đường xuất tệp; CHƯA chạy đột biến "bỏ `ticket.commit()`" cho 11 đường xuất (tải xuống, tên khác, ảnh, văn bản, Word, HTML, in, nén, trích xuất, tách, gộp).
+Cập nhật: 2026-11-20 15:50 UTC, HEAD bd91af5 (đã push, cây làm việc sạch). Lời giao việc: phản biện đợt 1 (A), lấp chỗ thiếu (B), 10 hạng mục mới (C1–C10), trước khi chạy thật có thu tiền. Mọi việc xong đều đã commit + push; phần dưới ghi cái gì còn lại.
+- **Lỗi lọt đợt 1 (làm đúng hướng dẫn thì máy chủ không khởi động)**: XONG (9300164..d67fcb5).
+- **A – phản biện đợt 1**: máy chủ XONG (53 đột biến, d1472a1). Trình duyệt: lỗi mất thay đổi khi sửa trong lúc đang trừ trang đã sửa (354782c). ĐANG CHẠY: đột biến 26 chốt phía trình duyệt (`<scratchpad>/mut/client-mut.py`, chạy trên worktree `<scratchpad>/mutc` bằng `node scripts/build.mjs --dev`, kết quả ở `<scratchpad>/mut/client-mut.log`); mỗi đột biến sống sót cần thêm test. Nếu mất kết quả: chạy lại script (danh sách đột biến nằm trong script; chép lại từ mục "Bẫy" bên dưới nếu scratchpad mất).
 - **B**: test đồng thời + giết máy chủ XONG (998d562). E2E chuyển HTML/Word khi mất mạng: CHƯA.
-- **C1 triển khai/vận hành**: XONG (systemd 255 thật trong container, Caddy 2.6.2, cron sao lưu, khôi phục, nâng cấp từ DB của b64bd33, đĩa đầy, DB bị khóa, nhật ký). Còn: ghi vào README rằng đơn trả sau bản sao lưu cuối phải cộng lại bằng tay.
-- **C2 PDF độc hại**: đã viết `tests/fixtures/hostile.mjs`; e2e CHƯA viết. Rà mã: giao diện dựng bằng text node, pdf.js lọc `javascript:`; cần test canh.
-- **C3 "tệp không rời máy"**: ĐANG DỞ trong cây làm việc (tên thẻ không mang tên tệp khi có mã bên thứ ba, liên kết trong PDF, liên kết tải xuống trong shadow root, cờ `thirdParty`); còn thiếu e2e với "thẻ giả" ghi lại tiêu đề/URL/liên kết bấm.
+- **C1 triển khai/vận hành**: XONG. Còn: ghi vào README rằng đơn trả sau bản sao lưu cuối phải cộng lại bằng tay; các chỉnh sửa cho hướng dẫn 15 bước nằm ở cuối mục này.
+- **C2 PDF độc hại**: XONG (b523af2, `tests/e2e/19-hostile-pdf.test.mjs`, `tests/fixtures/hostile.mjs`). Mã vốn an toàn; test canh giữ.
+- **C3 "tệp không rời máy"**: XONG (e5143e0, `tests/e2e/18-third-party.test.mjs` với thẻ giả thay GA/AdSense).
 - **C4 PDF hỏng/cực lớn**: CHƯA.
-- **C5 quét bundle tìm API/CSS mới hơn đích build**: CHƯA.
-- **C6 máy chủ**: XONG phần dò khóa (dba9422), phình DB (fe6add5), nhật ký (81249ba). CHƯA: test fuzz JSON/SQL injection/open redirect/chèn header, quản trị với 10.000+ đơn.
-- **C7 đối chiếu tài liệu SePay/PayPal**: proxy chặn `docs.sepay.vn`, `developer.paypal.com`; chưa thử công cụ WebFetch.
-- **C8 trình duyệt nhúng**: ĐANG DỞ (mã + unit test xong; `tests/e2e/17-inapp-browser.test.mjs` phải chờ lưu xong mới nhân bản trang).
-- **C9 engine khác Chromium**: CHƯA (apt có `webkit2gtk-driver`; Firefox không tải được qua proxy).
-- **C10**: test đủ khóa/tham số hai ngôn ngữ đã viết (`tests/unit/locales.test.mjs`, chưa commit); bàn phím, phóng to 200%, vùng chạm: CHƯA.
-- **Phát hiện chưa sửa xong**: (1) sửa tài liệu trong lúc lệnh trừ trang đang chờ máy chủ thì thay đổi đó mất khi tệp tải xong (đã có bản sửa trong cây làm việc: `changeStamp()` ở `session.js`, cần e2e); (2) dò `ADMIN_TOKEN`/khóa SePay đã chặn nhưng quản trị viên gõ sai 20 lần bị khóa 1 giờ (ghi vào báo cáo); (3) thẻ đang mở trước lúc triển khai bản mới có thể không nạp được chunk cũ (chưa kiểm).
+- **C5 quét bundle**: XONG (bd91af5, `tests/e2e/20-browser-support.test.mjs`); tìm ra worker pdf.js có khối `static {}` (Safari < 16.4 không mở được PDF nào), đã cho build hạ cú pháp.
+- **C6 máy chủ**: XONG phần dò khóa (dba9422), phình DB (fe6add5), nhật ký (81249ba), đầu vào thù địch (a0b4acc). CHƯA: đo trang quản trị với 10.000+ đơn.
+- **C7 tài liệu SePay/PayPal**: XONG trong giới hạn — `docs.sepay.vn`, `developer.sepay.vn`, `developer.paypal.com` nằm ngoài mạng cho phép (curl 403, WebFetch ENOTFOUND); đối chiếu qua kết quả tìm kiếm web: SePay khớp (Authorization: Apikey, HMAC `timestamp.body`, `{"success":true}`, gửi lại tối đa 8 lần trong ~33 phút khi không nhận 2xx); PayPal mới xác nhận được một phần. Thêm eb80619 (SePay gửi không phải JSON thì báo ở trang quản trị).
+- **C8 trình duyệt nhúng**: XONG (2e4aefe), chưa kiểm trên app thật.
+- **C9 engine khác Chromium**: CHƯA (apt có `webkit2gtk-driver` 2.52; Firefox không tải được). Tối đa ~45 phút.
+- **C10**: test hai ngôn ngữ XONG (8391bc1). Bàn phím, phóng to 200%, vùng chạm: CHƯA.
+- **Được phép làm thêm (b)**: trang quản trị thấy chuyển thừa và PayPal PENDING: XONG (0ff8ad3).
+- **Còn phải viết**: `TEST_REPORT.md` đợt 2 (kèm câu chữ đề xuất cho chính sách bảo mật/điều khoản), `CLAUDE.md` (quy tắc mới: `.env.example` dùng được ngay, lỗi cấu hình mã 78 tiếng Việt, khối `<!-- deploy:* -->` trong README là đầu vào test, cờ `thirdParty`, `changeStamp()`, worker qua esbuild), bước 8 của sổ tay.
+- **Chỉnh sửa cho hướng dẫn 15 bước** (để báo chủ dự án): bước 6 clone nhánh `ccr-fb72b1a3-sbp81b` (nhánh mặc định còn là bản cũ; repo riêng tư nên cần token GitHub), thêm `chmod 600 .env`, sửa dòng `HOST=` có sẵn (không còn bị chú thích), chạy thử bằng tay `NODE_ENV=production node server/index.mjs`; bước 7 thêm `RestartSec=3` và `RestartPreventExitStatus=78`, xem `systemctl status pdfedit --no-pager -l` sau mỗi lần restart; bước 9 ba dòng `BANK_*` nay để trống sẵn, khóa SePay từ 16 ký tự, chọn kiểu dữ liệu webhook là `application/json`; bước 11 không dùng SePay thì dòng nhắc "xác nhận thủ công" vẫn còn (không phải lỗi); bước 12 `ADSENSE_CLIENT` phải có `ca-`, sai thì dịch vụ dừng với mã 78; bước 15 khôi phục phải `chown pdfedit` tệp DB, cập nhật nên `systemctl stop` trước khi build, `/healthz` trả 503 khi DB không ghi được hoặc đĩa còn dưới 8 MB; gõ sai mã quản trị 20 lần bị khóa 1 giờ theo IP.
 - **Hạ tầng thử** (dockerd, container systemd, Caddy, người dùng `pdfedit`) đã mất sau lần ngắt lúc 09:34 UTC; dựng lại theo mục "Ghi nhanh" khi cần.
 
 ## Lệnh và môi trường
