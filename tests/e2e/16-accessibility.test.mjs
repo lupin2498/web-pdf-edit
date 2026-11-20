@@ -176,3 +176,75 @@ test('public pages, payment result and admin login have names for every control'
     await ctx.close();
   }
 });
+
+// ---------------------------------------------------------------------------
+// Working with the keyboard alone: everything below is done with keys only
+// (Tab, arrows, Enter, Escape), the way someone who cannot use a mouse does.
+
+const focused = (page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return 'body';
+    return `${el.tagName.toLowerCase()}.${String(el.className).split(/\s+/).filter(Boolean).slice(0, 2).join('.')}|${(el.getAttribute('aria-label') || el.textContent.trim() || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 40)}`;
+  });
+
+/** Presses Tab until the focus is on an element matching `selector`; fails after `max` presses. */
+async function tabTo(page, selector, max = 90) {
+  for (let i = 0; i < max; i++) {
+    await page.keyboard.press('Tab');
+    if (await page.evaluate((s) => !!document.activeElement && document.activeElement.matches(s), selector)) return;
+  }
+  assert.fail(`Tab never reached ${selector} (focus is on ${await focused(page)})`);
+}
+
+// ---------------------------------------------------------------------------
+// Browser zoom of 200 % on a laptop (1366 x 768 or 1280 x 720): the pages get
+// half the width and height in CSS pixels. Nothing may need sideways
+// scrolling and what a visitor has to reach stays reachable.
+
+for (const [label, viewport] of [
+  ['1366 x 768', { width: 683, height: 384 }],
+  ['1280 x 720', { width: 640, height: 360 }],
+]) {
+  test(`at 200 % zoom on ${label} the pages reflow and the editor and the purchase dialog stay usable`, async () => {
+    const ctx = await launchApp({ server, pagePath: '/', context: { viewport, deviceScaleFactor: 2 } });
+    try {
+      const { page } = ctx;
+      for (const p of ['/', '/en/', '/bang-gia/', '/gop-pdf/', '/chinh-sach-bao-mat/', '/dieu-khoan/', '/admin/', '/pay/done/?status=paid']) {
+        await page.goto(server.url + p, { waitUntil: 'load' });
+        const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+        assert.ok(sw <= cw, `${p}: ${sw} px wide in ${cw} px`);
+      }
+      await page.goto(`${server.url}/app/`, { waitUntil: 'load' });
+      await page.waitForFunction(() => window.__app && window.__app.homeTab);
+      await openDoc(page, path.join(FIXTURES, 'ten-pages.pdf'));
+      // The page itself never scrolls; the controls of the main flow are on the screen.
+      const editor = await page.evaluate(() => {
+        const inside = (sel) => {
+          const r = document.querySelector(sel).getBoundingClientRect();
+          return r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
+        };
+        const viewer = document.querySelector('.doc-view:not(.hidden) .viewer').getBoundingClientRect();
+        return { scrolls: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight, download: inside('.download-btn'), buy: inside('.buy-btn'), tabs: inside('.tab.active'), status: inside('.doc-view:not(.hidden) .statusbar'), viewerHeight: Math.round(viewer.height) };
+      });
+      assert.deepEqual({ ...editor, viewerHeight: 0 }, { scrolls: false, download: true, buy: true, tabs: true, status: true, viewerHeight: 0 });
+      assert.ok(editor.viewerHeight >= 150, `the document keeps ${editor.viewerHeight} px of height`);
+      // The purchase dialog fits the screen; its content scrolls and the pay button is reached.
+      await page.click('.buy-btn');
+      await page.waitForSelector('.modal.paywall .pw-pack');
+      await page.waitForFunction(() => document.querySelector('.modal.paywall').getAnimations().every((a) => a.playState === 'finished'));
+      const box = await page.locator('.modal.paywall').boundingBox();
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height, JSON.stringify(box));
+      const pay = page.locator('.modal.paywall [data-id="pay"]');
+      await pay.scrollIntoViewIfNeeded();
+      const payBox = await pay.boundingBox();
+      assert.ok(payBox.y >= 0 && payBox.y + payBox.height <= viewport.height, JSON.stringify(payBox));
+      await pay.click();
+      await page.waitForSelector('.modal.paywall .pw-bank, .modal.paywall [data-id="test-complete"], .modal.paywall .pw-qr-wrap', { timeout: 15000 });
+      await page.keyboard.press('Escape');
+      assert.deepEqual(appErrors(ctx.logs), []);
+    } finally {
+      await ctx.close();
+    }
+  });
+}
