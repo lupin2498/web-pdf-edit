@@ -1,0 +1,65 @@
+// Double clicks.
+//
+// Many people double click every button. The second click of a double click
+// on "Buy more" landed beside the purchase dialog that the first click had
+// just opened, and closed it again: the dialog flashed and was gone. On
+// Download and on the conversions that deliver at once, the second click
+// found the (quick) export already over and downloaded the same file again.
+// Presses here are a hand's: 90 ms down, 120 ms apart, the second one marked
+// as the second click of a double click, as browsers do.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, ACTIVE, appErrors, quota } from './launch.mjs';
+
+const ADMIN = 'admin-token-123456';
+let server;
+let ctx;
+before(async () => {
+  await ensureFixtures();
+  server = await startServer({ PAYMENTS_TEST_MODE: '1', BANK_CODE: 'MB', BANK_ACCOUNT: '1903456789012', ADMIN_TOKEN: ADMIN, FREE_PAGES: '100' });
+  ctx = await launchApp({ server, files: [path.join(FIXTURES, 'standard.pdf')] });
+  await ctx.page.waitForSelector(`${ACTIVE} .page canvas`);
+});
+after(async () => {
+  await ctx?.close();
+  await server?.close();
+  await closeBrowser();
+});
+
+/** A double click on the middle of a control, the way a hand and a browser do it. */
+async function doubleClick(page, selector) {
+  const at = await page.evaluate((sel) => {
+    const el = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, selector);
+  assert.ok(at, `${selector} is on the screen`);
+  await page.mouse.move(at.x, at.y);
+  for (const clickCount of [1, 2]) {
+    await page.mouse.down({ clickCount });
+    await page.waitForTimeout(90);
+    await page.mouse.up({ clickCount });
+    if (clickCount === 1) await page.waitForTimeout(120);
+  }
+}
+const files = (page) => page.evaluate(() => window.api.test.downloads().map((d) => d.name));
+const orders = async () => (await (await fetch(`${server.url}/api/admin/orders`, { headers: { Authorization: `Bearer ${ADMIN}` } })).json()).orders.length;
+
+test('a double click on "Buy more" opens the purchase dialog, and the dialog stays', async () => {
+  const { page } = ctx;
+  await doubleClick(page, '.buy-btn');
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator('.modal.paywall .pw-pack').count() >= 2, true, 'the purchase dialog is open, with its packs');
+  // A double click on the pay button makes one order.
+  const had = await orders();
+  await doubleClick(page, '.modal.paywall [data-id="pay"]');
+  await page.waitForSelector('.modal.paywall [data-step="bank"]', { timeout: 15000 });
+  await page.waitForTimeout(500);
+  assert.equal(await orders(), had + 1);
+  // A press beside the dialog still closes it (a single one, once it has been there for a moment).
+  await page.mouse.click(8, 300);
+  await page.waitForSelector('.modal', { state: 'detached', timeout: 5000 });
+  assert.deepEqual(appErrors(ctx.logs), []);
+});

@@ -98,7 +98,12 @@ export function openDialog({ title, content, buttons = [], width, onClose, class
     }
   };
   document.addEventListener('keydown', onKey, true);
+  // A press beside a dialog without a main button closes it - but not the
+  // second press of a double click on the button that opened it: the dialog
+  // (the purchase dialog, for one) was gone again before it could be seen.
+  const opened = performance.now();
   backdrop.addEventListener('mousedown', (e) => {
+    if (e.detail > 1 || performance.now() - opened < 400) return;
     if (e.target === backdrop && closable && !buttons.some((b) => b.primary)) close(undefined);
   });
   document.body.appendChild(backdrop);
