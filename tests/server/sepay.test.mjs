@@ -194,6 +194,26 @@ describe('SePay webhook with an API key', () => {
     assert.equal(r.status, 400);
     assert.equal(r.json.success, false);
   });
+
+  test('a webhook set up with another content type is refused and the admin is told why', async () => {
+    // What SePay sends when "x-www-form-urlencoded" was chosen in its webhook form.
+    const form = 'id=93001&gateway=MBBank&transferType=in&transferAmount=10000&content=PEABCDEFGH&accountNumber=1903456789012';
+    const before = srv.billing.stats().payments.needAttention;
+    for (let i = 0; i < 3; i++) {
+      // SePay repeats a delivery that was not accepted.
+      const r = await hook(srv, form, { 'content-type': 'application/x-www-form-urlencoded' });
+      assert.equal(r.status, 400);
+      assert.equal(r.json.error, 'bad_json');
+    }
+    const flagged = srv.billing.adminPayments({ attention: true }).filter((p) => /không đọc được.*id=93001/.test(p.content || ''));
+    assert.equal(flagged.length, 1, 'one entry, however often the same delivery is repeated');
+    assert.match(flagged[0].content, /chọn kiểu dữ liệu gửi đi là application\/json.*transferAmount=10000/);
+    assert.equal(flagged[0].status, 'unmatched');
+    assert.equal(srv.billing.stats().payments.needAttention, before + 1);
+    // Without the key nothing is recorded.
+    await hook(srv, form, { authorization: 'Apikey wrong', 'content-type': 'application/x-www-form-urlencoded' });
+    assert.equal(srv.billing.stats().payments.needAttention, before + 1);
+  });
 });
 
 describe('SePay webhook with a virtual account', () => {

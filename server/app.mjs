@@ -358,6 +358,19 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
       try {
         body = parseJson(raw);
       } catch {
+        // SePay itself called (the key was right) with a body that is not
+        // JSON: the webhook was set up with another content type, and no
+        // transfer would ever be confirmed. Kept where the admin looks.
+        const text = raw.toString('utf8');
+        billing.recordUnmatched({
+          provider: 'bank',
+          paymentId: `sepay-unreadable-${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 24)}`,
+          amount: 0,
+          currency: 'VND',
+          content: `SePay đã gọi webhook nhưng dữ liệu không đọc được (không phải JSON). Trong cấu hình webhook ở SePay, chọn kiểu dữ liệu gửi đi là application/json. Dữ liệu nhận được: ${text.slice(0, 160)}`,
+          raw: text,
+        });
+        log.warn(`sepay webhook: body is not JSON (${String(req.headers['content-type'] || 'no content type')}); choose application/json in the SePay webhook settings`);
         return sendJson(res, 400, { success: false, error: 'bad_json' });
       }
       const amount = Math.round(Number(body.transferAmount) || 0);
