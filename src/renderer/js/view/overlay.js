@@ -697,7 +697,12 @@ export class Overlay {
       document.execCommand('insertText', false, text);
     });
     editor.addEventListener('input', () => this.docView.editorInput(editor));
-    editor.addEventListener('blur', () => {
+    editor.addEventListener('blur', (e) => {
+      // A press in the properties panel keeps the text box open. Where the
+      // focus went is read from the event: by the time the check below runs,
+      // a quick tap may have redrawn the control that was pressed, and the
+      // focus is then nowhere (the box closed under the finger now and then).
+      if (e.relatedTarget && this.docView.props.el.contains(e.relatedTarget)) return;
       setTimeout(() => {
         if (this.editing && this.editing.el === editor && document.activeElement !== editor && !this.docView.focusInProps()) this.commitEditing();
       }, 0);
@@ -723,6 +728,25 @@ export class Overlay {
       editor.style.fontFamily = [`"${cssNameFor(shaper.descriptor)}"`, ...shaper.faces.slice(1).map((fc) => `"${cssNameFor(fc.descriptor)}"`), 'sans-serif'].join(', ');
       editor.style.fontWeight = shaper.synthBold ? '700' : '400';
       editor.style.fontStyle = shaper.synthItalic ? 'italic' : 'normal';
+    });
+    // The text box stays open while its properties are changed, but the
+    // button that was pressed is redrawn with the panel and the focus would
+    // be nowhere: what is typed next would be lost. Typing goes on in the
+    // text box (where the caret was), unless a field of the panel is being
+    // typed into.
+    requestAnimationFrame(() => {
+      if (!this.editing || this.editing.el !== editor || !editor.isConnected) return;
+      const active = document.activeElement;
+      if (active === editor || (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName))) return;
+      editor.focus();
+      const sel = window.getSelection();
+      if (!sel.rangeCount || !editor.contains(sel.anchorNode)) {
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
     });
   }
 

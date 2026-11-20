@@ -23,11 +23,21 @@ after(async () => {
   await closeBrowser();
 });
 
-/** Presses and releases the mouse on the middle of an element the way a hand does. */
+/**
+ * Presses and releases the mouse on the middle of an element the way a hand
+ * does. The position is read in one go inside the page: the ribbon is
+ * redrawn after every keystroke, and an element handle taken a moment
+ * earlier may belong to the ribbon that was just replaced.
+ */
 async function press(page, selector, hold = 90) {
-  const box = await page.locator(selector).first().boundingBox();
-  assert.ok(box, `${selector} is on the screen`);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const at = await page.evaluate((sel) => {
+    const el = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, selector);
+  assert.ok(at, `${selector} is on the screen`);
+  await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.waitForTimeout(hold);
   await page.mouse.up();
@@ -67,16 +77,41 @@ test('a ribbon button pressed while a text box is being edited works at the firs
 test('the tab of another document and the close button of a tab work at the first click, too', async () => {
   const { page } = ctx;
   await typeOnPage(page, 'Third', 150, 320);
-  await press(page, '.tab:has-text("standard.pdf")');
+  await press(page, '.tab[title$="standard.pdf"]');
   await page.waitForFunction(() => window.__app.activeDoc?.session.name === 'standard.pdf', null, { timeout: 5000 });
   // Back, type again, and close the other document with one click on its close button.
-  await press(page, '.tab:has-text("ten-pages.pdf")');
+  await press(page, '.tab[title$="ten-pages.pdf"]');
   await page.waitForFunction(() => window.__app.activeDoc?.session.name === 'ten-pages.pdf', null, { timeout: 5000 });
   assert.deepEqual((await state(page)).texts, ['First', 'Second', 'Third']);
   await typeOnPage(page, 'Fourth', 450, 400);
-  await press(page, '.tab:has-text("standard.pdf") .tab-close');
+  await press(page, '.tab[title$="standard.pdf"] .tab-close');
   await page.waitForFunction(() => window.__app.tabs.length === 2, null, { timeout: 5000 });
   assert.deepEqual((await state(page)).texts, ['First', 'Second', 'Third', 'Fourth']);
+});
+
+test('typing goes on in the text box after a button of the properties panel was pressed', async () => {
+  const { page } = ctx;
+  // (the properties panel is shown next to the document)
+  if (await page.evaluate(() => document.querySelector('.doc-view:not(.hidden) .props-panel').classList.contains('hidden'))) await page.click('.ribbon-tabs .icon-btn[data-tip="Thuộc tính"]');
+  await typeOnPage(page, 'Hop dong', 300, 300);
+  // Bold, pressed with the mouse while the text box is open: the box stays
+  // open (by design), and the next keys must land in it, not nowhere.
+  await press(page, `${ACTIVE} .props-panel .props-body button[title="Đậm"]`);
+  await page.waitForFunction(() => document.activeElement && document.activeElement.isContentEditable, null, { timeout: 5000 });
+  await page.keyboard.type(' so 12');
+  await press(page, `${ACTIVE} .props-panel .props-body button[title="Nghiêng"]`);
+  await page.waitForFunction(() => document.activeElement && document.activeElement.isContentEditable, null, { timeout: 5000 });
+  await page.keyboard.type('3');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('4');
+  await page.keyboard.press('Escape');
+  // (the text is measured before it is put into the document: wait for it)
+  await page.waitForFunction(() => !window.__app.activeDoc.overlay.editing && window.__app.activeDoc.session.state.pages[0].objects.at(-1).text !== '', null, { timeout: 5000 });
+  const last = await page.evaluate(() => {
+    const o = window.__app.activeDoc.session.state.pages[0].objects.at(-1);
+    return { text: o.text, bold: o.font.bold, italic: o.font.italic };
+  });
+  assert.deepEqual(last, { text: 'Hop dong so 124', bold: true, italic: true });
 });
 
 test('a redraw that fell into a press is made up for, and a press that never ends does not block redrawing', async () => {
