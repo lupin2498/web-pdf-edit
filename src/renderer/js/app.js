@@ -343,7 +343,8 @@ export class App {
     const doc = this.activeDoc;
     const tool = doc ? doc.tools.tool : null;
     const F = this.features;
-    const toolBtn = (id, ic, label, toolId = id) => ({ id, icon: ic, label, active: tool === toolId, needsDoc: true, edit: true, run: () => this.toggleTool(toolId) });
+    // (a tool is switched on and off by its button: `once` keeps a double click from doing both)
+    const toolBtn = (id, ic, label, toolId = id) => ({ id, icon: ic, label, active: tool === toolId, needsDoc: true, edit: true, once: true, run: () => this.toggleTool(toolId) });
     const cmd = (id, ic, label, run, opts = {}) => ({ id, icon: ic, label, run, needsDoc: true, ...opts });
     return {
       home: [
@@ -497,7 +498,7 @@ export class App {
           b.menu ? icon('chevronDown', 'rb-caret') : null,
         );
         btn.addEventListener('click', async (e) => {
-          // (a command that hands over a file at once is not run again by the second click of a double click)
+          // (a command that hands over a file at once, or a tool, is not run again by the second click of a double click)
           if (b.once && secondClick(e)) return;
           if (b.menu) {
             const items = await b.menu();

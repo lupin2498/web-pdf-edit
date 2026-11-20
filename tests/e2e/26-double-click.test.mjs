@@ -111,3 +111,24 @@ test('a double click on the close button of a tab closes that document only', as
   assert.deepEqual(await open(), ['ten-pages.pdf', 'forms.pdf']);
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+test('a double click on a tool switches the tool on (it does not switch it on and off again)', async () => {
+  const { page } = ctx;
+  const tool = () => page.evaluate(() => window.__app.activeDoc.tools.tool);
+  await page.click('.tab[title$="ten-pages.pdf"]');
+  await page.click('.ribbon-tab[data-rtab="home"]');
+  await page.waitForSelector('.rb-btn[data-cmd="addText"]:not([disabled])');
+  assert.notEqual(await tool(), 'addText');
+  await doubleClick(page, '.rb-btn[data-cmd="addText"]');
+  await page.waitForTimeout(400);
+  assert.equal(await tool(), 'addText');
+  // ...and it works: a click on the page opens a text box.
+  const box = await page.locator(`${ACTIVE} .page`).first().boundingBox();
+  await page.mouse.click(box.x + 200, box.y + 200);
+  await page.waitForSelector('.text-editor', { timeout: 5000 });
+  await page.keyboard.press('Escape');
+  // A single click on the active tool still switches it off.
+  await page.click('.rb-btn[data-cmd="addText"]');
+  await page.waitForFunction(() => window.__app.activeDoc.tools.tool !== 'addText', null, { timeout: 5000 });
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
