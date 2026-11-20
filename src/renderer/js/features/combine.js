@@ -7,7 +7,7 @@ import { DocSession, newPageEntry } from '../doc/session.js';
 import { parsePageRanges } from '../../../core/page-ranges.js';
 import { imagesToPdfBytes } from './create.js';
 import { IMAGE_EXTENSIONS } from './insert.js';
-import { t, errorMessage } from '../i18n.js';
+import { t, errorMessage, localError } from '../i18n.js';
 
 async function loadItem(path, bytes = null, name = null) {
   bytes = bytes || (await window.api.file.read(path));
@@ -204,6 +204,7 @@ export async function combineItems(items, { bookmarks = true, onProgress } = {})
       indices = parsePageRanges(it.range, src.numPages);
     } catch (e) {
       e.message = `${it.name}: ${errorMessage(e)}`;
+      e.localized = true;
       throw e;
     }
     if (!indices.length) continue;
@@ -211,7 +212,7 @@ export async function combineItems(items, { bookmarks = true, onProgress } = {})
     pages.push(...entries);
     if (bookmarks) outline.push({ id: uid('b'), title: it.name.replace(/\.pdf$/i, ''), pageUid: entries[0].uid, children: [], open: false });
   }
-  if (!pages.length) throw new Error(t('combine.noPages'));
+  if (!pages.length) throw localError('combine.noPages');
   session.baseId = null;
   session.state = { pages, meta: null, outline: bookmarks ? outline : [], security: null };
   try {

@@ -5,7 +5,7 @@ import { registry } from '../pdf/fonts.js';
 import { prepareImageFile } from '../doc/image-tools.js';
 import { parsePageRanges } from '../../../core/page-ranges.js';
 import { IMAGE_EXTENSIONS } from './insert.js';
-import { t, errorMessage } from '../i18n.js';
+import { t, errorMessage, localError } from '../i18n.js';
 
 const SUBTYPES = { watermark: ['Watermark'], background: ['Background'], headerFooter: ['Header', 'Footer'], bates: ['BatesN'] };
 
@@ -82,12 +82,12 @@ async function openMarkDialog(doc, kind) {
     collect = () => {
       const base = { type: 'watermark', opacity: parseInt(opacity.value, 10) / 100, angle: parseFloat(angle.value) || 0, position: position.value, layer: layer.value };
       if (type.value === 'image') {
-        if (!image) throw new Error(t('marks.noImage'));
+        if (!image) throw localError('marks.noImage');
         const asset = doc.session.addAsset(image.bytes, image.mime, { width: image.width, height: image.height });
         const s = (parseFloat(scale.value) || 100) / 100;
         return { ...base, asset, imageWidth: (image.width * 72) / 96, imageHeight: (image.height * 72) / 96, scale: s };
       }
-      if (!text.value.trim()) throw new Error(t('marks.emptyText'));
+      if (!text.value.trim()) throw localError('marks.emptyText');
       return { ...base, text: text.value, font: { family: font.value, bold: bold.checked }, size: parseFloat(size.value) || 60, color: hexToRgb(color.value) };
     };
   } else if (kind === 'background') {
@@ -138,7 +138,7 @@ async function openMarkDialog(doc, kind) {
       const lr = (parseFloat(marginLR.value) || 0) * mm;
       const s = {};
       for (const [k, el] of Object.entries(slots)) if (el.value.trim()) s[k] = el.value;
-      if (!Object.keys(s).length) throw new Error(t('marks.emptyText'));
+      if (!Object.keys(s).length) throw localError('marks.emptyText');
       return { type: 'headerFooter', slots: s, font: { family: font.value }, size: parseFloat(size.value) || 10, color: hexToRgb(color.value), margins: { top: tb, bottom: tb, left: lr, right: lr }, startNumber: parseInt(start.value, 10) || 1 };
     };
   } else {

@@ -139,6 +139,42 @@ test('what is not a PDF, or only part of one, is refused with a reason in the pa
   assert.equal(await workersLeft(page), 0);
 });
 
+test('running out of memory while a file is read is said in plain words', async () => {
+  const { page } = ctx;
+  // What Chromium throws when a buffer of this size cannot be had.
+  await page.evaluate(() => {
+    window.__arrayBuffer = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = () => Promise.reject(new RangeError('Array buffer allocation failed'));
+  });
+  try {
+    const result = await drop(page, 'too-big.pdf', manyPages(1));
+    assert.match(result.refused || '', /^PDF Edit Không thể mở "too-big\.pdf": Trình duyệt không đủ bộ nhớ cho tệp này\. Hãy đóng bớt các tab và tài liệu khác rồi thử lại/);
+    assert.doesNotMatch(result.refused, /allocation failed/);
+    await dismiss(page);
+  } finally {
+    await page.evaluate(() => {
+      File.prototype.arrayBuffer = window.__arrayBuffer;
+    });
+  }
+  assert.equal(await docTabs(page), 0);
+});
+
+test('when a file cannot be written back the editor says so, hands nothing over and charges nothing', async () => {
+  const { page } = ctx;
+  const start = await free(page);
+  const handed = await page.evaluate(() => window.api.test.downloads().length);
+  for (const [name, bytes] of Object.entries(unwritable())) {
+    const opened = await drop(page, name, bytes);
+    assert.ok(opened.pages >= 1, `${name}: ${JSON.stringify(opened)}`);
+    const result = await changeAndDownload(page, name);
+    assert.match(result.refused || '', /^PDF Edit Không thể tạo tệp: Đã xảy ra lỗi ngoài dự kiến\. \(Chi tiết kỹ thuật: .+\) Tệp gốc có thể có cấu trúc không chuẩn: hãy thử in tệp ra PDF mới bằng một trình đọc PDF khác rồi mở tệp mới ở đây\. Chưa có trang nào bị trừ cho lần tải này\. Đồng ý$/, name);
+    await dismiss(page);
+    await closeAll(page);
+  }
+  assert.equal(await page.evaluate(() => window.api.test.downloads().length), handed, 'nothing was downloaded');
+  assert.equal(await free(page), start, 'nothing was charged');
+});
+
 test('closing a document gives its memory back', async () => {
   const { page, context } = ctx;
   // 20 MB of pictures on 10 pages.

@@ -6,7 +6,7 @@ import { DocSession } from './doc/session.js';
 import { DocView } from './view/doc-view.js';
 import { features } from './features/index.js';
 import { settings, saveSettings } from './settings.js';
-import { t, errorMessage, formatDate, getLanguage, LANGUAGES } from './i18n.js';
+import { t, errorMessage, errorKind, formatDate, getLanguage, LANGUAGES } from './i18n.js';
 import { pdfjsLib } from './pdf/pdfjs.js';
 import { billing, authorize } from '../../web/billing.js';
 import { openPaywall, openAccount, copyText } from '../../web/paywall.js';
@@ -755,7 +755,13 @@ export class App {
       return true;
     } catch (e) {
       console.error(e);
-      alertDialog(t('error.saveFailed', { message: errorMessage(e) }));
+      // A message of the PDF library says nothing to the user: add what can
+      // be tried. The file is built before its pages are charged, so when
+      // that failed the attempt cost nothing, and the message says so.
+      const parts = [t('error.saveFailed', { message: errorMessage(e) })];
+      if (['pdf', 'technical'].includes(errorKind(e))) parts.push(t('error.sourceHint'));
+      if (ticket && ticket.pages > 0 && !ticket.committed) parts.push(t('error.notCharged'));
+      alertDialog(parts.join(' '));
       return false;
     }
   }
