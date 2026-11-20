@@ -1086,6 +1086,18 @@ body {
   .menu-item {
     min-height: 40px;
   }
+  /* Nothing to tap is smaller than 24 px either way; what a purchase is
+     made with is 44 px high. */
+  .tab .tab-close {
+    width: 28px;
+    height: 28px;
+  }
+  .link-btn {
+    min-height: 32px;
+  }
+  .modal.paywall .pw-actions .btn {
+    min-height: 44px;
+  }
 }
 
 /* ---------------------------------------------------------------- small screens */
@@ -1125,6 +1137,11 @@ body {
   }
   .ribbon-tabs-spacer {
     flex: 0 0 4px !important;
+  }
+  /* The row scrolls sideways: its icon buttons keep their width (they were
+     squeezed to 16 px). */
+  .ribbon-tabs .icon-btn {
+    flex: none;
   }
   .quota-text.long {
     display: none;

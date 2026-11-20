@@ -655,6 +655,9 @@ svg.ico {
 }
 .crumbs a {
   color: var(--muted);
+  /* Taller to tap, without moving anything. */
+  padding: 6px 0;
+  margin: -6px 0;
 }
 .crumbs .ico {
   width: 14px;

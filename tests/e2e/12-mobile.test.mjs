@@ -130,6 +130,49 @@ test('the paywall fits the phone screen', async () => {
   await page.waitForSelector('.modal.paywall', { state: 'detached' });
 });
 
+/** Things to tap that are smaller than `min` px one way: "selector WxH name". */
+const smallTargets = (page, min, root = 'body') =>
+  page.evaluate(
+    ({ min, root }) => {
+      const out = [];
+      for (const el of document.querySelector(root).querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=radio]')) {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        if (!r.width || !r.height || cs.visibility === 'hidden' || el.disabled || el.closest('.hidden, [hidden]')) continue;
+        // A link inside a sentence is as high as its line (exempt in WCAG 2.5.8).
+        if (el.tagName === 'A' && cs.display === 'inline' && el.closest('p, li, small, td, dd')) continue;
+        if (r.width < min || r.height < min) out.push(`${el.tagName.toLowerCase()}.${String(el.className).split(/\s+/).filter(Boolean).slice(0, 2).join('.')} ${Math.round(r.width)}x${Math.round(r.height)} ${(el.getAttribute('aria-label') || el.textContent.trim() || el.getAttribute('title') || '').replace(/\s+/g, ' ').slice(0, 30)}`);
+      }
+      return out;
+    },
+    { min, root },
+  );
+
+test('nothing to tap is smaller than 24 px, and the buttons of a purchase are 44 px high', async () => {
+  const { page } = ctx;
+  // The editor with a document open: title bar, ribbon, side rail, status bar.
+  assert.deepEqual(await smallTargets(page, 24), []);
+  // The search, properties and settings buttons keep their size next to the ribbon tabs.
+  assert.deepEqual(await page.$$eval('.ribbon-tabs .icon-btn', (els) => els.map((e) => Math.round(e.getBoundingClientRect().width))), [28, 28, 28]);
+  // The purchase dialog.
+  await page.click('.buy-btn');
+  await page.waitForSelector('.modal.paywall .pw-pack');
+  // (the dialog grows into place: measured once it stands still)
+  await page.waitForFunction(() => document.querySelector('.modal.paywall').getAnimations().every((a) => a.playState === 'finished'));
+  assert.deepEqual(await smallTargets(page, 24, '.modal.paywall'), []);
+  const heights = await page.$$eval('.modal.paywall .pw-actions .btn', (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+  assert.ok(heights.length >= 2 && heights.every((h) => h >= 44), `buttons of the purchase dialog: ${heights}`);
+  // The dialog still fits the screen and its buttons can be reached.
+  const box = await page.locator('.modal.paywall').boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height <= 844 + 1, JSON.stringify(box));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal.paywall', { state: 'detached' });
+  // The home screen of the editor.
+  await page.click('.tab-home');
+  assert.deepEqual(await smallTargets(page, 24), []);
+  await page.click('.tab:not(.tab-home)');
+});
+
 test('with a notch and a home indicator the controls stay in the safe area', async () => {
   // iPhone 13 in landscape: notch and rounded corners left and right, home indicator below.
   const other = await launchApp({ context: { ...devices['iPhone 13 landscape'] }, files: [path.join(FIXTURES, 'standard.pdf')] });

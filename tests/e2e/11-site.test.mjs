@@ -180,6 +180,19 @@ test('phones: pages fit the screen and the menu opens', async () => {
     await page.waitForTimeout(400);
     const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     assert.ok(sw <= cw, `${p}: page is ${sw}px wide on a ${cw}px screen`);
+    // Nothing to tap is smaller than 24 px either way (links inside a sentence are as high as their line).
+    const small = await page.evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll('button, a[href], input:not([type=hidden]):not([type=file]), select, textarea, summary')) {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        if (!r.width || !r.height || cs.visibility === 'hidden' || el.disabled) continue;
+        if (el.tagName === 'A' && cs.display === 'inline' && el.closest('p, li, small, td, dd')) continue;
+        if (r.width < 24 || r.height < 24) out.push(`${el.tagName.toLowerCase()}.${el.className} ${Math.round(r.width)}x${Math.round(r.height)} ${el.textContent.trim().slice(0, 30)}`);
+      }
+      return out;
+    });
+    assert.deepEqual(small, [], p);
   }
   await page.goto(`${server.url}/`);
   assert.equal(await page.isVisible('.main-nav'), false);
