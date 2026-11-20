@@ -527,6 +527,16 @@ export class DocSession extends EventTarget {
 
   // ------------------------------------------------------------------ save
 
+  /**
+   * Changes whenever the document is edited (pages, objects, form values).
+   * Building a file and charging its pages take a while and the editor stays
+   * usable meanwhile: whoever replaces the working state with the built file
+   * compares this value from before the build with the one afterwards.
+   */
+  changeStamp() {
+    return `${this.changeSeq || 0}|${JSON.stringify(this.collectFormValues())}`;
+  }
+
   effectiveSecurity() {
     const s = this.state.security;
     if (s && s.remove) return null;

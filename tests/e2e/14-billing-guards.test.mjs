@@ -221,6 +221,50 @@ test("the browser's own Print command prints none of the document", { skip: !has
   assert.equal(text.trim(), '');
 });
 
+test('what is edited while the pages are being charged is kept, not replaced by the downloaded file', async () => {
+  // On a slow connection the charge takes seconds and the editor stays
+  // usable meanwhile.
+  const slow = await launchApp({ server });
+  try {
+    const { page, context } = slow;
+    await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+    await touchDoc(page);
+    let charging;
+    const inFlight = new Promise((resolve) => (charging = resolve));
+    await context.route('**/api/usage/consume', async (route) => {
+      charging();
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
+    let before = downloadCount(slow, 'standard.pdf');
+    await page.click('.download-btn');
+    await inFlight;
+    // Two more quarter turns of page 1 with the ribbon button.
+    await page.click('.rb-btn[data-cmd="rotR"]');
+    await page.click('.rb-btn[data-cmd="rotR"]');
+    assert.deepEqual(await page.evaluate(() => window.__app.activeDoc.session.state.pages.map((p) => p.rotate)), [270, 0, 0]);
+    const first = await waitNewDownload(slow, 'standard.pdf', before);
+    await page.waitForSelector('.toast.success:has-text("chưa nằm trong tệp này")');
+    // The file is what was built and paid for; the editor keeps the newer state.
+    assert.equal((await PDFDocument.load(fs.readFileSync(first))).getPage(0).getRotation().angle, 90);
+    assert.deepEqual(await page.evaluate(() => window.__app.activeDoc.session.state.pages.map((p) => p.rotate)), [270, 0, 0]);
+    assert.equal(await page.evaluate(() => window.__app.activeDoc.session.dirty), true);
+    assert.equal(await page.evaluate(() => window.__app.activeDoc.session.canUndo()), true);
+    await waitQuota(page, 27);
+    // Downloading again gives the latest state; the pages are not charged twice.
+    await context.unroute('**/api/usage/consume');
+    before = downloadCount(slow, 'standard.pdf');
+    await page.click('.download-btn');
+    const second = await waitNewDownload(slow, 'standard.pdf', before);
+    assert.equal((await PDFDocument.load(fs.readFileSync(second))).getPage(0).getRotation().angle, 270);
+    await page.waitForFunction(() => !window.__app.activeDoc.session.dirty);
+    assert.equal(await free(page), 27);
+    assert.deepEqual(appErrors(slow.logs), []);
+  } finally {
+    await slow.close();
+  }
+});
+
 test('no errors were logged', () => {
   // Refused requests are expected while the server is unreachable or refuses
   // (the editor logs the refused download).

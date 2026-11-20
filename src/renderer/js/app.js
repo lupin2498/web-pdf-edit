@@ -667,6 +667,9 @@ export class App {
       if (choice === 'save') {
         const ok = await this.save(view);
         if (!ok) return false;
+        // Edited again while the file was being made: those changes are not
+        // in the download, so the tab stays.
+        if (view.session.dirty) return false;
       }
     }
     const i = this.tabs.indexOf(tab);
@@ -714,21 +717,33 @@ export class App {
     const ticket = s.dirty ? await authorize(s, s.state.pages, 'download') : null;
     if (s.dirty && !ticket) return false;
     try {
+      // What is edited from here on is not in the file being built.
+      const stamp = s.changeStamp();
       const built = await withBusy(t('file.saving'), (busy) => s.buildBytes({ onProgress: (f) => busy.set(f * 0.9, t('file.saving')) }));
       if (ticket && !(await ticket.commit())) return false;
+      // Building and charging (a request to the server) take time, and the
+      // editor is not blocked meanwhile. A document edited since then keeps
+      // its newer state: continuing on top of the built file would silently
+      // drop those edits. The file that was paid for is downloaded as built.
+      view.overlay.commitEditing();
+      const current = s.changeStamp() === stamp;
       const res = await withBusy(t('file.saving'), async () => {
-        await s.finishSave(path, built.bytes);
+        if (current) await s.finishSave(path, built.bytes);
+        else await window.api.file.write(path, built.bytes);
         return { warnings: built.warnings, size: built.bytes.length };
       });
       window.api.recent.add(path);
-      view.thumbs.clear();
-      await view.viewer.rebuild();
-      view.thumbGrid.render();
-      if (view.mode === 'organize') view.organizer.render();
-      view.updateBanner();
+      if (current) {
+        view.thumbs.clear();
+        await view.viewer.rebuild();
+        view.thumbGrid.render();
+        if (view.mode === 'organize') view.organizer.render();
+        view.updateBanner();
+      }
       this.renderTabs();
       this.renderRibbon();
-      toast(t('file.saved', { name: basename(path), size: formatBytes(res.size) }), { type: 'success' });
+      if (current) toast(t('file.saved', { name: basename(path), size: formatBytes(res.size) }), { type: 'success' });
+      else toast(t('file.savedEarlier', { name: basename(path), size: formatBytes(res.size) }), { type: 'success', timeout: 9000 });
       if (res.warnings && res.warnings.length) {
         console.warn('save warnings', res.warnings);
         if (res.warnings.some((w) => w.startsWith('redact-partial-image'))) toast(t('redact.partialImageWarning'), { type: 'error', timeout: 7000 });
