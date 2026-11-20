@@ -1,6 +1,25 @@
 # Sổ tay kiểm thử: web-pdf-edit
 <!-- Agent test-fix-bug tự cập nhật sau mỗi lần chạy. -->
 
+## Đợt 2 đang ở đâu
+<!-- Cập nhật sau mỗi cụm việc để lần chạy sau (kể cả agent khác) tiếp tục được. Xóa mục này khi đợt 2 kết thúc và chuyển nội dung còn giá trị xuống các mục dưới. -->
+Cập nhật: 2026-11-20 14:40 UTC, HEAD d1472a1 (đã push). Lời giao việc: phản biện đợt 1 (A), lấp chỗ thiếu (B), 10 hạng mục mới (C1–C10), trước khi chạy thật có thu tiền.
+- **Lỗi lọt đợt 1 (làm đúng hướng dẫn thì máy chủ không khởi động)**: XONG, 9300164..d67fcb5. `.env.example` dùng được ngay, giá trị mẫu bị bỏ qua kèm cảnh báo, lỗi cấu hình thoát mã 78 bằng tiếng Việt, README có mục triển khai đã diễn tập, `tests/server/deploy.test.mjs` đọc README.
+- **A – phản biện đợt 1**: phía máy chủ XONG (53 đột biến ở chốt tính tiền/thanh toán, bổ sung test cho 4 chốt chưa ai canh, d1472a1). Phía trình duyệt: ĐANG DỞ — đã rà mã các đường xuất tệp; CHƯA chạy đột biến "bỏ `ticket.commit()`" cho 11 đường xuất (tải xuống, tên khác, ảnh, văn bản, Word, HTML, in, nén, trích xuất, tách, gộp).
+- **B**: test đồng thời + giết máy chủ XONG (998d562). E2E chuyển HTML/Word khi mất mạng: CHƯA.
+- **C1 triển khai/vận hành**: XONG (systemd 255 thật trong container, Caddy 2.6.2, cron sao lưu, khôi phục, nâng cấp từ DB của b64bd33, đĩa đầy, DB bị khóa, nhật ký). Còn: ghi vào README rằng đơn trả sau bản sao lưu cuối phải cộng lại bằng tay.
+- **C2 PDF độc hại**: đã viết `tests/fixtures/hostile.mjs`; e2e CHƯA viết. Rà mã: giao diện dựng bằng text node, pdf.js lọc `javascript:`; cần test canh.
+- **C3 "tệp không rời máy"**: ĐANG DỞ trong cây làm việc (tên thẻ không mang tên tệp khi có mã bên thứ ba, liên kết trong PDF, liên kết tải xuống trong shadow root, cờ `thirdParty`); còn thiếu e2e với "thẻ giả" ghi lại tiêu đề/URL/liên kết bấm.
+- **C4 PDF hỏng/cực lớn**: CHƯA.
+- **C5 quét bundle tìm API/CSS mới hơn đích build**: CHƯA.
+- **C6 máy chủ**: XONG phần dò khóa (dba9422), phình DB (fe6add5), nhật ký (81249ba). CHƯA: test fuzz JSON/SQL injection/open redirect/chèn header, quản trị với 10.000+ đơn.
+- **C7 đối chiếu tài liệu SePay/PayPal**: proxy chặn `docs.sepay.vn`, `developer.paypal.com`; chưa thử công cụ WebFetch.
+- **C8 trình duyệt nhúng**: ĐANG DỞ (mã + unit test xong; `tests/e2e/17-inapp-browser.test.mjs` phải chờ lưu xong mới nhân bản trang).
+- **C9 engine khác Chromium**: CHƯA (apt có `webkit2gtk-driver`; Firefox không tải được qua proxy).
+- **C10**: test đủ khóa/tham số hai ngôn ngữ đã viết (`tests/unit/locales.test.mjs`, chưa commit); bàn phím, phóng to 200%, vùng chạm: CHƯA.
+- **Phát hiện chưa sửa xong**: (1) sửa tài liệu trong lúc lệnh trừ trang đang chờ máy chủ thì thay đổi đó mất khi tệp tải xong (đã có bản sửa trong cây làm việc: `changeStamp()` ở `session.js`, cần e2e); (2) dò `ADMIN_TOKEN`/khóa SePay đã chặn nhưng quản trị viên gõ sai 20 lần bị khóa 1 giờ (ghi vào báo cáo); (3) thẻ đang mở trước lúc triển khai bản mới có thể không nạp được chunk cũ (chưa kiểm).
+- **Hạ tầng thử** (dockerd, container systemd, Caddy, người dùng `pdfedit`) đã mất sau lần ngắt lúc 09:34 UTC; dựng lại theo mục "Ghi nhanh" khi cần.
+
 ## Lệnh và môi trường
 - Cài: `npm ci` (Node 22.13+; máy cloud có Node 22.23). Không chạy `playwright install`: `tests/e2e/launch.mjs` tự dùng `/opt/pw-browsers/chromium` (hoặc `PW_CHROMIUM`).
 - Unit + API: `npm test` (~25 giây). E2E: `npm run test:e2e` = build (~35 giây) + 140+ test (~3 phút).
