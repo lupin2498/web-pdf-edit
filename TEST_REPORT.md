@@ -82,6 +82,7 @@ Mức độ: Nghiêm trọng, Cao, Trung bình, Thấp. Cột cuối là commit 
 | N29 | Thấp | Bấm đúp Tải xuống, hoặc "sang văn bản / HTML / Word": cùng một tệp được tải về hai lần (trang chỉ bị trừ một lần) | Với tài liệu nhỏ, lượt xuất xong trước khi cú bấm thứ hai tới nên nó chạy lại | Các nút giao tệp ngay bỏ qua cú bấm thứ hai của bấm đúp; chủ động bấm lại thì vẫn tải lại | `e2e/26-double-click` "…hands over one file" | 15d3ff6 |
 | N30 | Trung bình | Bấm đúp nút đóng của một thẻ tài liệu: tài liệu kế bên cũng bị đóng theo (không hỏi nếu nó không có thay đổi chưa lưu) | Thẻ kế trượt vào dưới con trỏ sau cú bấm đầu, cú thứ hai đóng luôn nó | Nút đóng thẻ bỏ qua cú bấm thứ hai của bấm đúp | `e2e/26-double-click` "…closes that document only" | f11eb50 |
 | N31 | Trung bình | Bấm đúp một công cụ (Thêm chữ, Tô sáng, Bàn tay…): công cụ bật rồi tắt ngay, bấm lên trang không có gì xảy ra | Nút công cụ là nút bật/tắt, hai cú bấm làm cả hai việc | Nút công cụ bỏ qua cú bấm thứ hai của bấm đúp (bấm một lần vào công cụ đang bật vẫn tắt nó) | `e2e/26-double-click` "a double click on a tool switches the tool on" | d9cf375 |
+| N32 | Trung bình | Trên điện thoại (và cửa sổ hẹp), ribbon dài hơn màn hình và phải vuốt ngang: chạm một nút ở phần đã vuốt tới thì cả dải nút nhảy đi chỗ khác; công cụ vừa chạm trượt khỏi ngón tay, chạm lần nữa trúng lệnh khác | Ribbon được vẽ lại sau mỗi lệnh; gỡ nút đang có focus khiến trình duyệt dàn trang khi dải nút mới còn một nửa (vị trí cuộn bị cắt), rồi việc trả focus lại cuộn nút mới ra giữa | Ribbon và dải thẻ giữ nguyên vị trí cuộn qua mỗi lần vẽ lại; trả focus không kèm cuộn (kể cả khi hộp thoại, menu đóng) | `e2e/12-mobile` "a tap on a ribbon button that is cut by the edge…" (chạm thật 70 ms; đỏ trước khi sửa: 506 px thành 308) | ece5305 |
 
 #### c) Lỗi do chính đợt 2 gây ra, tự bắt và sửa trong đợt
 
@@ -204,7 +205,7 @@ Các khối lệnh đã diễn tập nằm trong README, mục "Máy chủ Linux
 | `e2e/24-first-click` (5), `e2e/20` (+1) | Cú bấm đầu tiên sau khi gõ chữ (ribbon, thẻ, nút đóng thẻ); gõ tiếp sau khi bấm nút của bảng thuộc tính; gõ cỡ chữ rồi Enter; tên tệp worker mang mã băm nội dung |
 | `e2e/25-text-box` (4) | Tải xuống ngay sau khi gõ khi phông còn đang tải; Ctrl+S / Ctrl+P trong ô chữ và trong ô cỡ chữ; hoàn tác ngay sau khi gõ; cảnh báo ký tự không phông nào vẽ được |
 | `e2e/26-double-click` (4) | Bấm đúp như tay người: nút Mua thêm, nút trả tiền, Tải xuống và ba lệnh chuyển đổi, nút đóng thẻ, nút công cụ |
-| `e2e/16-accessibility` (+8), `e2e/12-mobile` (+1), `e2e/13` (+1), `e2e/14` (+1), `e2e/11` (+1) | Chỉ bàn phím (thẻ, menu, hộp thoại, tệp gần đây, vùng tài liệu), phóng to 200 %, vùng chạm, mất mạng khi chuyển đổi, sửa trong lúc trừ trang, trang quản trị lớn và trên điện thoại |
+| `e2e/16-accessibility` (+8), `e2e/12-mobile` (+2), `e2e/13` (+1), `e2e/14` (+1), `e2e/11` (+1) | Chỉ bàn phím (thẻ, menu, hộp thoại, tệp gần đây, vùng tài liệu), phóng to 200 %, vùng chạm, mất mạng khi chuyển đổi, sửa trong lúc trừ trang, trang quản trị lớn và trên điện thoại |
 
 Lượt CI cuối đã đọc: xem bản tóm tắt bàn giao (cập nhật sau mỗi lần push).
 
