@@ -184,13 +184,27 @@ describe('PayPal', () => {
     assert.equal((await me(c)).credits, 0);
   });
 
-  test('a capture that is still pending credits nothing', async () => {
+  test('a capture that PayPal holds (PENDING) credits nothing and is listed for the admin', async () => {
     const c = srv.client();
-    const { token } = await paypalOrder(c, 'p20');
+    const { order, token } = await paypalOrder(c, 'p20');
     pp.mode[token] = { captureStatus: 'PENDING' };
     const back = await srv.client().get(`/api/pay/paypal/return?token=${token}`);
     assert.match(back.headers.get('location'), /status=failed/);
     assert.equal((await me(c)).credits, 0);
+    const held = srv.billing.adminPayments({ attention: true }).filter((p) => p.orderId === order.id);
+    assert.equal(held.length, 1);
+    assert.deepEqual({ id: held[0].id, provider: held[0].provider, status: held[0].status, amount: held[0].amount, currency: held[0].currency, orderCode: held[0].orderCode }, { id: `paypal:pending-CAP-${token}`, provider: 'paypal', status: 'pending', amount: 149, currency: 'USD', orderCode: order.code });
+    // The buyer reloads the page: still held, still one entry.
+    await srv.client().get(`/api/pay/paypal/return?token=${token}`);
+    assert.equal(srv.billing.adminPayments({ attention: true }).filter((p) => p.orderId === order.id).length, 1);
+    assert.equal(srv.billing.getOrder(order.id).status, 'pending');
+    // PayPal completes the capture and the buyer comes back once more: credited once.
+    pp.mode[token] = {};
+    const done = await srv.client().get(`/api/pay/paypal/return?token=${token}`);
+    assert.match(done.headers.get('location'), /status=paid/);
+    assert.equal((await me(c)).credits, 20);
+    await srv.client().get(`/api/pay/paypal/return?token=${token}`);
+    assert.equal((await me(c)).credits, 20);
   });
 
   test('a capture for a smaller amount, another currency or another order credits nothing', async () => {

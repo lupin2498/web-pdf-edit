@@ -14,6 +14,8 @@ const nf = new Intl.NumberFormat('vi-VN');
 const money = (amount, currency) => (currency === 'USD' ? `$${(amount / 100).toFixed(2)}` : `${nf.format(amount)} ₫`);
 const when = (ms) => (ms ? new Date(ms).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 const STATUS = { pending: 'Chờ thanh toán', paid: 'Đã thanh toán', expired: 'Hết hạn', cancelled: 'Đã hủy', matched: 'Khớp đơn', unmatched: 'Không khớp', underpaid: 'Thiếu tiền', extra: 'Thừa (đơn đã trả)' };
+// Payments: "pending" is a payment the provider still holds, "overpaid" one that paid its order with more than the price.
+const PAYMENT_STATUS = { ...STATUS, pending: 'PayPal đang giữ (chưa cộng trang)', overpaid: 'Thừa tiền (đã cộng trang)' };
 const PROVIDER = { bank: 'Chuyển khoản', paypal: 'PayPal', test: 'Thử nghiệm', manual: 'Thủ công' };
 
 function h(tag, props = null, ...children) {
@@ -134,7 +136,7 @@ async function render() {
       stat('Trang đã dùng (30 ngày)', nf.format(st.usage.month.pages), `${nf.format(st.usage.month.operations)} lượt xuất tệp`),
       stat('Người dùng', nf.format(st.accounts.total), `${nf.format(st.accounts.active24h)} hoạt động 24 giờ · ${nf.format(st.accounts.withCredits)} có trang mua`),
       stat('Trang đã bán chưa dùng', nf.format(st.accounts.creditsOutstanding)),
-      stat('Giao dịch cần xem', nf.format(st.payments.needAttention), 'không khớp / thiếu / thừa tiền', st.payments.needAttention ? 'attention' : ''),
+      stat('Giao dịch cần xem', nf.format(st.payments.needAttention), 'không khớp / thiếu / thừa tiền / PayPal đang giữ', st.payments.needAttention ? 'attention' : ''),
     ),
   );
   const tabs = h('div', { class: 'admin-tabs' });
@@ -217,14 +219,16 @@ async function renderOrders(panel) {
 
 async function renderPayments(panel) {
   panel.appendChild(h('div', { class: 'panel-head' }, h('h2', null, 'Giao dịch cần xem')));
-  panel.appendChild(h('p', { class: 'muted' }, 'Tiền vào tài khoản nhưng không khớp đơn nào, chuyển thiếu, hoặc chuyển thêm cho đơn đã thanh toán. Kiểm tra nội dung chuyển khoản rồi cộng trang thủ công ở mục Tài khoản nếu cần.'));
+  panel.appendChild(h('p', { class: 'muted' }, 'Tiền vào tài khoản nhưng không khớp đơn nào, chuyển thiếu, chuyển thừa, chuyển thêm cho đơn đã thanh toán, hoặc khoản PayPal đang giữ lại để xét. Kiểm tra rồi cộng trang thủ công ở mục Tài khoản (hoặc xác nhận đơn ở mục Đơn hàng) nếu cần; khoản chuyển thừa thì hoàn lại phần chênh cho người mua.'));
   const { payments } = await api('payments?attention=1');
   if (!payments.length) return panel.appendChild(h('div', { class: 'empty' }, 'Không có giao dịch nào cần xử lý.'));
   const tbody = h('tbody');
   for (const p of payments) {
-    tbody.appendChild(h('tr', null, h('td', null, when(p.createdAt)), h('td', null, money(p.amount, p.currency || 'VND')), h('td', null, h('span', { class: `tag ${p.status}` }, STATUS[p.status] || p.status)), h('td', { class: 'wrap' }, p.content || ''), h('td', { class: 'mono' }, p.id)));
+    // The order it belongs to and what that order costs (to see how much is missing or too much).
+    const order = p.orderCode ? `${p.orderCode}${p.orderAmount !== null ? ` · ${money(p.orderAmount, p.currency || 'VND')}` : ''}` : '';
+    tbody.appendChild(h('tr', null, h('td', null, when(p.createdAt)), h('td', null, money(p.amount, p.currency || 'VND')), h('td', null, h('span', { class: `tag ${p.status}` }, PAYMENT_STATUS[p.status] || p.status)), h('td', { class: 'mono' }, order), h('td', { class: 'wrap' }, p.content || ''), h('td', { class: 'mono' }, p.id)));
   }
-  panel.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', null, h('tr', null, ['Thời gian', 'Số tiền', 'Tình trạng', 'Nội dung', 'Mã giao dịch'].map((x) => h('th', null, x)))), tbody)));
+  panel.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', null, h('tr', null, ['Thời gian', 'Số tiền', 'Tình trạng', 'Đơn · giá', 'Nội dung', 'Mã giao dịch'].map((x) => h('th', null, x)))), tbody)));
 }
 
 let accountRef = '';

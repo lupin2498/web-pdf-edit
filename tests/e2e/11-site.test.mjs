@@ -370,6 +370,16 @@ test('the admin page confirms a bank transfer by hand', async () => {
   await page.waitForSelector('.notice.ok:has-text("cộng 7 trang")');
   await page.waitForTimeout(300);
   assert.equal(billing.getAccount(acc.id).credits, 57);
+  // A transfer above the price and a payment PayPal still holds are listed with what the order costs.
+  const over = billing.createOrder(acc.id, { packId: 's10', provider: 'bank' });
+  billing.settleBankTransfer({ paymentId: 'e2e-over', amount: 7000, content: `CK ${over.code}` });
+  billing.recordPending({ provider: 'paypal', paymentId: 'CAP-E2E', orderId: over.id, amount: 149, currency: 'USD', content: 'PayPal 5O190127TN364715T' });
+  await page.click('.admin-tabs button:has-text("Giao dịch cần xem")');
+  await page.waitForSelector('.panel:has(h2:has-text("Giao dịch cần xem")) table.data');
+  const flagged = await page.$$eval('.panel table.data tbody tr', (rows) => rows.map((r) => r.innerText.replace(/\s+/g, ' ')));
+  assert.ok(flagged.some((r) => r.includes('7.000 ₫') && r.includes('Thừa tiền (đã cộng trang)') && r.includes(`${over.code} · 5.000 ₫`)), flagged.join(' | '));
+  assert.ok(flagged.some((r) => r.includes('$1.49') && r.includes('PayPal đang giữ (chưa cộng trang)') && r.includes(over.code)), flagged.join(' | '));
+  assert.match(await page.textContent('.stat-grid'), /Giao dịch cần xem/);
   // Stays logged in for this tab.
   await page.reload();
   await page.waitForSelector('.stat-grid .stat');

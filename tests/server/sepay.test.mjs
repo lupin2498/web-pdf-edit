@@ -116,10 +116,21 @@ describe('SePay webhook with an API key', () => {
     assert.equal((await me(c)).credits, 20);
   });
 
-  test('an overpaid order is paid', async () => {
+  test('an overpaid order is paid, and the admin is shown the payment with the price next to it', async () => {
+    const before = srv.billing.stats().payments.needAttention;
     const { c, order } = await bankOrder(srv, 'p20');
-    assert.equal((await hook(srv, tx({ content: order.code, amount: 20000 }))).json.status, 'paid');
+    assert.equal((await hook(srv, tx({ id: 4242, content: order.code, amount: 20000 }))).json.status, 'paid');
     assert.equal((await me(c)).credits, 20);
+    // The buyer sent twice the price: listed for the admin (to refund the difference), counted on the dashboard.
+    const flagged = srv.billing.adminPayments({ attention: true }).find((p) => p.orderId === order.id);
+    assert.deepEqual({ id: flagged.id, status: flagged.status, amount: flagged.amount, orderCode: flagged.orderCode, orderAmount: flagged.orderAmount }, { id: 'bank:sepay-4242', status: 'overpaid', amount: 20000, orderCode: order.code, orderAmount: 10000 });
+    assert.equal(srv.billing.stats().payments.needAttention, before + 1);
+    // A transfer of exactly the price is not.
+    const exact = await bankOrder(srv, 'p20');
+    assert.equal((await hook(srv, tx({ content: exact.order.code, amount: 10000 }))).json.status, 'paid');
+    assert.equal(srv.billing.adminPayments({ attention: true }).some((p) => p.orderId === exact.order.id), false);
+    assert.equal(srv.billing.adminPayments({}).find((p) => p.orderId === exact.order.id).status, 'matched');
+    assert.equal(srv.billing.stats().payments.needAttention, before + 1);
   });
 
   test('outgoing transfers are ignored and not recorded', async () => {

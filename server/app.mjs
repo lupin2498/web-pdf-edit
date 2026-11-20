@@ -392,6 +392,8 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
         }
         if (!cap.completed) {
           log.warn(`paypal capture not completed for ${order.code}: ${cap.issue}`);
+          // Held by PayPal: listed for the admin, who confirms the order once PayPal completes it.
+          if (cap.pending) billing.recordPending({ provider: 'paypal', paymentId: cap.pending.captureId, orderId: order.id, amount: cap.pending.cents, currency: cap.pending.currency, content: `PayPal ${token}${cap.pending.reason ? ` (${cap.pending.reason})` : ''}`, raw: JSON.stringify(cap.raw) });
           return redirect(res, `/pay/done/?status=failed&order=${order.id}`);
         }
         // The capture must belong to this order (custom_id is our order id).

@@ -102,7 +102,13 @@ export class PayPal {
     if (!r.ok || !r.data) return { completed: false, issue: issue || `http_${r.status}`, raw: r.data };
     const unit = (r.data.purchase_units || [])[0] || {};
     const cap = ((unit.payments && unit.payments.captures) || []).find((c) => c.status === 'COMPLETED');
-    if (r.data.status !== 'COMPLETED' || !cap) return { completed: false, issue: r.data.status || 'NOT_COMPLETED', raw: r.data };
+    if (r.data.status !== 'COMPLETED' || !cap) {
+      // PayPal took the payment but holds it (review, eCheck): reported so
+      // that the admin can follow it up; nothing is credited for it.
+      const held = ((unit.payments && unit.payments.captures) || []).find((c) => c.status === 'PENDING');
+      const pending = held ? { captureId: held.id, cents: Math.round(parseFloat(held.amount && held.amount.value) * 100) || 0, currency: (held.amount && held.amount.currency_code) || '', reason: (held.status_details && held.status_details.reason) || '' } : null;
+      return { completed: false, issue: pending ? 'PENDING' : r.data.status || 'NOT_COMPLETED', pending, raw: r.data };
+    }
     return {
       completed: true,
       captureId: cap.id,

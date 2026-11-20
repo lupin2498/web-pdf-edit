@@ -41,6 +41,11 @@ export class BillingError extends Error {
   }
 }
 
+// Payments the admin should look at: money that matched no order, too little
+// or a second payment for an order, a payment the provider still holds, and
+// (as "overpaid") one that paid its order with more than the price.
+const ATTENTION = "(p.status IN ('unmatched', 'underpaid', 'extra', 'pending') OR (p.status = 'matched' AND p.currency = o.currency AND p.amount > o.amount))";
+
 export class Billing {
   constructor(db, config, clock = () => Date.now()) {
     this.db = db;
@@ -358,6 +363,31 @@ export class Billing {
     });
   }
 
+  /**
+   * A payment the provider has taken but not settled (PayPal holds a capture
+   * for review). Nothing is credited; the admin sees it and confirms the order
+   * by hand once the provider completes it. A later completed capture has its
+   * own record, so the id of this one is kept apart.
+   */
+  recordPending({ provider, paymentId, orderId, amount, currency, content = null, raw = null }) {
+    const pid = `${provider}:pending-${paymentId}`;
+    return this.db.transaction(() => {
+      if (this.db.get('SELECT id FROM payments WHERE id = ?', pid)) return { status: 'duplicate' };
+      this.db.run(
+        "INSERT INTO payments (id, provider, order_id, amount, currency, status, content, raw, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+        pid,
+        provider,
+        orderId,
+        Math.round(Number(amount) || 0),
+        String(currency || ''),
+        content ? String(content).slice(0, 500) : null,
+        raw ? String(raw).slice(0, 4000) : null,
+        this.now(),
+      );
+      return { status: 'pending' };
+    });
+  }
+
   /** A transfer that could not be tied to an order; kept for the admin. */
   recordUnmatched({ provider, paymentId, amount, currency, content = null, raw = null }) {
     return this.recordPayment({ provider, paymentId, orderId: null, amount, currency, content, raw });
@@ -455,7 +485,7 @@ export class Billing {
       },
       revenue: { day: revenue(since(DAY)), week: revenue(since(7 * DAY)), month: revenue(since(30 * DAY)), all: revenue(0) },
       usage: { day: usage(since(DAY)), week: usage(since(7 * DAY)), month: usage(since(30 * DAY)), all: usage(0) },
-      payments: { needAttention: this.db.get("SELECT COUNT(*) AS n FROM payments WHERE status IN ('unmatched', 'underpaid', 'extra')").n },
+      payments: { needAttention: this.db.get(`SELECT COUNT(*) AS n FROM payments p LEFT JOIN orders o ON o.id = p.order_id WHERE ${ATTENTION}`).n },
     };
   }
 
@@ -468,10 +498,23 @@ export class Billing {
   }
 
   adminPayments({ attention = false, limit = 100 } = {}) {
-    const rows = attention
-      ? this.db.all("SELECT * FROM payments WHERE status IN ('unmatched', 'underpaid', 'extra') ORDER BY created_at DESC LIMIT ?", limit)
-      : this.db.all('SELECT * FROM payments ORDER BY created_at DESC LIMIT ?', limit);
-    return rows.map((p) => ({ id: p.id, provider: p.provider, orderId: p.order_id, amount: p.amount, currency: p.currency, status: p.status, content: p.content, createdAt: p.created_at }));
+    const rows = this.db.all(
+      `SELECT p.*, o.code AS order_code, o.amount AS order_amount, o.currency AS order_currency FROM payments p LEFT JOIN orders o ON o.id = p.order_id ${attention ? `WHERE ${ATTENTION}` : ''} ORDER BY p.created_at DESC LIMIT ?`,
+      limit,
+    );
+    return rows.map((p) => ({
+      id: p.id,
+      provider: p.provider,
+      orderId: p.order_id,
+      orderCode: p.order_code || null,
+      orderAmount: p.order_amount === null || p.order_amount === undefined ? null : p.order_amount,
+      amount: p.amount,
+      currency: p.currency,
+      // A payment that settled its order with more money than the price.
+      status: p.status === 'matched' && p.currency === p.order_currency && p.amount > p.order_amount ? 'overpaid' : p.status,
+      content: p.content,
+      createdAt: p.created_at,
+    }));
   }
 
   adminAccount(ref) {
