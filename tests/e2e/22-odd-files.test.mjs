@@ -215,6 +215,99 @@ test('when a file cannot be written back the editor says so, hands nothing over 
   assert.equal(await free(page), start, 'nothing was charged');
 });
 
+test('a page that takes minutes to draw does not block the editor', async () => {
+  const { page } = ctx;
+  assert.deepEqual(await drop(page, 'slow-page.pdf', slowPage(), { drawn: false }), { pages: 1 });
+  // The page is still being drawn (by the PDF worker); the tab answers at once.
+  for (let i = 0; i < 4; i++) {
+    const t0 = Date.now();
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.doc-view:not(.hidden) .page').length), 1);
+    assert.ok(Date.now() - t0 < 2000, `the page answered after ${Date.now() - t0} ms`);
+    await page.waitForTimeout(400);
+  }
+  await page.click('.ribbon-tab[data-rtab="page"]');
+  await page.waitForSelector(`${ACTIVE} .org-item`);
+  await page.click('.ribbon-tab[data-rtab="home"]');
+  // Closing the document stops the work: its worker is gone.
+  await closeAll(page);
+  await page.waitForFunction(() => window.__app.active === window.__app.homeTab, null, { timeout: 5000 });
+  assert.equal(await workersLeft(page), 0, 'the worker of the closed document was stopped');
+  // Another document opens and is drawn as usual.
+  await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+  await closeAll(page);
+});
+
+test('a document of 1,500 pages opens, shows its last page and downloads', async () => {
+  const { page } = ctx;
+  const file = path.join(DIR, 'pages-1500.pdf');
+  fs.writeFileSync(file, manyPages(1500));
+  const start = await free(page);
+  let t0 = Date.now();
+  await openDoc(page, file);
+  assert.equal(await page.evaluate(() => window.__app.activeDoc.session.state.pages.length), 1500);
+  const opened = Date.now() - t0;
+  await page.evaluate(() => window.__app.activeDoc.viewer.goToIndex(1499));
+  await page.waitForFunction(() => {
+    const pages = document.querySelectorAll('.doc-view:not(.hidden) .page');
+    return pages.length === 1500 && pages[1499].querySelector('canvas') && /Page 1500 of 1500/.test(pages[1499].textContent);
+  }, null, { timeout: 30000 });
+  t0 = Date.now();
+  await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    d.session.rotatePages([d.session.state.pages[1499].uid], 90);
+  });
+  await page.click('.download-btn');
+  const out = fs.readFileSync(await waitDownload(ctx, 'pages-1500.pdf', 120000));
+  const saved = Date.now() - t0;
+  const doc = await PDFDocument.load(out);
+  assert.equal(doc.getPageCount(), 1500);
+  assert.equal(doc.getPage(1499).getRotation().angle, 90);
+  assert.equal(doc.getPage(0).getRotation().angle, 0);
+  if (hasPoppler()) assert.match(pdfText(out, { page: 1500 }), /Page 1500 of 1500/);
+  await page.waitForFunction(() => !window.__app.activeDoc.session.dirty && !document.querySelector('.busy'), null, { timeout: 60000 });
+  assert.equal(await free(page), start - 1500);
+  // Generous limits: about 1 s to open and 1.5 s to download on a laptop.
+  assert.ok(opened < 60000 && saved < 120000, `opened in ${opened} ms, downloaded in ${saved} ms`);
+  await closeAll(page);
+});
+
+test('a scan of more than 100 MB picked with the file dialog downloads whole', async () => {
+  const { page } = ctx;
+  const file = path.join(DIR, 'scan-112mb.pdf');
+  fs.writeFileSync(file, scanLike(56));
+  const size = fs.statSync(file).size;
+  assert.ok(size > 105 * 1024 * 1024, `${size} bytes`);
+  const start = await free(page);
+  await page.click('.tab-home');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.home-card[data-action="open"]')]);
+  await chooser.setFiles(file);
+  await page.waitForFunction(() => window.__app.activeDoc?.session.name === 'scan-112mb.pdf' && window.__app.activeDoc.session.state.pages.length === 56, null, { timeout: 120000 });
+  await page.waitForSelector(`${ACTIVE} .page canvas`, { timeout: 60000 });
+  // The picture of the page is on the canvas (not a blank page).
+  await page.waitForFunction(
+    () => {
+      const c = document.querySelector('.doc-view:not(.hidden) .page canvas');
+      const px = c.getContext('2d').getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data;
+      return px[3] === 255 && px[0] < 250;
+    },
+    null,
+    { timeout: 30000 },
+  );
+  assert.deepEqual(await changeAndDownload(page, 'scan-112mb.pdf'), { file: 'scan-112mb.pdf' });
+  const out = await waitDownload(ctx, 'scan-112mb.pdf', 180000);
+  const outSize = fs.statSync(out).size;
+  assert.ok(Math.abs(outSize - size) < size * 0.02, `downloaded ${outSize} bytes of ${size}`);
+  if (hasPoppler()) {
+    const info = execFileSync('pdfinfo', [out], { encoding: 'utf8' });
+    assert.match(info, /Pages:\s+56\b/);
+    assert.match(info, /Page rot:\s+90\b/);
+  }
+  assert.equal(await free(page), start - 56);
+  await closeAll(page);
+  fs.rmSync(file, { force: true });
+  fs.rmSync(out, { force: true });
+});
+
 test('closing a document gives its memory back', async () => {
   const { page, context } = ctx;
   // 20 MB of pictures on 10 pages.
@@ -257,4 +350,12 @@ test('closing a document gives its memory back', async () => {
   assert.ok(last.listeners - idle.listeners < perDoc.listeners * 0.5, `their event listeners too: ${report}`);
   assert.equal(await workersLeft(page), 0, 'no PDF worker is left running');
   await cdp.detach();
+});
+
+test('nothing went wrong beyond what the editor reported', () => {
+  // Refused files and failed downloads are logged by the editor (console.error);
+  // an exception nobody caught would be a bug.
+  const uncaught = ctx.logs.filter((l) => /^\[pageerror\]|\[unhandledrejection\]/.test(l));
+  assert.deepEqual(uncaught, []);
+  assert.ok(appErrors(ctx.logs).length > 0, 'the refusals were logged');
 });
