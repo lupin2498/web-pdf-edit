@@ -2,6 +2,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { startApp, fakeDist, fakeClock, consume, BANK_ENV, ADMIN_TOKEN } from './helpers.mjs';
 
@@ -132,34 +133,74 @@ describe('pages', () => {
 });
 
 describe('health check and the database', () => {
+  const said = (srv) => srv.logs.filter(([level, text]) => level === 'error' && /CƠ SỞ DỮ LIỆU KHÔNG GHI ĐƯỢC/.test(text)).length;
+
   test('503 while the database does not take writes, 200 again afterwards', async () => {
     const clock = fakeClock();
     const srv = await startApp({}, { clock });
     try {
       const c = srv.client();
       assert.equal((await c.get('/healthz')).status, 200);
-      // What a database file owned by another user or a full disk does:
-      // reads work, every write fails.
+      // What a database file owned by another user does: reads work, every
+      // write fails.
       srv.app.db.raw.exec('PRAGMA query_only = ON');
-      assert.equal((await c.get('/api/me')).status, 200);
-      assert.equal((await consume(c, 1)).status, 500);
       // The answer is kept for a few seconds (the check writes).
       assert.equal((await c.get('/healthz')).status, 200);
       clock.advance(11 * 1000);
       const down = await c.get('/healthz');
       assert.equal(down.status, 503);
       assert.deepEqual(down.json, { ok: false, error: 'database' });
-      assert.equal(srv.logs.filter(([level, text]) => level === 'error' && /CƠ SỞ DỮ LIỆU KHÔNG GHI ĐƯỢC/.test(text)).length, 1);
+      assert.equal(said(srv), 1);
       // Said once, not on every probe.
       clock.advance(11 * 1000);
       assert.equal((await c.get('/healthz')).status, 503);
-      assert.equal(srv.logs.filter(([level, text]) => level === 'error' && /CƠ SỞ DỮ LIỆU KHÔNG GHI ĐƯỢC/.test(text)).length, 1);
+      assert.equal(said(srv), 1);
       srv.app.db.raw.exec('PRAGMA query_only = OFF');
       clock.advance(11 * 1000);
       assert.equal((await c.get('/healthz')).status, 200);
       assert.equal((await consume(c, 1)).status, 200);
     } finally {
       await srv.close();
+    }
+  });
+
+  test('a charge that fails on the database makes the server unhealthy at once', async () => {
+    const srv = await startApp({}, { clock: fakeClock() });
+    try {
+      const c = srv.client();
+      assert.equal((await c.get('/healthz')).status, 200);
+      srv.app.db.raw.exec('PRAGMA query_only = ON');
+      assert.equal((await c.get('/api/me')).status, 200);
+      const r = await consume(c, 1);
+      assert.equal(r.status, 500);
+      assert.equal(r.json.error, 'server_error');
+      assert.equal((await c.get('/healthz')).status, 503);
+      assert.equal(said(srv), 1);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  test('503 when the disk of the database is almost full', async () => {
+    // Small writes still fit into the write-ahead log of a full disk, so the
+    // free space is looked at too.
+    let free = 500 * 1024 * 1024;
+    const clock = fakeClock();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdfedit-data-'));
+    const srv = await startApp({ DATA_DIR: dir }, { clock, diskFree: () => free });
+    try {
+      const c = srv.client();
+      assert.equal((await c.get('/healthz')).status, 200);
+      free = 3 * 1024 * 1024;
+      clock.advance(11 * 1000);
+      assert.equal((await c.get('/healthz')).status, 503);
+      assert.match(srv.logs.filter(([level]) => level === 'error').map(([, text]) => text).join('\n'), /đĩa chỉ còn 3072 KB trống/);
+      free = 500 * 1024 * 1024;
+      clock.advance(11 * 1000);
+      assert.equal((await c.get('/healthz')).status, 200);
+    } finally {
+      await srv.close();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

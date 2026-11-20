@@ -1,6 +1,7 @@
 // The web application: JSON API (accounts, usage, orders, payments, admin)
 // in front of the static site.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { openDatabase } from './db.mjs';
 import { Billing, BillingError, newAccountId } from './billing.mjs';
@@ -47,9 +48,19 @@ const STRICT_CSP = [
   "frame-ancestors 'self'",
 ].join('; ');
 
+/** Bytes the server may still write in `dir` (Infinity where the platform cannot tell). */
+function freeBytes(dir) {
+  try {
+    const st = fs.statfsSync(dir);
+    return st.bavail * st.bsize;
+  } catch {
+    return Infinity;
+  }
+}
+
 // `testHooks` (set by the browser tests only, never from the environment)
 // lets the editor expose the handles the tests drive it with.
-export async function createApp(config, { clock = () => Date.now(), fetchImpl = fetch, log = console, testHooks = false } = {}) {
+export async function createApp(config, { clock = () => Date.now(), fetchImpl = fetch, log = console, testHooks = false, diskFree = freeBytes } = {}) {
   const db = await openDatabase(config.dataDir === ':memory:' ? ':memory:' : path.join(config.dataDir, 'pdfedit.sqlite'));
   try {
     db.checkWritable();
@@ -471,22 +482,31 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
 
   // ------------------------------------------------------------------ health
 
-  // "Healthy" means that pages can be charged and orders recorded, so the
-  // check writes to the database (at most once every few seconds).
+  // "Healthy" means that pages can be charged and orders recorded: the
+  // database takes writes (checked by writing, at most once every few
+  // seconds) and its disk is not full. A request that fails on the database
+  // marks the server unhealthy at once.
   const HEALTH_TTL = 10 * 1000;
+  // A full write-ahead log alone is about 4 MB: below this, charges are about to fail.
+  const MIN_FREE_BYTES = 8 * 1024 * 1024;
+  const WRITE_ERROR = /readonly database|database or disk is full|disk I\/O error|unable to open database|disk image is malformed/i;
   let health = null;
+  function setHealth(ok, reason = '') {
+    const was = health ? health.ok : true;
+    health = { at: clock(), ok };
+    if (!ok && was) log.error(`CƠ SỞ DỮ LIỆU KHÔNG GHI ĐƯỢC (${reason}): không trừ được trang, không ghi được đơn. Kiểm tra quyền ghi của thư mục ${config.dataDir} và dung lượng đĩa ("df -h").`);
+    if (ok && !was) log.info('Cơ sở dữ liệu đã ghi được trở lại.');
+  }
   function healthCheck() {
-    const now = clock();
-    if (!health || Math.abs(now - health.at) >= HEALTH_TTL) {
-      let ok = true;
+    if (!health || Math.abs(clock() - health.at) >= HEALTH_TTL) {
       try {
         db.checkWritable();
+        const free = config.dataDir === ':memory:' ? Infinity : diskFree(config.dataDir);
+        if (free < MIN_FREE_BYTES) setHealth(false, `đĩa chỉ còn ${Math.floor(free / 1024)} KB trống`);
+        else setHealth(true);
       } catch (e) {
-        ok = false;
-        if (!health || health.ok) log.error(`CƠ SỞ DỮ LIỆU KHÔNG GHI ĐƯỢC (${e.message}): không trừ được trang, không ghi được đơn. Kiểm tra quyền ghi của thư mục ${config.dataDir} và dung lượng đĩa ("df -h").`);
+        setHealth(false, e.message);
       }
-      if (ok && health && !health.ok) log.info('Cơ sở dữ liệu đã ghi được trở lại.');
-      health = { at: now, ok };
     }
     return health.ok;
   }
@@ -543,6 +563,7 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
         else sendText(res, e.status, e.message, 'text/plain; charset=utf-8', headers);
       } else {
         log.error('request failed', req.method, req.url, e);
+        if (WRITE_ERROR.test(String(e && e.message))) setHealth(false, e.message);
         if (ctx.path.startsWith('/api/')) sendJson(res, 500, { error: 'server_error', message: 'Internal error' });
         else sendText(res, 500, 'Internal error');
       }
