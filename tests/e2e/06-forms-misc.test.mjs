@@ -176,11 +176,22 @@ test('converts to Word, text and images', async () => {
 
 test('prints through the system dialog', async () => {
   const { page } = ctx;
+  // Counts the calls of the browser's print command (and keeps headless
+  // Chromium from doing anything for it).
+  await page.evaluate(() => {
+    window.__printed = 0;
+    window.print = () => {
+      window.__printed++;
+    };
+  });
   await page.click(`${ACTIVE} .viewer`, { position: { x: 5, y: 5 } });
   await page.keyboard.press('Control+p');
   await page.waitForSelector('.modal');
   await page.click('.modal .btn.primary');
-  await page.waitForFunction(() => !document.querySelector('.busy-overlay, .modal'), null, { timeout: 30000 });
+  // The pages are rendered behind a "preparing" overlay after the dialog
+  // closed: printing is over when the print command ran and the print area
+  // was emptied again (the next test would otherwise click into the overlay).
+  await page.waitForFunction(() => window.__printed === 1 && !document.querySelector('.busy, .modal') && document.getElementById('print-container').childElementCount === 0, null, { timeout: 30000 });
 });
 
 test('flattens form fields', async () => {
