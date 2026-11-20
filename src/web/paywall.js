@@ -5,7 +5,8 @@ import { h, clear } from '../renderer/js/ui/dom.js';
 import { icon } from '../renderer/js/ui/icons.js';
 import { openDialog, toast, promptDialog, confirmDialog } from '../renderer/js/ui/dialogs.js';
 import { t, getLanguage, formatDate, errorMessage } from '../renderer/js/i18n.js';
-import { billing, setPaywall, setOfflineNotice } from './billing.js';
+import { billing, setPaywall, setOfflineNotice, setExportGuard } from './billing.js';
+import { inAppBrowser } from './inapp.js';
 import { formatMoney, packPrice } from './config.js';
 
 const POLL_MS = 2500;
@@ -29,7 +30,7 @@ export function qrSvg(text) {
   return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
 }
 
-async function copyText(text, btn) {
+export async function copyText(text, btn) {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
@@ -487,4 +488,42 @@ setOfflineNotice(() => {
   }).promise.finally(() => {
     offlineOpen = false;
   });
+});
+
+// The built-in browser of another app (Zalo, Messenger, Facebook, TikTok...)
+// usually ignores downloads: the pages would be charged and no file would
+// arrive. The visitor is told before the first charge of a visit and can
+// still go on.
+const INAPP_OK_KEY = 'pdfedit.inappOk';
+let inAppAccepted = false;
+setExportGuard(async (need) => {
+  const app = inAppBrowser();
+  if (app === null || inAppAccepted) return true;
+  try {
+    if (sessionStorage.getItem(INAPP_OK_KEY) === '1') return true;
+  } catch {
+    /* storage unavailable */
+  }
+  const link = `${location.origin}${location.pathname}`;
+  const copy = h('button', { class: 'copy-btn', type: 'button' }, icon('copy'), h('span', null, t('inapp.copyLink')));
+  copy.addEventListener('click', () => copyText(link, copy));
+  const go = await openDialog({
+    title: t('inapp.confirmTitle'),
+    className: 'inapp-notice',
+    width: 480,
+    content: h('div', { class: 'pw-offline' }, icon('info'), h('div', null, h('div', null, app ? t('inapp.confirmApp', { app, n: need.pages }) : t('inapp.confirmOther', { n: need.pages })), h('div', { class: 'hint' }, t('inapp.how')))),
+    footerLeft: copy,
+    buttons: [
+      { label: t('inapp.continue'), value: true },
+      { label: t('common.cancel'), primary: true, value: false },
+    ],
+  }).promise;
+  if (go !== true) return false;
+  inAppAccepted = true;
+  try {
+    sessionStorage.setItem(INAPP_OK_KEY, '1');
+  } catch {
+    /* storage unavailable */
+  }
+  return true;
 });

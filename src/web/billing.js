@@ -274,6 +274,16 @@ export function setOfflineNotice(fn) {
   offlineNotice = fn;
 }
 
+let exportGuard = null;
+/**
+ * Asked before an export that will charge pages starts; resolving to false
+ * stops it (the built-in browser of another app would lose the file, see
+ * paywall.js).
+ */
+export function setExportGuard(fn) {
+  exportGuard = fn;
+}
+
 function blockedOffline(info) {
   billing.dispatchEvent(new CustomEvent('blocked', { detail: { reason: 'offline', ...info } }));
   if (offlineNotice) offlineNotice(info);
@@ -376,6 +386,7 @@ export async function authorize(session, entries, action) {
     },
   };
   if (!ticket.pages) return ticket;
+  if (exportGuard && !(await exportGuard({ ...info, pages: ticket.pages }))) return null;
   await billing.refreshIfStale();
   // Without the server nothing can be charged: say so before any work is done.
   if (!billing.online) {

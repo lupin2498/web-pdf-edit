@@ -9,7 +9,8 @@ import { settings, saveSettings } from './settings.js';
 import { t, errorMessage, formatDate, getLanguage, LANGUAGES } from './i18n.js';
 import { pdfjsLib } from './pdf/pdfjs.js';
 import { billing, authorize } from '../../web/billing.js';
-import { openPaywall, openAccount } from '../../web/paywall.js';
+import { openPaywall, openAccount, copyText } from '../../web/paywall.js';
+import { inAppBrowser } from '../../web/inapp.js';
 import { adSlot, configureAds, refreshAds } from '../../web/ads.js';
 import { safeFileName } from '../../web/api.js';
 import { formatMoney, packPrice } from '../../web/config.js';
@@ -501,12 +502,22 @@ export class App {
     this.recentEl = h('div', { class: 'recent-list' });
     this.drop = h('button', { class: 'home-drop', type: 'button', onclick: () => this.openDialog() }, h('span', { class: 'home-drop-icon' }, icon('upload')), h('div', null, t('home.drop')), h('small', null, icon('shield'), t('web.private')));
     this.recentSection = h('div', { class: 'home-recent' });
+    // Inside the built-in browser of another app downloads usually get lost:
+    // say so before any work is done.
+    const hostApp = inAppBrowser();
+    const copyLink = h('button', { class: 'copy-btn', type: 'button' }, icon('copy'), h('span', null, t('inapp.copyLink')));
+    copyLink.addEventListener('click', () => copyText(`${location.origin}${location.pathname}`, copyLink));
+    const inAppNote =
+      hostApp === null
+        ? null
+        : h('div', { class: 'inapp-note', role: 'note' }, icon('info'), h('div', { class: 'inapp-note-text' }, h('b', null, hostApp ? t('inapp.titleApp', { app: hostApp }) : t('inapp.titleOther')), h('div', null, t('inapp.text')), h('div', { class: 'hint' }, t('inapp.how'))), copyLink);
     const el = h(
       'div',
       { class: 'view home' },
       h(
         'div',
         { class: 'home-inner' },
+        inAppNote,
         h('h1', null, t('home.welcome')),
         h('div', { class: 'home-sub' }, t('home.subtitle')),
         h(

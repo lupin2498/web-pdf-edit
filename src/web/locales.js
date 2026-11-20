@@ -39,6 +39,16 @@ export const vi = {
   'web.handoffFailed': 'Không nhận được tệp từ trang trước. Hãy chọn lại tệp.',
   'web.printHint': 'Hộp thoại in của trình duyệt sẽ mở ra.',
 
+  'inapp.titleApp': 'Bạn đang mở trang bên trong ứng dụng {app}',
+  'inapp.titleOther': 'Bạn đang mở trang bên trong một ứng dụng khác',
+  'inapp.text': 'Trình duyệt bên trong ứng dụng thường không lưu được tệp tải xuống. Hãy mở trang này bằng Chrome hoặc Safari trước khi làm việc.',
+  'inapp.how': 'Cách mở: bấm nút ⋯ hoặc biểu tượng chia sẻ rồi chọn “Mở bằng trình duyệt”, hoặc sao chép liên kết và dán vào Chrome/Safari.',
+  'inapp.copyLink': 'Sao chép liên kết',
+  'inapp.confirmTitle': 'Tệp có thể không tải về được',
+  'inapp.confirmApp': 'Trình duyệt bên trong ứng dụng {app} thường không lưu được tệp tải xuống. Nếu tiếp tục, {n} trang sẽ bị trừ mà tệp có thể không về máy.',
+  'inapp.confirmOther': 'Trình duyệt bên trong ứng dụng này thường không lưu được tệp tải xuống. Nếu tiếp tục, {n} trang sẽ bị trừ mà tệp có thể không về máy.',
+  'inapp.continue': 'Vẫn tiếp tục',
+
   'quota.free': '{n} trang miễn phí',
   'quota.freeShort': 'Miễn phí: {n}',
   'quota.credits': '{n} trang',
@@ -185,6 +195,16 @@ export const en = {
   'web.dropHere': 'Drop files here to open them',
   'web.handoffFailed': 'The file from the previous page did not arrive. Please choose it again.',
   'web.printHint': "Your browser's print dialog will open.",
+
+  'inapp.titleApp': 'You opened this page inside the {app} app',
+  'inapp.titleOther': 'You opened this page inside another app',
+  'inapp.text': 'Browsers built into apps usually cannot save downloaded files. Open this page in Chrome or Safari before you start.',
+  'inapp.how': 'How: tap ⋯ or the share icon and choose “Open in browser”, or copy the link and paste it into Chrome/Safari.',
+  'inapp.copyLink': 'Copy link',
+  'inapp.confirmTitle': 'The file may not download',
+  'inapp.confirmApp': 'The browser built into {app} usually cannot save downloaded files. If you continue, {n} pages are charged and the file may never arrive.',
+  'inapp.confirmOther': 'The browser built into this app usually cannot save downloaded files. If you continue, {n} pages are charged and the file may never arrive.',
+  'inapp.continue': 'Continue anyway',
 
   'quota.free': '{n} free pages',
   'quota.freeShort': 'Free: {n}',

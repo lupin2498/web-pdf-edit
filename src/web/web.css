@@ -311,6 +311,32 @@ body {
 .home-inner {
   padding-top: 36px;
 }
+/* Shown when the page runs inside the built-in browser of another app. */
+.inapp-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 22px;
+  padding: 14px 16px;
+  border: 1px solid var(--danger, #d4423a);
+  border-radius: 14px;
+  background: var(--panel);
+  line-height: 1.5;
+}
+.inapp-note > svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  color: var(--danger, #d4423a);
+}
+.inapp-note-text {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.inapp-note .copy-btn {
+  flex: none;
+}
 .home h1 {
   font-size: 28px;
   font-weight: 800;
