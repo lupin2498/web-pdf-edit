@@ -3,7 +3,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startApp, fakeDist, BANK_ENV, ADMIN_TOKEN } from './helpers.mjs';
+import { startApp, fakeDist, fakeClock, consume, BANK_ENV, ADMIN_TOKEN } from './helpers.mjs';
 
 const SECRETS = {
   ...BANK_ENV,
@@ -128,6 +128,39 @@ describe('pages', () => {
     const r = await srv.client().get('/healthz');
     assert.equal(r.status, 200);
     assert.deepEqual(r.json, { ok: true });
+  });
+});
+
+describe('health check and the database', () => {
+  test('503 while the database does not take writes, 200 again afterwards', async () => {
+    const clock = fakeClock();
+    const srv = await startApp({}, { clock });
+    try {
+      const c = srv.client();
+      assert.equal((await c.get('/healthz')).status, 200);
+      // What a database file owned by another user or a full disk does:
+      // reads work, every write fails.
+      srv.app.db.raw.exec('PRAGMA query_only = ON');
+      assert.equal((await c.get('/api/me')).status, 200);
+      assert.equal((await consume(c, 1)).status, 500);
+      // The answer is kept for a few seconds (the check writes).
+      assert.equal((await c.get('/healthz')).status, 200);
+      clock.advance(11 * 1000);
+      const down = await c.get('/healthz');
+      assert.equal(down.status, 503);
+      assert.deepEqual(down.json, { ok: false, error: 'database' });
+      assert.equal(srv.logs.filter(([level, text]) => level === 'error' && /CƠ SỞ DỮ LIỆU KHÔNG GHI ĐƯỢC/.test(text)).length, 1);
+      // Said once, not on every probe.
+      clock.advance(11 * 1000);
+      assert.equal((await c.get('/healthz')).status, 503);
+      assert.equal(srv.logs.filter(([level, text]) => level === 'error' && /CƠ SỞ DỮ LIỆU KHÔNG GHI ĐƯỢC/.test(text)).length, 1);
+      srv.app.db.raw.exec('PRAGMA query_only = OFF');
+      clock.advance(11 * 1000);
+      assert.equal((await c.get('/healthz')).status, 200);
+      assert.equal((await consume(c, 1)).status, 200);
+    } finally {
+      await srv.close();
+    }
   });
 });
 

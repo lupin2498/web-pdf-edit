@@ -51,6 +51,12 @@ const STRICT_CSP = [
 // lets the editor expose the handles the tests drive it with.
 export async function createApp(config, { clock = () => Date.now(), fetchImpl = fetch, log = console, testHooks = false } = {}) {
   const db = await openDatabase(config.dataDir === ':memory:' ? ':memory:' : path.join(config.dataDir, 'pdfedit.sqlite'));
+  try {
+    db.checkWritable();
+  } catch (e) {
+    db.close();
+    throw e;
+  }
   let secret = config.sessionSecret;
   if (!secret) {
     secret = db.getMeta('session_secret');
@@ -463,6 +469,28 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.join('\n')}\n</urlset>\n`;
   }
 
+  // ------------------------------------------------------------------ health
+
+  // "Healthy" means that pages can be charged and orders recorded, so the
+  // check writes to the database (at most once every few seconds).
+  const HEALTH_TTL = 10 * 1000;
+  let health = null;
+  function healthCheck() {
+    const now = clock();
+    if (!health || Math.abs(now - health.at) >= HEALTH_TTL) {
+      let ok = true;
+      try {
+        db.checkWritable();
+      } catch (e) {
+        ok = false;
+        if (!health || health.ok) log.error(`CƠ SỞ DỮ LIỆU KHÔNG GHI ĐƯỢC (${e.message}): không trừ được trang, không ghi được đơn. Kiểm tra quyền ghi của thư mục ${config.dataDir} và dung lượng đĩa ("df -h").`);
+      }
+      if (ok && health && !health.ok) log.info('Cơ sở dữ liệu đã ghi được trở lại.');
+      health = { at: now, ok };
+    }
+    return health.ok;
+  }
+
   // ------------------------------------------------------------------ entry point
 
   async function handle(req, res) {
@@ -486,7 +514,8 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
       } else if (req.method !== 'GET' && req.method !== 'HEAD') {
         throw new HttpError(405, 'method_not_allowed', 'Method not allowed');
       } else if (p === '/healthz') {
-        sendJson(res, 200, { ok: true });
+        if (healthCheck()) sendJson(res, 200, { ok: true });
+        else sendJson(res, 503, { ok: false, error: 'database' });
       } else if (p === '/manifest.webmanifest') {
         sendText(res, 200, JSON.stringify(webManifest()), 'application/manifest+json; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
       } else if (p === '/ads.txt') {

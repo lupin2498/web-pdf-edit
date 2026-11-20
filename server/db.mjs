@@ -160,6 +160,14 @@ export async function openDatabase(file) {
     setMeta(key, value) {
       api.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, String(value));
     },
+    /**
+     * Throws when the database does not take writes: a file owned by another
+     * user (restored as root) or a full disk opens and reads fine, and every
+     * charge and order would fail later.
+     */
+    checkWritable() {
+      api.setMeta('write_check', String(Date.now()));
+    },
     close() {
       cache.clear();
       try {
