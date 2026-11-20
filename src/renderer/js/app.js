@@ -197,6 +197,8 @@ export class App {
     );
     this.ribbonTabsEl = h('div', { class: 'ribbon-tabs' });
     this.ribbonBody = h('div', { class: 'ribbon-body' });
+    this.ribbonGuard = this.holdRedraws(this.ribbonBody, () => this.renderRibbon());
+    this.tabsGuard = this.holdRedraws(this.tabsEl, () => this.renderTabs());
     this.ribbon = h('div', { class: 'ribbon' }, this.ribbonTabsEl, this.ribbonBody);
     this.workspace = h('div', { class: 'workspace' });
     clear(this.root);
@@ -204,7 +206,43 @@ export class App {
     this.renderRibbonTabs();
   }
 
+  /**
+   * A control that is replaced between mouse down and mouse up never gets
+   * its click. The ribbon and the strip of tabs are redrawn whenever the
+   * document changes - and pressing a button changes it when that ends a
+   * text edit - so a redraw that falls into a press waits for the release
+   * (or a few seconds, should the release never arrive).
+   */
+  holdRedraws(el, redraw) {
+    const guard = { since: 0, pending: false, held: () => guard.since && Date.now() - guard.since < 3000 };
+    const release = () => {
+      if (!guard.since) return;
+      guard.since = 0;
+      clearTimeout(guard.timer);
+      if (!guard.pending) return;
+      guard.pending = false;
+      // After the click that follows the release in the same turn.
+      setTimeout(redraw, 0);
+    };
+    el.addEventListener(
+      'pointerdown',
+      () => {
+        guard.since = Date.now();
+        clearTimeout(guard.timer);
+        guard.timer = setTimeout(release, 3000);
+      },
+      true,
+    );
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    return guard;
+  }
+
   renderTabs() {
+    if (this.tabsGuard && this.tabsGuard.held()) {
+      this.tabsGuard.pending = true;
+      return;
+    }
     // The strip is redrawn whenever something changes: a tab that had the
     // keyboard focus gets it back.
     const focused = document.activeElement && document.activeElement.classList.contains('tab') && this.tabsEl.contains(document.activeElement) ? document.activeElement.dataset.tab : null;
@@ -427,6 +465,10 @@ export class App {
   }
 
   renderRibbon() {
+    if (this.ribbonGuard && this.ribbonGuard.held()) {
+      this.ribbonGuard.pending = true;
+      return;
+    }
     const config = this.ribbonConfig()[this.ribbonTab] || [];
     const doc = this.activeDoc;
     if (this.downloadBtn) this.downloadBtn.disabled = !doc;
