@@ -48,6 +48,11 @@ const STRICT_CSP = [
   "frame-ancestors 'self'",
 ].join('; ');
 
+/** A request address for the log: restore codes and payment tokens stay out of it. */
+export function loggedUrl(url) {
+  return String(url).replace(/([?&](?:ref|code|token|PayerID)=)[^&#]*/gi, '$1…');
+}
+
 /** Bytes the server may still write in `dir` (Infinity where the platform cannot tell). */
 function freeBytes(dir) {
   try {
@@ -562,13 +567,13 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
         if (ctx.path.startsWith('/api/')) sendJson(res, e.status, { error: e.code, message: e.message }, headers);
         else sendText(res, e.status, e.message, 'text/plain; charset=utf-8', headers);
       } else {
-        log.error('request failed', req.method, req.url, e);
+        log.error('request failed', req.method, loggedUrl(req.url), e);
         if (WRITE_ERROR.test(String(e && e.message))) setHealth(false, e.message);
         if (ctx.path.startsWith('/api/')) sendJson(res, 500, { error: 'server_error', message: 'Internal error' });
         else sendText(res, 500, 'Internal error');
       }
     }
-    if (config.logRequests) log.info(`${req.method} ${req.url} ${res.statusCode} ${clock() - started}ms`);
+    if (config.logRequests) log.info(`${req.method} ${loggedUrl(req.url)} ${res.statusCode} ${clock() - started}ms`);
   }
 
   const timer = setInterval(() => {

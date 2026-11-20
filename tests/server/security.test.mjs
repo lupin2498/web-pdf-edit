@@ -227,3 +227,36 @@ describe('client address for the per-IP cap', () => {
     }
   });
 });
+
+describe('what the server writes to its log', () => {
+  test('restore codes, tokens and secrets stay out of it, also with LOG_REQUESTS', async () => {
+    const admin = 'admin-token-for-logs-1';
+    const srv = await startApp({ PAYMENTS_TEST_MODE: '1', LOG_REQUESTS: '1', ADMIN_TOKEN: admin, BANK_CODE: 'MB', BANK_ACCOUNT: '1903456789012', SEPAY_API_KEY: 'sepay-key-for-logs-1', SESSION_SECRET: 'session-secret-for-logs-1' });
+    try {
+      const c = srv.client();
+      await buyTest(c, 'p20');
+      const acc = await me(c);
+      const auth = { authorization: `Bearer ${admin}` };
+      // The admin looks an account up by its restore code (a GET with the code in the address).
+      assert.equal((await srv.client().get(`/api/admin/account?ref=${acc.restoreCode}`, { headers: auth })).status, 200);
+      assert.equal((await srv.client().post('/api/account/restore', { code: acc.restoreCode })).status, 200);
+      assert.equal((await srv.client().get('/api/admin/stats', { headers: { authorization: 'Bearer wrong-token-000000' } })).status, 401);
+      await srv.client().post('/api/pay/sepay/webhook', { id: 1, transferType: 'in', transferAmount: 1000, content: 'NGUYEN VAN B chuyen tien', accountNumber: '1903456789012' }, { headers: { authorization: 'Apikey sepay-key-for-logs-1' } });
+      await srv.client().get('/api/pay/paypal/return?token=5O190127TN364715T&PayerID=QYR5Z8XDVJNXQ');
+      // A request that fails is logged with its address, cleaned the same way.
+      srv.billing.adminAccount = () => {
+        throw new Error('lookup failed');
+      };
+      assert.equal((await srv.client().get(`/api/admin/account?ref=${acc.restoreCode}`, { headers: auth })).status, 500);
+      const text = srv.logs.map(([, line]) => line).join('\n');
+      assert.match(text, /GET \/api\/admin\/account\?ref=… 200/);
+      assert.match(text, /request failed GET \/api\/admin\/account\?ref=… Error: lookup failed/);
+      const cookie = c.jar.get('pe_sid');
+      for (const secret of [acc.restoreCode, acc.restoreCode.replace(/-/g, ''), admin, 'sepay-key-for-logs-1', 'session-secret-for-logs-1', cookie, cookie.split('.')[0], '5O190127TN364715T', 'QYR5Z8XDVJNXQ', 'NGUYEN VAN B']) {
+        assert.equal(text.includes(secret), false, `"${secret}" is in the log`);
+      }
+    } finally {
+      await srv.close();
+    }
+  });
+});
