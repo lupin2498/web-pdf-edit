@@ -106,10 +106,21 @@ export function downloadBytes(name, data) {
   a.href = url;
   a.download = fileName;
   a.rel = 'noopener';
-  a.style.display = 'none';
-  document.body.appendChild(a);
+  // The link is clicked inside a closed shadow tree: scripts of other parties
+  // on the page (analytics that record clicked links and downloaded files)
+  // see a click on an empty element, never the link or the file name.
+  const host = document.createElement('div');
+  host.style.display = 'none';
+  let root = host;
+  try {
+    root = host.attachShadow({ mode: 'closed' });
+  } catch {
+    root = host;
+  }
+  root.appendChild(a);
+  document.body.appendChild(host);
   a.click();
-  a.remove();
+  host.remove();
   // Revoking too early cancels the download in some browsers.
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   downloadLog.push({ name: fileName, size: bytes.length, at: Date.now() });

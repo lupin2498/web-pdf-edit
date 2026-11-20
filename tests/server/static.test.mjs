@@ -132,6 +132,27 @@ describe('pages', () => {
   });
 });
 
+describe('pages with scripts of other parties', () => {
+  test('the page configuration says when ad or analytics scripts are on the pages', async () => {
+    for (const [env, want] of [
+      [{}, false],
+      [{ ADS_HOUSE: '1' }, false],
+      [{ GA_MEASUREMENT_ID: 'G-ABCDEF1234' }, true],
+      [{ ADSENSE_CLIENT: 'ca-pub-1234567890123456' }, true],
+      [{ ADS_HTML_APP_HOME: '<div>ad</div>' }, true],
+      [{ ADS_CUSTOM_HEAD: '<script async src="https://ads.test/tag.js"></script>' }, true],
+    ]) {
+      const srv = await startApp(env);
+      try {
+        const html = (await srv.raw({ path: '/app/' })).body.toString('utf8');
+        assert.equal(configOf(html).thirdParty, want, JSON.stringify(env));
+      } finally {
+        await srv.close();
+      }
+    }
+  });
+});
+
 describe('health check and the database', () => {
   const said = (srv) => srv.logs.filter(([level, text]) => level === 'error' && /CƠ SỞ DỮ LIỆU KHÔNG GHI ĐƯỢC/.test(text)).length;
 

@@ -17,6 +17,9 @@ const DEFAULTS = {
   testMode: false,
   ads: { adsenseClient: '', slots: {}, customSlots: {}, house: true, hideForPaid: true },
   analytics: { gaId: '' },
+  // True when the pages carry scripts of other parties (ads, analytics):
+  // nothing about the open document may then be where such scripts look.
+  thirdParty: false,
   // Set by the server that the browser tests start (never in production).
   testHooks: false,
 };
@@ -41,6 +44,7 @@ export function readConfig() {
     analytics: { ...DEFAULTS.analytics, ...(c.analytics || {}) },
     packs: Array.isArray(c.packs) && c.packs.length ? c.packs : DEFAULTS.packs,
     providers: Array.isArray(c.providers) ? c.providers : DEFAULTS.providers,
+    thirdParty: c.thirdParty === true,
     testHooks: c.testHooks === true,
     // URL prefix of the site (set by the build).
     base: typeof __BASE__ === 'string' ? __BASE__ : '/',

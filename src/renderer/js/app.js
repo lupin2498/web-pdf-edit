@@ -240,7 +240,11 @@ export class App {
       this.tabsEl.appendChild(el);
     }
     const doc = this.activeDoc;
-    window.api.window.setTitle(doc ? `${doc.session.name}${doc.session.dirty ? ' *' : ''} - ${t('app.name')}` : t('app.name'));
+    // The browser tab is named after the document, except on a site with ad
+    // or analytics scripts: they send the page title along, and file names
+    // do not leave this computer.
+    const name = doc && !billing.config.thirdParty ? `${doc.session.name}${doc.session.dirty ? ' *' : ''} - ` : doc && doc.session.dirty ? '* ' : '';
+    window.api.window.setTitle(`${name}${t('app.name')}`);
   }
 
   updateTabs() {

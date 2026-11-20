@@ -4,6 +4,7 @@ import { SimpleViewport } from './viewport.js';
 import { h, clear, throttleRaf, debounce } from '../ui/dom.js';
 import { needsPreview } from '../doc/session.js';
 import { t } from '../i18n.js';
+import { readConfig } from '../../../web/config.js';
 
 const GAP = 14;
 const PAD_TOP = 18;
@@ -429,6 +430,7 @@ export class Viewer extends EventTarget {
     const srcId = entry.src ? entry.src.doc : null;
     if (this.linkServices.has(srcId)) return this.linkServices.get(srcId);
     const viewer = this;
+    const { thirdParty } = readConfig();
     const svc = {
       externalLinkEnabled: true,
       isInPresentationMode: false,
@@ -437,7 +439,10 @@ export class Viewer extends EventTarget {
       page: 1,
       rotation: 0,
       addLinkAttributes(link, url) {
-        link.href = url;
+        // On a site with ad or analytics scripts the address stays out of the
+        // link: such scripts record the links a visitor clicks, and this one
+        // is part of the document. The click handler below opens it.
+        link.href = thirdParty ? '#' : url;
         link.title = url;
         link.rel = 'noopener noreferrer nofollow';
         link.addEventListener('click', (e) => {

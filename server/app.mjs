@@ -85,6 +85,9 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
   const paypal = config.payments.paypal.enabled ? new PayPal(config.payments.paypal, fetchImpl) : null;
   const limiter = createLimiter(clock);
   const pub = publicConfig(config);
+  // Pages with ad or analytics scripts keep everything about the open
+  // document (its name, the links inside it) away from where such scripts look.
+  pub.thirdParty = hasThirdParty(config);
   if (testHooks && process.env.NODE_ENV !== 'production') pub.testHooks = true;
   const statics = createStatic({
     distDir: config.distDir,
