@@ -520,6 +520,7 @@ export default {
   'tool.textbox': 'Text box',
   'tool.underline': 'Underline',
   'tool.whiteout': 'Whiteout',
+  'whiteout.textStays': 'Whiteout only covers what is seen: the text under it stays in the file and can still be found and copied. To remove content for good, use Protect → Mark redaction, then Apply redactions.',
   'tools.combine': 'Combine',
   'tools.compress': 'Compress',
   'tools.flatten': 'Flatten',

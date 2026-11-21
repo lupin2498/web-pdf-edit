@@ -1,4 +1,7 @@
-// Tools no test had touched, used through the interface with the mouse.
+// Tools no test had touched, used through the interface with the mouse:
+// eraser, polyline, squiggly line, whiteout, redaction of selected text,
+// cropping a page. One of them needed a word to the user: a whiteout only
+// covers, the text under it stays in the file.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -62,6 +65,99 @@ async function download(page) {
   await page.waitForFunction(() => !window.__app.activeDoc.session.dirty && !document.querySelector('.busy'), null, { timeout: 15000 });
   return file;
 }
+
+test('the eraser takes away the stroke it is dragged over, and undo brings it back', async () => {
+  const { page } = ctx;
+  const b = await pageBox(page);
+  await tool(page, 'comment', 'ink');
+  await drag(page, [b.x + 100, b.y + 420], [b.x + 260, b.y + 470]);
+  await drag(page, [b.x + 100, b.y + 520], [b.x + 260, b.y + 560]);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.filter((o) => o.type === 'ink').length === 2, null, { timeout: 5000 });
+  await tool(page, 'comment', 'eraser');
+  await drag(page, [b.x + 180, b.y + 400], [b.x + 180, b.y + 490]);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.filter((o) => o.type === 'ink').length === 1, null, { timeout: 5000 });
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.filter((o) => o.type === 'ink').length === 2, null, { timeout: 5000 });
+});
+
+test('a polyline is drawn with clicks and ended with a double click; a squiggly line marks selected text', async () => {
+  const { page } = ctx;
+  const b = await pageBox(page);
+  await tool(page, 'comment', 'polyline');
+  await page.mouse.click(b.x + 320, b.y + 450);
+  await page.mouse.click(b.x + 380, b.y + 500);
+  await page.mouse.click(b.x + 440, b.y + 450);
+  await page.mouse.dblclick(b.x + 500, b.y + 500);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'polyline'), null, { timeout: 5000 });
+  assert.equal((await objects(page)).find((o) => o.type === 'polyline').points, 4);
+  const fox = await piece(page, 'quick brown fox');
+  await tool(page, 'comment', 'squiggly');
+  await drag(page, [fox.left + 2, fox.y], [fox.left + 120, fox.y], 4);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'squiggly'), null, { timeout: 5000 });
+  assert.match((await objects(page)).find((o) => o.type === 'squiggly').text, /^The quick/);
+});
+
+test('a whiteout over text says that the text stays in the file (once), and it does stay', { skip: !hasPoppler() && 'poppler not installed' }, async () => {
+  const { page } = ctx;
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((el) => el.remove()));
+  const said = async () => (await notices(page)).filter((n) => /Che trắng chỉ che/.test(n)).length;
+  const b = await pageBox(page);
+  await tool(page, 'edit', 'whiteout');
+  // Over an empty part of the page: nothing to say.
+  await drag(page, [b.x + 420, b.y + 620], [b.x + 520, b.y + 680]);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.filter((o) => o.type === 'whiteout').length === 1, null, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  assert.equal(await said(), 0);
+  // Over a line of text: the user is told that it only covers.
+  const third = await piece(page, 'Third line');
+  await drag(page, [third.left - 4, third.top - 3], [third.right + 4, third.bottom + 3]);
+  await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((el) => /Che trắng chỉ che/.test(el.textContent)), null, { timeout: 5000 });
+  assert.match((await notices(page)).find((n) => /Che trắng chỉ che/.test(n)), /vẫn nằm trong tệp.*Bảo vệ/);
+  // Once per document, not at every box.
+  const heading = await piece(page, 'Page 1 heading');
+  await drag(page, [heading.left - 4, heading.top - 3], [heading.right + 4, heading.bottom + 3]);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.filter((o) => o.type === 'whiteout').length === 3, null, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  assert.equal(await said(), 1);
+  // What the notice says is so: the covered text is still in the downloaded file.
+  const text = pdfText(fs.readFileSync(await download(page)));
+  assert.match(text, /Third line is here/);
+  assert.match(text, /Page 1 heading/);
+});
+
+test('redacting selected text removes it from the file for good', { skip: !hasPoppler() && 'poppler not installed' }, async () => {
+  const { page } = ctx;
+  const line = await piece(page, 'KEEPME');
+  await tool(page, 'protect', 'redactText');
+  await drag(page, [line.left + 2, line.y], [line.right - 2, line.y], 4);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'redact'), null, { timeout: 5000 });
+  await page.click('.rb-btn[data-cmd="applyRedact"]');
+  await page.waitForSelector('.modal .btn.primary', { timeout: 5000 });
+  assert.match(await page.$eval('.modal', (e) => e.textContent), /xóa vĩnh viễn/);
+  await page.click('.modal .btn.primary');
+  await page.waitForFunction(() => !window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'redact') && !document.querySelector('.modal, .busy'), null, { timeout: 15000 });
+  // Page 1 only: page 2 of the sample has the same line, and it was not marked.
+  const [first, second] = pdfText(fs.readFileSync(await download(page))).split('\f');
+  assert.doesNotMatch(first, /KEEPME|REMOVEME/);
+  assert.match(first, /quick brown fox/);
+  assert.match(second, /Second line with KEEPME and REMOVEME/);
+});
+
+test('a page is cropped by dragging a frame over it', async () => {
+  const { page } = ctx;
+  await tool(page, 'edit', 'crop');
+  const b = await pageBox(page);
+  await drag(page, [b.x + 60, b.y + 60], [b.x + 400, b.y + 430]);
+  await page.waitForSelector('.modal .btn.primary', { timeout: 5000 });
+  await page.click('.modal .btn.primary');
+  await page.waitForFunction(() => !!window.__app.activeDoc.session.state.pages[0].crop && !document.querySelector('.modal'), null, { timeout: 5000 });
+  const crop = await page.evaluate(() => window.__app.activeDoc.session.state.pages[0].crop);
+  const doc = await PDFDocument.load(fs.readFileSync(await download(page)));
+  const saved = doc.getPage(0).getCropBox();
+  assert.ok(Math.abs(saved.width - (crop[2] - crop[0])) < 1 && Math.abs(saved.height - (crop[3] - crop[1])) < 1, JSON.stringify({ saved, crop }));
+  assert.ok(saved.width < 400 && saved.height < 500, `smaller than the page: ${JSON.stringify(saved)}`);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
 
 test('going from one tab of the ribbon to another does not move the document, in both languages and narrower windows', async () => {
   // The caret of a button with a menu under a label on two lines ("Đầu/chân

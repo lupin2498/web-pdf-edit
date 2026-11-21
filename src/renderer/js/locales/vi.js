@@ -520,6 +520,7 @@ export default {
   'tool.textbox': 'Hộp văn bản',
   'tool.underline': 'Gạch chân',
   'tool.whiteout': 'Che trắng',
+  'whiteout.textStays': 'Che trắng chỉ che phần nhìn thấy: chữ bên dưới vẫn nằm trong tệp, vẫn tìm và sao chép được. Muốn xóa hẳn nội dung, hãy dùng thẻ Bảo vệ → Đánh dấu biên tập rồi Áp dụng biên tập.',
   'tools.combine': 'Gộp PDF',
   'tools.compress': 'Nén PDF',
   'tools.flatten': 'Làm phẳng',

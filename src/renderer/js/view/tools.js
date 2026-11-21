@@ -5,6 +5,7 @@ import { snapAngle, smoothSvgPath, objectBounds } from './overlay.js';
 import { CSS_UNITS } from '../pdf/pdfjs.js';
 import { rectFromLocal, frameForRect } from '../../../core/text-layout.js';
 import { t } from '../i18n.js';
+import { toast } from '../ui/dialogs.js';
 
 // Tools that need the interaction layer to capture pointer events.
 const DRAW_TOOLS = new Set(['note', 'freetext', 'addText', 'rect', 'ellipse', 'line', 'arrow', 'polyline', 'polygon', 'ink', 'eraser', 'stamp', 'signature', 'image', 'link', 'redact', 'whiteout', 'crop', 'areaHighlight']);
@@ -499,6 +500,22 @@ export class ToolController {
       case 'whiteout': {
         if (!moved) return;
         dv.addObject(pv, { type: 'whiteout', rect: box(), fill: [1, 1, 1] }, { select: false });
+        // The white box only covers. Text under it stays in the file, where
+        // it is still found, selected and copied: said once per document,
+        // the first time text is covered (redaction is what removes it).
+        if (!dv.whiteoutNoted && pv.textLayerDiv) {
+          const pr = pv.el.getBoundingClientRect();
+          const [l, tp, r, btm] = [Math.min(start[0], end[0]) + pr.left, Math.min(start[1], end[1]) + pr.top, Math.max(start[0], end[0]) + pr.left, Math.max(start[1], end[1]) + pr.top];
+          const covered = [...pv.textLayerDiv.querySelectorAll('span')].some((span) => {
+            if (!span.textContent.trim()) return false;
+            const q = span.getBoundingClientRect();
+            return q.right > l && q.left < r && q.bottom > tp && q.top < btm;
+          });
+          if (covered) {
+            dv.whiteoutNoted = true;
+            toast(t('whiteout.textStays'), { timeout: 14000 });
+          }
+        }
         break;
       }
       case 'crop': {
