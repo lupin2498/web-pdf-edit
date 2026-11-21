@@ -152,3 +152,47 @@ test('a quick click on an object selects it and leaves it where it is when the m
   assert.deepEqual(await shown(), before);
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+test('the arrow keys move a selected object the way they point, also on a page that is turned', async () => {
+  const { page } = ctx;
+  const b = await pageBox(page);
+  const shown = () =>
+    page.evaluate((sel) => {
+      const r = document.querySelector(`${sel} .page .obj.rect-obj`).getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    }, ACTIVE);
+  // (selected directly: how thin the border is to click on changes with the zoom)
+  const select = async () => {
+    await page.evaluate(() => {
+      const d = window.__app.activeDoc;
+      const first = d.session.state.pages[0];
+      d.overlay.select(first.uid, first.objects.find((o) => o.type === 'rect').id, 'object');
+    });
+    await page.waitForSelector(`${ACTIVE} .sel-box .move-area`, { timeout: 5000 });
+  };
+  for (const turned of [0, 90, 180, 270]) {
+    if (turned) {
+      await page.keyboard.press('Escape');
+      await page.click('.rb-btn[data-cmd="rotR"]');
+      await page.waitForFunction((r) => (window.__app.activeDoc.session.state.pages[0].rotate || 0) === r, turned, { timeout: 5000 });
+      await page.waitForTimeout(300);
+    }
+    await select();
+    // (the zoom follows the shape of the page: measured for each turn)
+    const px = await scale(page);
+    const start = await shown();
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.waitForFunction((x) => Math.round(document.querySelector('.doc-view:not(.hidden) .page .obj.rect-obj').getBoundingClientRect().left) !== x, (await page.evaluate((sel) => Math.round(document.querySelector(`${sel} .page .obj.rect-obj`).getBoundingClientRect().left), ACTIVE)) - 1, { timeout: 5000 });
+    await page.waitForTimeout(150);
+    const right = await shown();
+    near(right.x - start.x, 20 * px, 3, `page turned by ${turned}: to the right`);
+    near(right.y - start.y, 0, 2, `page turned by ${turned}: not up or down`);
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.waitForTimeout(250);
+    const down = await shown();
+    near(down.y - right.y, 10 * px, 3, `page turned by ${turned}: down`);
+    near(down.x - right.x, 0, 2, `page turned by ${turned}: not sideways`);
+  }
+  assert.deepEqual(appErrors(ctx.logs), []);
+});

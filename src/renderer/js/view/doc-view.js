@@ -593,6 +593,17 @@ export class DocView {
   }
 
   nudgeSelection(dx, dy) {
+    // The arrows move things the way they point on the screen: on a page
+    // that is shown turned, "right" is another direction in the page's own
+    // units (the object went down, or to the left).
+    const sel0 = this.overlay.selection;
+    const pv = sel0 && this.viewer.pageViews.get(sel0.pageUid);
+    if (pv && pv.geometry) {
+      const vp = pv.getViewport();
+      const from = vp.convertToPdfPoint(0, 0);
+      const to = vp.convertToPdfPoint(dx, -dy);
+      [dx, dy] = [(to[0] - from[0]) * vp.scale, (to[1] - from[1]) * vp.scale];
+    }
     const obj = this.overlay.selectedObject();
     if (obj) {
       this.session.updateObject(obj.id, translateObject(obj, dx, dy), 'moveObject');
