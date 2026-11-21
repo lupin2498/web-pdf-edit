@@ -105,6 +105,11 @@ export class ToolController {
     }
     if (e.target.closest('.text-editor') || e.target.closest('.sel-box') || e.target.closest('.note-popup')) return;
     if (e.target.closest('.annotationLayer section') && (this.tool === 'select')) return;
+    // A finger (or a pen) on text with a marker tool marks what it is dragged over.
+    if ((MARKUP_TOOLS.has(this.tool) || this.tool === 'redactText') && e.pointerType && e.pointerType !== 'mouse' && e.isPrimary && e.target.closest('.textLayer') && e.target !== e.target.closest('.textLayer')) {
+      this.startTouchMarkup(e, pv);
+      return;
+    }
     // Object hit (select tool and most tools allow selecting objects).
     const objEl = e.target.closest('.obj');
     if (objEl && !DRAW_TOOLS.has(this.tool) && this.tool !== 'edit') {
@@ -208,8 +213,65 @@ export class ToolController {
     if (!sel || sel.isCollapsed || !sel.rangeCount) return;
     if (this.docView.isReadOnly()) return this.docView.warnReadOnly();
     const range = sel.getRangeAt(0);
+    const rects = [...range.getClientRects()];
+    const text = sel.toString();
+    sel.removeAllRanges();
+    this.createMarkup(rects, text);
+  }
+
+  /**
+   * With a mouse, text is marked by selecting it. A finger does not select
+   * by dragging (the browser scrolls, or waits for a long press), so with a
+   * marker tool nothing could be marked on a phone or a tablet: there the
+   * finger marks the text it is dragged over, from where it went down to
+   * where it is lifted. (Text spans do not scroll under a finger while such
+   * a tool is on, see web.css; beside the text the page scrolls as ever.)
+   */
+  startTouchMarkup(e, pv) {
+    if (this.docView.isReadOnly()) return this.docView.warnReadOnly();
+    const from = textPositionAt(e.clientX, e.clientY);
+    if (!from) return;
+    e.preventDefault();
+    const pointer = e.pointerId;
+    const style = this.docView.toolStyle(this.tool);
+    const preview = h('div', { class: 'markup-preview' });
+    pv.el.appendChild(preview);
+    let range = null;
+    const onMove = (ev) => {
+      if (ev.pointerId !== pointer) return;
+      const to = textPositionAt(ev.clientX, ev.clientY);
+      if (!to) return;
+      const r = document.createRange();
+      r.setStart(from.node, from.offset);
+      r.setEnd(to.node, to.offset);
+      if (r.collapsed) {
+        r.setStart(to.node, to.offset);
+        r.setEnd(from.node, from.offset);
+      }
+      range = r;
+      // What will be marked, shown while the finger moves.
+      const pr = pv.el.getBoundingClientRect();
+      preview.replaceChildren(
+        ...mergeLineRects([...r.getClientRects()].filter((q) => q.width >= 1 && q.height >= 1).map((q) => [q.left - pr.left, q.top - pr.top, q.width, q.height])).map(([l, tp, w, hh]) =>
+          h('div', { style: { left: `${l}px`, top: `${tp}px`, width: `${w}px`, height: `${hh}px`, background: cssColor(style.color || [1, 0.92, 0.23], 0.4) } }),
+        ),
+      );
+    };
+    const onEnd = (ev) => {
+      if (ev.pointerId !== pointer) return;
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onEnd, true);
+      window.removeEventListener('pointercancel', onEnd, true);
+      preview.remove();
+      if (ev.type === 'pointerup' && range && !range.collapsed) this.createMarkup([...range.getClientRects()], range.toString());
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onEnd, true);
+    window.addEventListener('pointercancel', onEnd, true);
+  }
+
+  createMarkup(rects, text) {
     const byPage = new Map();
-    const rects = range.getClientRects();
     for (const pv of this.viewer.pageViews.values()) {
       if (!pv.visible || !pv.geometry) continue;
       const pr = pv.el.getBoundingClientRect();
@@ -222,8 +284,6 @@ export class ToolController {
         byPage.get(pv).push([r.left - pr.left, r.top - pr.top, r.width, r.height]);
       }
     }
-    const text = sel.toString();
-    sel.removeAllRanges();
     for (const [pv, list] of byPage) {
       const vp = pv.getViewport();
       const merged = mergeLineRects(list);
@@ -518,6 +578,21 @@ export class ToolController {
     }
     return false;
   }
+}
+
+/** The place in the text of a page that is under a point of the screen (null beside the text). */
+function textPositionAt(x, y) {
+  let node = null;
+  let offset = 0;
+  if (document.caretPositionFromPoint) {
+    const p = document.caretPositionFromPoint(x, y);
+    if (p) [node, offset] = [p.offsetNode, p.offset];
+  } else if (document.caretRangeFromPoint) {
+    const r = document.caretRangeFromPoint(x, y);
+    if (r) [node, offset] = [r.startContainer, r.startOffset];
+  }
+  const el = node && (node.nodeType === 1 ? node : node.parentElement);
+  return el && el.closest('.textLayer') ? { node, offset } : null;
 }
 
 function distToSegment(p, a, b) {

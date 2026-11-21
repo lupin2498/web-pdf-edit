@@ -1073,6 +1073,20 @@ body {
 .sig-pad {
   touch-action: none;
 }
+/* With a marker tool a finger that goes down on text marks it (it cannot
+   select by dragging); beside the text the page scrolls as ever. */
+:is(.tool-highlight, .tool-underline, .tool-strikeout, .tool-squiggly, .tool-redactText) .textLayer :is(span, br) {
+  touch-action: none;
+}
+.markup-preview {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.markup-preview div {
+  position: absolute;
+}
 @media (pointer: coarse) {
   .sel-box .handle {
     width: 18px;

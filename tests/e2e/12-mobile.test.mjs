@@ -381,6 +381,67 @@ test('a finger that lands a little beside a line, a border or a line of text sti
   assert.equal(await page.locator(second).locator('.obj').count(), 0);
 });
 
+test('with the highlight tool a finger dragged over text marks it, and beside the text the page still scrolls', async () => {
+  const { page } = ctx;
+  await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    d.viewer.setZoomMode('page-width');
+    d.viewer.goToIndex(1);
+    d.setTool('highlight');
+  });
+  const second = `${ACTIVE} .page >> nth=1`;
+  await page.locator(second).locator('.textLayer span').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(500);
+  // The longest piece of text on that page, from its first letters to its last.
+  const piece = await page.locator(second).locator('.textLayer span').evaluateAll((els) => {
+    const el = els.filter((e) => e.textContent.trim().length > 5).sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0];
+    const r = el.getBoundingClientRect();
+    return { text: el.textContent, left: r.left, right: r.right, y: r.top + r.height / 2 };
+  });
+  const marks = () => page.evaluate(() => window.__app.activeDoc.session.state.pages[1].objects.filter((o) => o.type === 'highlight').map((o) => o.text));
+  assert.deepEqual(await marks(), []);
+  await touch('touchStart', [[piece.left + 3, piece.y]]);
+  await page.waitForTimeout(80);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', [[piece.left + 3 + ((piece.right - piece.left - 6) * i) / 10, piece.y]]);
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(60);
+  await touch('touchEnd', []);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[1].objects.some((o) => o.type === 'highlight'), null, { timeout: 5000 });
+  const [marked] = await marks();
+  assert.ok(piece.text.includes(marked.trim()) && marked.trim().length >= piece.text.trim().length - 4, `marked ${JSON.stringify(marked)} of ${JSON.stringify(piece.text)}`);
+  // A finger that goes down beside the text scrolls the page, and marks nothing.
+  const viewer = `${ACTIVE} .viewer`;
+  const top = await page.$eval(viewer, (e) => e.scrollTop);
+  const free = await page.locator(second).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const spans = [...el.querySelectorAll('.textLayer span')].map((s) => s.getBoundingClientRect());
+    // (a spot of the page with no text within 30 px, as low as the screen shows)
+    for (let y = Math.min(r.bottom, innerHeight) - 30; y > r.top + 30; y -= 20) {
+      const x = r.left + r.width / 2;
+      if (!spans.some((q) => x > q.left - 30 && x < q.right + 30 && y > q.top - 30 && y < q.bottom + 30)) return { x, y };
+    }
+    return null;
+  });
+  assert.ok(free, 'a spot without text on the page');
+  await touch('touchStart', [[free.x, free.y]]);
+  await page.waitForTimeout(60);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', [[free.x, free.y - 12 * i]]);
+    await page.waitForTimeout(16);
+  }
+  await touch('touchEnd', []);
+  await page.waitForFunction(([sel, t]) => document.querySelector(sel).scrollTop > t + 40, [viewer, top], { timeout: 5000 });
+  assert.equal((await marks()).length, 1);
+  await page.evaluate(() => {
+    window.__app.undo();
+    const d = window.__app.activeDoc;
+    d.setTool('select');
+    d.viewer.goToIndex(0);
+  });
+});
+
 test('no errors were logged', () => {
   assert.deepEqual(appErrors(ctx.logs), []);
 });
