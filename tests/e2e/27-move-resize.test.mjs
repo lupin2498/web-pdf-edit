@@ -196,3 +196,39 @@ test('the arrow keys move a selected object the way they point, also on a page t
   }
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+test('a right click on an object that is selected opens the menu of the object, not the one of the page', async () => {
+  const { page } = ctx;
+  // (a fresh rectangle with a fill, so that its middle can be clicked; the select tool)
+  await page.keyboard.press('Escape');
+  const pages = await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    d.setTool('select');
+    d.overlay.clearSelection();
+    d.session.addObject(d.session.state.pages[0].uid, { type: 'ellipse', rect: [300, 150, 420, 230], stroke: [0.1, 0.4, 0.9], fill: [0.8, 0.9, 1], width: 2, opacity: 1 });
+    return d.session.state.pages.length;
+  });
+  await page.waitForSelector(`${ACTIVE} .page .obj.ellipse-obj`, { timeout: 5000 });
+  const at = await middle(page, `${ACTIVE} .page .obj.ellipse-obj`);
+  const menu = async () => {
+    await page.waitForSelector('.menu .menu-item', { timeout: 5000 });
+    await page.waitForTimeout(150);
+    return page.$$eval('.menu .menu-item', (els) => els.map((e) => e.textContent.trim()));
+  };
+  // Not selected yet: the menu of the object.
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  const first = await menu();
+  assert.ok(first.some((label) => /^Xóa/.test(label)) && !first.some((label) => /Xóa trang/.test(label)), first.join(' | '));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.menu', { state: 'detached', timeout: 5000 });
+  // Selected (as it is after that first menu, or after a click): the same menu.
+  await page.mouse.click(at.x, at.y);
+  await page.waitForSelector(`${ACTIVE} .sel-box .move-area`, { timeout: 5000 });
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  assert.deepEqual(await menu(), first);
+  // "Delete" takes the object away, and the page stays.
+  await page.locator('.menu .menu-item', { hasText: /^Xóa/ }).click();
+  await page.waitForSelector(`${ACTIVE} .page .obj.ellipse-obj`, { state: 'detached', timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.__app.activeDoc.session.state.pages.length), pages);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});

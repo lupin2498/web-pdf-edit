@@ -75,6 +75,18 @@ export class ToolController {
   onContextMenu(e) {
     const pv = this.pageViewFromEvent(e);
     if (!pv) return;
+    // On the box around what is selected, the menu is the one of that object
+    // (the box opens it itself where the object is dragged by). The menu of
+    // the page must not take its place: "Delete page" then stood where
+    // "Delete" was a moment ago, when the object was not selected yet.
+    if (e.target.closest('.sel-box')) {
+      if (!e.defaultPrevented) {
+        e.preventDefault();
+        const selected = this.docView.overlay.selectedObject();
+        if (selected) this.docView.objectContextMenu(e, pv, selected, null);
+      }
+      return;
+    }
     const objEl = e.target.closest('.obj');
     if (objEl && objEl.dataset.id) {
       e.preventDefault();
