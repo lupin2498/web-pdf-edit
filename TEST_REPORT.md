@@ -17,11 +17,11 @@ Mục tiêu: trước khi chủ dự án (người chưa từng vận hành web)
 | Bộ test | Số test | Trên máy (20/11) | Trên CI |
 |---|---|---|---|
 | Unit (`tests/unit`) | 64 (+8) | ✅ 64/64 | ✅ |
-| API máy chủ (`tests/server`), gồm test khởi động máy chủ thật theo README | 182 (+48) | ✅ 182/182 | ✅ |
-| Giao diện end-to-end (`tests/e2e`; 190 trên Chromium, 5 trên WebKit) | 195 (+47) | ✅ (số của lượt chạy đầy đủ cuối ghi ở cuối mục này) | ✅ |
+| API máy chủ (`tests/server`), gồm test khởi động máy chủ thật theo README | 182 (+48) | ✅ 182/182 | ✅ 182/182 |
+| Giao diện end-to-end (`tests/e2e`; 206 trên Chromium, 5 trên WebKit) | 211 (+63) | ✅ 211/211 (5 phút 21 giây) | ✅ 210 đạt, 1 bỏ qua (test sửa tài liệu LibreOffice: runner không có `soffice`; tại máy có và đạt) |
 | Image Docker: build, chạy thử, và chạy đúng như README với `--env-file` chép từ `.env.example` | — | chỉ dựng được tầng runtime (bước `npm ci` trong `docker build` không qua được proxy của máy thử) | ✅ |
 
-CI của nhánh: https://github.com/lupin2498/web-pdf-edit/actions?query=branch%3Accr-fb72b1a3-sbp81b (mỗi lần push một lượt; các lượt của đợt 2 đã đọc đều xanh, lượt cuối ghi ở cuối mục này).
+CI của nhánh: https://github.com/lupin2498/web-pdf-edit/actions?query=branch%3Accr-fb72b1a3-sbp81b (mỗi lần push một lượt). Số ở bảng trên là của commit `c7a3936`: lượt chạy đầy đủ tại máy lúc 00:48 UTC ngày 21/11, và lượt CI #61 https://github.com/lupin2498/web-pdf-edit/actions/runs/44828857548 (xanh; 5 test WebKit có chạy trên CI). Trong đợt 2 có 5 lượt CI đỏ, đều đã xử lý: #41–#43 (đầu trang quản trị tràn 1 px với phông chữ của runner, sửa ở 50dc979) và #47–#48 (tên gói apt của WebKit trên runner, T5); các lượt #49–#61 đều xanh.
 
 ### Cách làm
 
@@ -207,7 +207,7 @@ Các khối lệnh đã diễn tập nằm trong README, mục "Máy chủ Linux
 | `e2e/26-double-click` (4) | Bấm đúp như tay người: nút Mua thêm, nút trả tiền, Tải xuống và ba lệnh chuyển đổi, nút đóng thẻ, nút công cụ |
 | `e2e/16-accessibility` (+8), `e2e/12-mobile` (+2), `e2e/13` (+1), `e2e/14` (+1), `e2e/11` (+1) | Chỉ bàn phím (thẻ, menu, hộp thoại, tệp gần đây, vùng tài liệu), phóng to 200 %, vùng chạm, mất mạng khi chuyển đổi, sửa trong lúc trừ trang, trang quản trị lớn và trên điện thoại |
 
-Lượt CI cuối đã đọc: xem bản tóm tắt bàn giao (cập nhật sau mỗi lần push).
+Lượt chạy đầy đủ gần nhất khi viết dòng này: commit `c7a3936`, tại máy 64 + 182 + 211 test đều đạt, CI lượt #61 xanh (xem mục Kết quả). Những commit sau đó, nếu có, được ghi ở các bảng trên; lượt CI của commit cuối cùng nêu trong bản tóm tắt bàn giao.
 
 ---
 
