@@ -118,11 +118,30 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
 
   // Behind a reverse proxy without TRUST_PROXY every visitor has the proxy's
   // address, so the daily cap of free pages per IP is shared by all of them.
+  // Said once in the log and, until fixed, on /admin/.
+  const runtimeWarnings = [];
+  const UNTRUSTED_PROXY = 'Yêu cầu tới qua một reverse proxy (có X-Forwarded-For hoặc CF-Connecting-IP) nhưng TRUST_PROXY đang là 0: máy chủ coi mọi khách là một địa chỉ (của proxy), nên mọi người dùng chung một giới hạn trang miễn phí mỗi ngày. Đặt TRUST_PROXY=1 trong .env (Cloudflare phía trước: TRUST_PROXY=cloudflare) rồi khởi động lại máy chủ.';
   let proxyWarned = false;
   function warnUntrustedProxy(req) {
     if (proxyWarned || config.trustProxy || !(req.headers['x-forwarded-for'] || req.headers['cf-connecting-ip'])) return;
     proxyWarned = true;
-    log.warn('Requests arrive through a reverse proxy (X-Forwarded-For / CF-Connecting-IP) but TRUST_PROXY is 0: all visitors count as the proxy address and share one daily cap of free pages. Set TRUST_PROXY=1 (or "cloudflare").');
+    runtimeWarnings.push(UNTRUSTED_PROXY);
+    log.warn(UNTRUSTED_PROXY);
+  }
+
+  /**
+   * The address wrong secrets are counted against. Without TRUST_PROXY behind
+   * a proxy on this machine every request has the address 127.0.0.1: one
+   * visitor guessing would lock out SePay and the owner. A connection from
+   * this machine that carries X-Forwarded-For comes from such a proxy, and
+   * the last entry is the address it saw (a visitor cannot write it).
+   */
+  function guessAddress(req, ip) {
+    if (config.trustProxy) return ip;
+    const socketIp = String((req.socket && req.socket.remoteAddress) || '');
+    if (!/^(127\.|::1$|::ffff:127\.)/.test(socketIp)) return ip;
+    const last = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean).pop();
+    return last ? ipKey(last) : ip;
   }
 
   function context(req, res) {
@@ -130,7 +149,7 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     const url = new URL(req.url, 'http://localhost');
     // Per-address limits count IPv4 addresses and IPv6 /64 networks.
     const ip = ipKey(clientIp(req, config.trustProxy));
-    const ctx = { req, res, url, path: url.pathname, ip, ipHash: hashIp(ip), secure: isSecure(req, config.trustProxy) || /^https:/i.test(config.siteUrl), cookies: parseCookies(req.headers.cookie), sessionId: null };
+    const ctx = { req, res, url, path: url.pathname, ip, guessIp: guessAddress(req, ip), ipHash: hashIp(ip), secure: isSecure(req, config.trustProxy) || /^https:/i.test(config.siteUrl), cookies: parseCookies(req.headers.cookie), sessionId: null };
     ctx.origin = () => {
       if (config.siteUrl) return config.siteUrl;
       const host = (config.trustProxy && req.headers['x-forwarded-host']) || req.headers.host || `localhost:${config.port}`;
@@ -197,7 +216,7 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
    * otherwise guessing could go on behind the 429 answers.
    */
   function guessLimit(ctx, name, max) {
-    const retryAfter = limiter.blocked(`${name}:${ctx.ip}`, max);
+    const retryAfter = limiter.blocked(`${name}:${ctx.guessIp}`, max);
     if (retryAfter) throw new HttpError(429, 'rate_limited', 'Too many requests, please try again later', { retryAfter });
   }
 
@@ -207,7 +226,7 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     const header = String(ctx.req.headers.authorization || '');
     const token = header.replace(/^Bearer\s+/i, '');
     if (!token || !safeEqual(token, config.adminToken)) {
-      limiter.hit(`admin-fail:${ctx.ip}`, 20, HOUR);
+      limiter.hit(`admin-fail:${ctx.guessIp}`, 20, HOUR);
       throw new HttpError(401, 'unauthorized', 'Invalid admin token');
     }
   }
@@ -353,7 +372,7 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
       guessLimit(ctx, 'sepay-fail', 60);
       const raw = await readBody(req, 256 * 1024);
       if (!sepayAuthorized(ctx, raw)) {
-        limiter.hit(`sepay-fail:${ctx.ip}`, 60, HOUR);
+        limiter.hit(`sepay-fail:${ctx.guessIp}`, 60, HOUR);
         return sendJson(res, 401, { success: false, error: 'unauthorized' });
       }
       let body;
@@ -444,7 +463,7 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     // ---- admin
     if (p.startsWith('/api/admin/')) {
       admin(ctx);
-      if (p === '/api/admin/stats' && method === 'GET') return sendJson(res, 200, { stats: billing.stats(), config: { free: config.free, packs: config.packs, providers: config.providers, siteUrl: config.siteUrl, sepay: !!(config.payments.bank.sepayApiKey || config.payments.bank.sepayWebhookSecret), adsense: !!config.ads.adsenseClient, warnings: config.warnings || [] } });
+      if (p === '/api/admin/stats' && method === 'GET') return sendJson(res, 200, { stats: billing.stats(), config: { free: config.free, packs: config.packs, providers: config.providers, siteUrl: config.siteUrl, sepay: !!(config.payments.bank.sepayApiKey || config.payments.bank.sepayWebhookSecret), adsense: !!config.ads.adsenseClient, warnings: [...(config.warnings || []), ...runtimeWarnings] } });
       // Lists hold the newest ADMIN_ROWS entries; `more` says that older ones
       // exist (an order of any age is found with ?code=).
       if (p === '/api/admin/orders' && method === 'GET') {

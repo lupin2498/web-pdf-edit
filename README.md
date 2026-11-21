@@ -275,7 +275,7 @@ Test giao diện điều khiển trình chỉnh sửa qua `window.__app` và `wi
 - `PAYMENTS_TEST_MODE` cho phép hoàn tất đơn không cần trả tiền; máy chủ từ chối khởi động nếu bật nó cùng `NODE_ENV=production` (image Docker đặt sẵn `NODE_ENV=production`).
 - Giá trị mẫu không bao giờ được dùng thật: `SITE_URL` còn là `pdf.example.com` thì bị bỏ qua, `BANK_ACCOUNT` còn là số mẫu `0123456789` thì thanh toán chuyển khoản tắt (không người mua nào thấy tài khoản mẫu). Máy chủ vẫn chạy và nêu từng việc cần sửa ở dòng `CẢNH BÁO` lúc khởi động và trong trang `/admin/`; email liên hệ và tên chủ tài khoản mẫu cũng được nhắc ở đó.
 - Giá trị máy chủ không hiểu được (ví dụ `ADSENSE_CLIENT` thiếu `ca-`, `PACKS` sai JSON, `ADMIN_TOKEN` ngắn hơn 12 ký tự) thì máy chủ dừng với mã thoát 78 và dòng `LỖI: …` nêu tên biến cùng cách sửa.
-- Đứng sau reverse proxy mà quên `TRUST_PROXY`, mọi người dùng chung địa chỉ của proxy và chung giới hạn trang miễn phí theo IP; máy chủ ghi một cảnh báo khi thấy tình huống này.
+- Đứng sau reverse proxy mà quên `TRUST_PROXY`, mọi người dùng chung địa chỉ của proxy và chung giới hạn trang miễn phí theo IP; máy chủ ghi một cảnh báo vào nhật ký và hiện ô đỏ ở `/admin/` khi thấy tình huống này. (Việc đếm mã quản trị và khóa SePay gõ sai vẫn tính theo từng khách khi proxy chạy trên cùng máy, nên một người dò khóa không khóa được SePay hay chính bạn.)
 - Chính sách bảo mật và điều khoản trong `src/site/content.mjs` là bản mẫu — hãy rà soát cho phù hợp trước khi chạy thật (AdSense yêu cầu trang có chính sách bảo mật nêu việc dùng cookie quảng cáo).
 
 ## Giấy phép

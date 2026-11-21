@@ -23,7 +23,7 @@ PDF editor in the browser (`src/renderer`, `src/core`), web layer with page mete
 - A setting the server cannot use throws `ConfigError` (`server/config.mjs`); `server/index.mjs` prints `LỖI: ...` naming the variable and what to change, and exits with code 78 (the systemd unit in README has `RestartPreventExitStatus=78`). What an operator reads (start-up, `/admin/`) is in Vietnamese.
 - The README blocks marked `<!-- deploy:env -->`, `<!-- deploy:unit -->` and `<!-- deploy:bank -->` are the input of `tests/server/deploy.test.mjs`, which starts the real server the way README says: change README and code together.
 - `/healthz` answers 503 when the database cannot be written or its disk is almost full.
-- Wrong admin tokens and SePay keys are counted per IP and refused at the limit before the secret is compared (`guessLimit` in `server/app.mjs`). The request log never shows restore codes or payment tokens (`loggedUrl`).
+- Wrong admin tokens and SePay keys are counted per IP and refused at the limit before the secret is compared (`guessLimit` in `server/app.mjs`). Without `TRUST_PROXY` behind a proxy on the same machine they are counted by the address that proxy appended (`guessAddress`), so one visitor cannot lock out SePay or the owner; that misconfiguration is reported on `/admin/` (`runtimeWarnings`). The request log never shows restore codes or payment tokens (`loggedUrl`).
 - Lists of the admin API hold the newest 200 rows and say `more`; anything older is found by its code (`/api/admin/orders?code=`).
 
 ## Files never leave the computer

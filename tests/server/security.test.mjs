@@ -164,7 +164,7 @@ describe('client address for the per-IP cap', () => {
       assert.equal((await consume(a, 5)).status, 200);
       assert.equal((await me(b)).free.remaining, 0);
       // The operator is told once that the proxy is not trusted.
-      const warnings = srv.logs.filter(([level, text]) => level === 'warn' && /TRUST_PROXY is 0/.test(text));
+      const warnings = srv.logs.filter(([level, text]) => level === 'warn' && /TRUST_PROXY đang là 0/.test(text));
       assert.equal(warnings.length, 1);
     } finally {
       await srv.close();
@@ -185,7 +185,7 @@ describe('client address for the per-IP cap', () => {
       // X-Real-IP when the proxy does not set X-Forwarded-For.
       const real = srv.client({ 'x-real-ip': '1.1.1.1' });
       assert.equal((await me(real)).free.remaining, 0);
-      assert.equal(srv.logs.filter(([, text]) => /TRUST_PROXY is 0/.test(text)).length, 0);
+      assert.equal(srv.logs.filter(([, text]) => /TRUST_PROXY đang là 0/.test(text)).length, 0);
     } finally {
       await srv.close();
     }

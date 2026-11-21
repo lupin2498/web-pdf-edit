@@ -2,7 +2,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { startApp, fakeClock, BANK_ENV, me, MINUTE, HOUR } from './helpers.mjs';
+import { startApp, fakeClock, BANK_ENV, ADMIN_TOKEN, me, MINUTE, HOUR } from './helpers.mjs';
 
 let txSeq = 1000;
 function tx({ id = ++txSeq, content, amount, type = 'in', account = '1903456789012', subAccount = null, code = null } = {}) {
@@ -283,6 +283,32 @@ describe('SePay webhook without configuration', () => {
       } finally {
         await srv.close();
       }
+    }
+  });
+
+  test('behind a proxy on the same machine without TRUST_PROXY, a stranger cannot lock SePay or the admin out, and /admin/ says what to set', async () => {
+    // Caddy on the same machine, TRUST_PROXY forgotten: every request comes
+    // from 127.0.0.1. Wrong keys of one visitor must not stop the payments
+    // of SePay, nor wrong admin tokens lock out the owner.
+    const srv = await startApp({ ...BANK_ENV, ADMIN_TOKEN });
+    try {
+      const from = (ip, key) => hook(srv, tx({ content: 'x', amount: 1 }), { authorization: `Apikey ${key}`, 'x-forwarded-for': ip });
+      for (let i = 0; i < 61; i++) await from('203.0.113.9', `guess-${i}`);
+      assert.equal((await from('203.0.113.9', BANK_ENV.SEPAY_API_KEY)).status, 429);
+      // A visitor writing its own header gains nothing: the proxy appends the real address.
+      assert.equal((await from('198.51.100.7, 203.0.113.9', BANK_ENV.SEPAY_API_KEY)).status, 429);
+      assert.equal((await from('198.51.100.7', BANK_ENV.SEPAY_API_KEY)).status, 200);
+      const admin = (ip, token) => srv.client().get('/api/admin/stats', { headers: { authorization: `Bearer ${token}`, 'x-forwarded-for': ip } });
+      for (let i = 0; i < 21; i++) await admin('203.0.113.9', `guess-number-${i}-0000`);
+      assert.equal((await admin('203.0.113.9', ADMIN_TOKEN)).status, 429);
+      const stats = await admin('192.0.2.44', ADMIN_TOKEN);
+      assert.equal(stats.status, 200);
+      const warning = stats.json.config.warnings.find((w) => w.includes('TRUST_PROXY'));
+      assert.match(warning || '', /TRUST_PROXY=1/);
+      assert.match(warning, /reverse proxy/);
+      assert.ok(srv.logs.some(([level, text]) => level === 'warn' && text === warning), 'the same sentence is in the log');
+    } finally {
+      await srv.close();
     }
   });
 
