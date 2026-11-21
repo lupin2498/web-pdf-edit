@@ -1,6 +1,6 @@
 // Renders editor objects on top of pages and handles selection, moving,
 // resizing and in-place text editing.
-import { h, clear, svgEl, cssColor, clamp } from '../ui/dom.js';
+import { h, clear, svgEl, cssColor, clamp, composing } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { CSS_UNITS } from '../pdf/pdfjs.js';
 import { viewRect, userRect } from './viewport.js';
@@ -723,7 +723,7 @@ export class Overlay {
       // file (download, print, open): left to the browser, Ctrl+S offered
       // to save the web page and Ctrl+P printed the screen.
       if (!((e.ctrlKey || e.metaKey) && ['s', 'p', 'o'].includes(e.key.toLowerCase()))) e.stopPropagation();
-      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+      if (!composing(e) && (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey)))) {
         e.preventDefault();
         this.commitEditing();
       }

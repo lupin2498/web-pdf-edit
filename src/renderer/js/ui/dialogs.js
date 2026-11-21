@@ -1,5 +1,5 @@
 // Modal dialogs, menus, toasts and busy indicators.
-import { h, clear, focusKey, refocus } from './dom.js';
+import { h, clear, focusKey, refocus, composing } from './dom.js';
 import { icon } from './icons.js';
 import { t } from '../i18n.js';
 
@@ -67,6 +67,7 @@ export function openDialog({ title, content, buttons = [], width, onClose, class
   if (footer) btnEls.forEach((b) => footer.appendChild(b));
   const onKey = (e) => {
     if (openStack[openStack.length - 1] !== api) return;
+    if (composing(e)) return;
     // Tab and Shift+Tab stay inside the dialog (not on the editor behind it).
     if (e.key === 'Tab') {
       const items = [...modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');

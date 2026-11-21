@@ -198,3 +198,38 @@ test('an open text box stays on its place on the page when the zoom changes', as
   await page.evaluate(() => window.__app.activeDoc.viewer.setZoomMode('page-width'));
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+test('Enter and Escape that accept or drop a word of an input method are not commands', async () => {
+  // Input methods that compose a word before it is written (Telex of macOS,
+  // Chinese, Japanese, Korean keyboards) take Enter to accept the word and
+  // Escape to drop it. Neither may close the text box or press the main
+  // button of a dialog.
+  const { page } = ctx;
+  const cdp = await ctx.context.newCDPSession(page);
+  const compose = async (word) => {
+    for (let i = 1; i <= word.length; i++) await cdp.send('Input.imeSetComposition', { text: word.slice(0, i), selectionStart: i, selectionEnd: i });
+  };
+  await typeOnPage(page, 'Hop ', 220, 260);
+  await compose('đồng');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => !!window.__app.activeDoc.overlay.editing), true, 'the text box is still open');
+  await cdp.send('Input.insertText', { text: 'đồng' });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.text === 'Hop đồng'), null, { timeout: 5000 });
+  // "Download as": the name is typed with the input method.
+  const had = downloadCount(ctx, 'Hop đồng.pdf');
+  await page.keyboard.press('Control+Shift+s');
+  await page.waitForSelector('.modal input');
+  await page.fill('.modal input', 'Hop ');
+  await compose('đồng');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  assert.ok(await page.$('.modal input'), 'the dialog is still open');
+  assert.equal(downloadCount(ctx, 'Hop đồng.pdf'), had);
+  await cdp.send('Input.insertText', { text: 'đồng' });
+  await page.keyboard.press('Enter');
+  await waitNewDownload(ctx, 'Hop đồng.pdf', had);
+  await cdp.detach();
+  assert.deepEqual(appErrors(ctx.logs), []);
+});

@@ -78,6 +78,15 @@ export function on(el, type, fn, opts) {
 
 // keydown handler for text fields inside the document view: plain keys stay
 // in the field, Ctrl/Cmd shortcuts (save, open, print...) reach the app.
+/**
+ * A key pressed while an input method (the Vietnamese Telex of macOS, the
+ * keyboards of Chinese, Japanese, Korean...) is composing a word: Enter
+ * then accepts the word and Escape drops it, they are not commands.
+ */
+export function composing(e) {
+  return !!e && (e.isComposing || e.keyCode === 229);
+}
+
 export function keepPlainKeys(e) {
   if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
 }

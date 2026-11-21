@@ -1,6 +1,6 @@
 // Document workspace: sidebar, viewer, organizer, properties panel and
 // status bar for one open document.
-import { h, clear, debounce, uid, basename, stripExt, cssColor, keepPlainKeys } from '../ui/dom.js';
+import { h, clear, debounce, uid, basename, stripExt, cssColor, keepPlainKeys, composing } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { showMenu, toast, confirmDialog, promptDialog, openDialog, alertDialog, withBusy, passwordDialog } from '../ui/dialogs.js';
 import { Viewer, ZOOM_STEPS } from './viewer.js';
@@ -726,7 +726,7 @@ export class DocView {
     );
     ta.addEventListener('keydown', (e) => {
       keepPlainKeys(e);
-      if (e.key === 'Escape') this.closeNotePopup();
+      if (e.key === 'Escape' && !composing(e)) this.closeNotePopup();
     });
     ta.addEventListener('pointerdown', (e) => e.stopPropagation());
     pv.el.appendChild(popup);
