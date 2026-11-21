@@ -59,6 +59,9 @@ export function scaleObject(obj, from, to) {
   return patch;
 }
 
+// A touch screen (or another pointer that is not precise).
+const COARSE = window.matchMedia('(pointer: coarse)');
+
 export class Overlay {
   constructor(docView) {
     this.docView = docView;
@@ -399,7 +402,8 @@ export class Overlay {
     const fill = obj.fill ? cssColor(obj.fill) : 'none';
     const dash = obj.dash ? `${Math.max(2, (obj.width ?? 2) * 3) * s} ${Math.max(2, (obj.width ?? 2) * 3) * s}` : null;
     const common = { stroke, 'stroke-width': sw, fill, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': dash };
-    const hitAttrs = { class: 'hit', stroke: 'transparent', 'stroke-width': Math.max(10, sw + 8), fill: 'none' };
+    // (what a line or a border is caught by: a band of 10 px for a mouse, of 24 px for a finger)
+    const hitAttrs = { class: 'hit', stroke: 'transparent', 'stroke-width': Math.max(COARSE.matches ? 24 : 10, sw + 8), fill: 'none' };
     if (obj.type === 'rect') {
       svg.appendChild(svgEl('rect', { x: sw / 2, y: sw / 2, width: Math.max(0, vr.width - sw), height: Math.max(0, vr.height - sw), ...common }));
       el.style.pointerEvents = obj.fill ? 'auto' : 'none';

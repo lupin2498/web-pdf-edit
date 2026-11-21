@@ -1098,6 +1098,15 @@ body {
   .modal.paywall .pw-actions .btn {
     min-height: 44px;
   }
+  /* What is dragged on a page can be caught a little beside it: a line of
+     text is 8 px high when the page is as wide as a phone. */
+  .sel-box .move-area::before,
+  .obj.text-obj::before,
+  .obj.image-obj::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
 }
 
 /* ---------------------------------------------------------------- small screens */

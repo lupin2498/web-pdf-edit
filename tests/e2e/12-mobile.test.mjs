@@ -301,6 +301,86 @@ test('a finger moves an object that is selected, and the page does not scroll aw
   assert.equal(await page.locator(`${ACTIVE} .page .obj.rect-obj`).count(), 0);
 });
 
+test('a finger that lands a little beside a line, a border or a line of text still catches it', async () => {
+  const { page } = ctx;
+  // An empty rectangle, a line and one line of text on the second page (put
+  // there directly; that page is upright), as wide as the screen, the select tool.
+  await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    const second = d.session.state.pages[1];
+    d.setTool('select');
+    d.viewer.setZoomMode('page-width');
+    d.session.addObject(second.uid, { type: 'rect', rect: [120, 560, 300, 680], stroke: [0.9, 0.1, 0.1], fill: null, width: 2, opacity: 1 });
+    d.session.addObject(second.uid, { type: 'line', p1: [120, 420], p2: [300, 420], stroke: [0.9, 0.1, 0.1], width: 2, opacity: 1 });
+    d.session.addObject(second.uid, { type: 'text', rect: [120, 280, 190, 296], text: 'Keo toi di', size: 12, font: { family: 'Liberation Sans', bold: false, italic: false }, color: [0, 0, 0], align: 'left', wrap: false });
+    d.viewer.goToIndex(1);
+  });
+  const second = `${ACTIVE} .page >> nth=1`;
+  await page.locator(second).locator('.obj.text-obj').waitFor({ timeout: 5000 });
+  // (zooming and scrolling lay the pages out again: wait until the objects stay put)
+  const places = () => page.locator(second).locator('.obj').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round).join(','); }).join(' '));
+  let last = '';
+  for (let i = 0; i < 40; i++) {
+    const now = await places();
+    if (now === last && i > 2) break;
+    last = now;
+    await page.waitForTimeout(150);
+  }
+  const box = (cls) =>
+    page.locator(second).locator(`.obj.${cls}`).evaluate((el) => {
+      const shape = el.querySelector('rect, line') || el;
+      const r = shape.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+  const selectedType = () =>
+    page.evaluate(() => {
+      const o = window.__app.activeDoc.overlay.selectedObject();
+      return o ? o.type : null;
+    });
+  const tap = async (x, y) => {
+    await touch('touchStart', [[x, y]]);
+    await page.waitForTimeout(70);
+    await touch('touchEnd', []);
+    await page.waitForTimeout(250);
+  };
+  const none = async () => {
+    await page.evaluate(() => window.__app.activeDoc.overlay.clearSelection());
+    await page.waitForSelector(`${ACTIVE} .sel-box`, { state: 'detached', timeout: 5000 });
+  };
+  // 9 px beside the left border of the rectangle, 9 px above the line.
+  const rect = await box('rect-obj');
+  await tap(rect.left - 9, rect.y);
+  assert.equal(await selectedType(), 'rect');
+  await none();
+  const line = await box('line-obj');
+  await tap(line.x, line.y - 9);
+  assert.equal(await selectedType(), 'line');
+  await none();
+  // 6 px below the line of text (which is some 8 px high here): selected,
+  // and then moved by a finger that goes down at that same spot.
+  const text = await box('text-obj');
+  assert.ok(text.bottom - text.top < 14, `the line of text is small on the screen: ${JSON.stringify(text)}`);
+  await tap(text.x, text.bottom + 6);
+  assert.equal(await selectedType(), 'text');
+  await touch('touchStart', [[text.x, text.bottom + 6]]);
+  await page.waitForTimeout(80);
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', [[text.x + 5 * i, text.bottom + 6 + 5 * i]]);
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(60);
+  await touch('touchEnd', []);
+  await page.waitForTimeout(400);
+  const moved = await box('text-obj');
+  assert.ok(Math.abs(moved.x - text.x - 40) <= 4 && Math.abs(moved.y - text.y - 40) <= 4, `the text went with the finger: ${JSON.stringify({ from: [text.x, text.y], to: [moved.x, moved.y] })}`);
+  // (the three objects and the move are taken back)
+  await page.evaluate(() => {
+    for (let i = 0; i < 4; i++) window.__app.undo();
+    window.__app.activeDoc.viewer.goToIndex(0);
+  });
+  assert.equal(await page.locator(second).locator('.obj').count(), 0);
+});
+
 test('no errors were logged', () => {
   assert.deepEqual(appErrors(ctx.logs), []);
 });
