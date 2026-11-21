@@ -618,7 +618,14 @@ export class DocSession extends EventTarget {
     });
   }
 
-  async replaceWithBytes(bytes, { filePath, name, password } = {}) {
+  /**
+   * Continues on `bytes` as the document. With `stamp`, the document must not
+   * have changed since that change stamp: re-opening the bytes takes time,
+   * and an edit made meanwhile is not in them. Then the document stays as it
+   * is and false is returned. `beforeReplace` is awaited right before that
+   * check (a stroke under way ends first).
+   */
+  async replaceWithBytes(bytes, { filePath, name, password, stamp, beforeReplace } = {}) {
     // Re-open the saved output as the only source.
     const oldSources = [...this.sources.values()];
     // Pages that were already paid for stay paid in the re-opened document
@@ -627,6 +634,12 @@ export class DocSession extends EventTarget {
     const secured = this.effectiveSecurity();
     const pwd = password !== undefined ? password : secured ? secured.userPassword || undefined : undefined;
     const src = await this.addSource(bytes, { name: name || this.name, password: pwd, path: filePath });
+    if (beforeReplace) await beforeReplace();
+    if (this.closed || (stamp !== undefined && this.changeStamp() !== stamp)) {
+      this.sources.delete(src.id);
+      destroyPdf(src.pdf);
+      return false;
+    }
     for (const s of oldSources) {
       this.sources.delete(s.id);
       destroyPdf(s.pdf);
@@ -655,6 +668,7 @@ export class DocSession extends EventTarget {
     this.originalSecurity = keepSecurity;
     this.restricted = false;
     this.emit('saved');
+    return true;
   }
 
   async save(filePath, { onProgress } = {}) {
@@ -665,9 +679,9 @@ export class DocSession extends EventTarget {
 
   // Hands the built document over (a download in the browser) and continues
   // editing on top of it.
-  async finishSave(filePath, bytes) {
+  async finishSave(filePath, bytes, { stamp, beforeReplace } = {}) {
     await window.api.file.write(filePath, bytes);
-    await this.replaceWithBytes(bytes, { filePath });
+    return this.replaceWithBytes(bytes, { filePath, stamp, beforeReplace });
   }
 
   destroy() {

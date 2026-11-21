@@ -869,14 +869,26 @@ export class App {
       // drop those edits. The file that was paid for is downloaded as built.
       view.overlay.commitEditing();
       await s.settled();
-      const current = s.changeStamp() === stamp;
+      let current = s.changeStamp() === stamp;
       const res = await withBusy(t('file.saving'), async () => {
-        if (current) await s.finishSave(path, built.bytes);
+        // The file is handed over first, then read back to continue on it
+        // (that takes a while with many pages). What the user does once the
+        // file arrived is kept: a stroke, frame or text selection under way
+        // ends first, and a document changed meanwhile stays as it is.
+        if (current)
+          current = await s.finishSave(path, built.bytes, {
+            stamp,
+            beforeReplace: async () => {
+              await this.pointersReleased();
+              view.overlay.commitEditing();
+              await s.settled();
+            },
+          });
         else await window.api.file.write(path, built.bytes);
         return { warnings: built.warnings, size: built.bytes.length };
       });
       this.noteRecent(path);
-      if (current) {
+      if (current && this.tabs.some((tb) => tb.view === view)) {
         view.thumbs.clear();
         await view.viewer.rebuild();
         view.thumbGrid.render();
@@ -920,8 +932,49 @@ export class App {
 
   // ------------------------------------------------------------------ global events
 
+  /**
+   * Resolves once no mouse button, finger or pen is pressed (at once when
+   * none is). Pages drawn anew while a press is under way lose what it was
+   * doing: a stroke, a frame, a text selection. A release that never comes
+   * (the window left while pressing) is given up on when the window loses
+   * the focus, or after 10 s.
+   */
+  pointersReleased() {
+    if (!this.pressed || !this.pressed.size) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.releaseWaiters.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        this.pressed.clear();
+        done();
+      }, 10000);
+      this.releaseWaiters.add(done);
+    });
+  }
+
+  trackPointers() {
+    this.pressed = new Set();
+    this.releaseWaiters = new Set();
+    const up = (e) => {
+      if (!this.pressed.delete(e.pointerId) || this.pressed.size) return;
+      // After the handlers of the release (a stroke is stored on pointerup).
+      setTimeout(() => [...this.releaseWaiters].forEach((w) => w()), 0);
+    };
+    window.addEventListener('pointerdown', (e) => this.pressed.add(e.pointerId), true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('blur', () => {
+      this.pressed.clear();
+      [...this.releaseWaiters].forEach((w) => w());
+    });
+  }
+
   bindGlobal() {
-    this.dropOverlay = h('div', { class: 'drop-overlay' }, h('div', { class: 'drop-overlay-card' }, icon('upload'), h('div', null, t('web.dropHere'))));
+    this.trackPointers();
+    this.dropOverlay =h('div', { class: 'drop-overlay' }, h('div', { class: 'drop-overlay-card' }, icon('upload'), h('div', null, t('web.dropHere'))));
     document.body.appendChild(this.dropOverlay);
     document.addEventListener('keydown', (e) => this.onKey(e));
     document.addEventListener('dragover', (e) => {

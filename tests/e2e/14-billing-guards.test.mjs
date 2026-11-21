@@ -266,6 +266,55 @@ test('what is edited while the pages are being charged is kept, not replaced by 
   }
 });
 
+test('a stroke drawn while the pages are charged and ended after the file arrived is kept', async () => {
+  // The file is handed over, then read back to continue on it: a hand that
+  // started drawing during the charge and lets go after the file arrived
+  // loses nothing.
+  const slow = await launchApp({ server });
+  try {
+    const { page, context } = slow;
+    await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+    await touchDoc(page);
+    await page.click('.ribbon-tab[data-rtab="comment"]');
+    await page.click('.rb-btn[data-cmd="ink"]');
+    const b = await page.locator(`${ACTIVE} .page`).first().boundingBox();
+    let charging;
+    const inFlight = new Promise((resolve) => (charging = resolve));
+    await context.route('**/api/usage/consume', async (route) => {
+      charging();
+      await new Promise((r) => setTimeout(r, 700));
+      await route.continue();
+    });
+    const before = downloadCount(slow, 'standard.pdf');
+    await page.keyboard.press('Control+s');
+    await Promise.race([inFlight, new Promise((_, reject) => setTimeout(() => reject(new Error('the download did not charge any page within 20 s')), 20000))]);
+    await page.mouse.move(b.x + 100, b.y + 450);
+    await page.mouse.down();
+    let arrived = false;
+    // Small steps like a hand, until a while after the file arrived.
+    for (let i = 1; i <= 400 && !arrived; i++) {
+      await page.mouse.move(b.x + 100 + (i % 80) * 3, b.y + 450 + (i % 2) * 8);
+      await page.waitForTimeout(10);
+      if (i % 10 === 0) arrived = downloadCount(slow, 'standard.pdf') > before;
+    }
+    assert.ok(arrived, 'the file arrived while drawing');
+    for (let i = 0; i < 30; i++) {
+      await page.mouse.move(b.x + 200 + i * 3, b.y + 500);
+      await page.waitForTimeout(10);
+    }
+    await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 15000 });
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => window.__app.activeDoc.session.state.pages[0].objects.map((o) => o.type)), ['ink']);
+    assert.equal(await page.evaluate(() => window.__app.activeDoc.session.dirty), true);
+    await page.waitForSelector('.toast.success:has-text("chưa nằm trong tệp này")');
+    await context.unroute('**/api/usage/consume');
+    assert.deepEqual(appErrors(slow.logs), []);
+  } finally {
+    await slow.close();
+  }
+});
+
 test('no errors were logged', () => {
   // Refused requests are expected while the server is unreachable or refuses
   // (the editor logs the refused download).
