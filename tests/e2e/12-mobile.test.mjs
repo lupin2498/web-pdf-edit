@@ -480,6 +480,9 @@ test('the handles of a selected line of text leave the text to the finger: any p
   // A double tap on the end of the text opens it for typing.
   await page.evaluate(() => window.__app.activeDoc.overlay.clearSelection());
   await page.waitForSelector(`${ACTIVE} .sel-box`, { state: 'detached', timeout: 5000 });
+  // (a pause first: the browser counts taps that follow each other within
+  // 300 ms, and the tap above must not be the first of this pair)
+  await page.waitForTimeout(600);
   await tap(b.x + b.width - 3, b.y + b.height / 2);
   await page.waitForTimeout(150);
   await tap(b.x + b.width - 3, b.y + b.height / 2);
@@ -490,6 +493,98 @@ test('the handles of a selected line of text leave the text to the finger: any p
     window.__app.undo();
     d.viewer.goToIndex(0);
   });
+});
+
+test('a signature is drawn with a finger on a pad that fits the phone, and the ink is under the finger', async () => {
+  const { page } = ctx;
+  const tapOn = async (selector) => {
+    const at = await page.evaluate((sel) => {
+      const el = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length);
+      el.scrollIntoView({ block: 'nearest', inline: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, selector);
+    await page.waitForTimeout(150);
+    const again = await page.evaluate((sel) => {
+      const r = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length).getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, selector);
+    await touch('touchStart', [[again.x, again.y]]);
+    await page.waitForTimeout(70);
+    await touch('touchEnd', []);
+    return at;
+  };
+  await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    d.setTool('select');
+    d.viewer.setZoomMode('page-width');
+    d.viewer.goToIndex(1);
+  });
+  await tapOn('.ribbon-tab[data-rtab="comment"]');
+  await page.waitForSelector('.rb-btn[data-cmd="signature"]', { timeout: 5000 });
+  await tapOn('.rb-btn[data-cmd="signature"]');
+  await page.waitForSelector('.menu .menu-item', { timeout: 5000 });
+  await tapOn('.menu .menu-item:last-child');
+  await page.waitForSelector('.modal .sig-pad', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('.modal').getAnimations().every((a) => a.playState === 'finished'));
+  // The pad is inside the dialog (it used to be 520 px wide whatever the screen, cut off at the right).
+  const pad = await page.evaluate(() => {
+    const r = document.querySelector('.modal .sig-pad').getBoundingClientRect();
+    const m = document.querySelector('.modal').getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height, right: r.right, modalRight: m.right };
+  });
+  assert.ok(pad.right <= pad.modalRight - 8, `the pad ends inside the dialog: ${JSON.stringify(pad)}`);
+  // One stroke from 20 % to 80 % of its width, half way down.
+  const y = pad.top + pad.height / 2;
+  const from = pad.left + pad.width * 0.2;
+  const to = pad.left + pad.width * 0.8;
+  await touch('touchStart', [[from, y]]);
+  await page.waitForTimeout(50);
+  for (let i = 1; i <= 12; i++) {
+    await touch('touchMove', [[from + ((to - from) * i) / 12, y]]);
+    await page.waitForTimeout(12);
+  }
+  await touch('touchEnd', []);
+  const ink = await page.evaluate(() => {
+    const c = document.querySelector('.modal .sig-pad');
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let minX = Infinity;
+    let maxX = -1;
+    let sumY = 0;
+    let n = 0;
+    for (let yy = 0; yy < c.height; yy += 2) {
+      for (let xx = 0; xx < c.width; xx += 2) {
+        if (d[(yy * c.width + xx) * 4 + 3] > 40) {
+          minX = Math.min(minX, xx);
+          maxX = Math.max(maxX, xx);
+          sumY += yy;
+          n += 1;
+        }
+      }
+    }
+    const r = c.getBoundingClientRect();
+    return n ? { from: r.left + (minX * r.width) / c.width, to: r.left + (maxX * r.width) / c.width, y: r.top + ((sumY / n) * r.height) / c.height } : null;
+  });
+  assert.ok(ink && Math.abs(ink.from - from) <= 4 && Math.abs(ink.to - to) <= 4 && Math.abs(ink.y - y) <= 4, `the ink is where the finger went: ${JSON.stringify({ ink, from, to, y })}`);
+  // Confirmed and put on the page with one more tap.
+  // (a hand needs a moment to get from the pad to the button; a touch that
+  // follows a fast stroke within a quarter of a second is not a tap for the browser)
+  await page.waitForTimeout(600);
+  await tapOn('.modal .btn.primary');
+  await page.waitForSelector('.modal', { state: 'detached', timeout: 10000 });
+  await page.waitForFunction(() => window.__app.activeDoc.tools.tool === 'signature', null, { timeout: 5000 });
+  const second = await page.locator(`${ACTIVE} .page >> nth=1`).boundingBox();
+  await touch('touchStart', [[second.x + second.width / 2, Math.max(second.y, 180) + 120]]);
+  await page.waitForTimeout(70);
+  await touch('touchEnd', []);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages.some((p) => p.objects.some((o) => o.type === 'signature')), null, { timeout: 5000 });
+  await page.evaluate(() => {
+    window.__app.undo();
+    const d = window.__app.activeDoc;
+    d.setTool('select');
+    d.viewer.goToIndex(0);
+  });
+  await tapOn('.ribbon-tab[data-rtab="home"]');
 });
 
 test('no errors were logged', () => {

@@ -97,7 +97,12 @@ function trimCanvas(canvas) {
 async function createSignature(doc) {
   const W = 520;
   const H = 180;
-  const pad = h('canvas', { class: 'sig-pad', width: W * 2, height: H * 2, style: { width: `${W}px`, height: `${H}px` } });
+  // (as wide as the dialog allows: on a phone the pad is narrower than its 520 px, and what is drawn is scaled to it)
+  const pad = h('canvas', { class: 'sig-pad', width: W * 2, height: H * 2, style: { width: `${W}px`, maxWidth: '100%', height: 'auto' } });
+  const padPoint = (e) => {
+    const r = pad.getBoundingClientRect();
+    return [((e.clientX - r.left) * W) / r.width, ((e.clientY - r.top) * H) / r.height];
+  };
   const ctx = pad.getContext('2d');
   ctx.scale(2, 2);
   ctx.lineCap = 'round';
@@ -110,13 +115,11 @@ async function createSignature(doc) {
   pad.addEventListener('pointerdown', (e) => {
     drawing = true;
     pad.setPointerCapture(e.pointerId);
-    const r = pad.getBoundingClientRect();
-    last = [e.clientX - r.left, e.clientY - r.top];
+    last = padPoint(e);
   });
   pad.addEventListener('pointermove', (e) => {
     if (!drawing) return;
-    const r = pad.getBoundingClientRect();
-    const p = [e.clientX - r.left, e.clientY - r.top];
+    const p = padPoint(e);
     ctx.strokeStyle = color;
     ctx.lineWidth = width * (e.pressure && e.pointerType === 'pen' ? 0.5 + e.pressure : 1);
     ctx.beginPath();
@@ -127,6 +130,7 @@ async function createSignature(doc) {
     hasInk = true;
   });
   pad.addEventListener('pointerup', () => (drawing = false));
+  pad.addEventListener('pointercancel', () => (drawing = false));
   const colorInput = h('input', { type: 'color', value: color });
   colorInput.addEventListener('input', () => (color = colorInput.value));
   const widthInput = h('input', { type: 'range', min: 1, max: 6, step: 0.2, value: width });
