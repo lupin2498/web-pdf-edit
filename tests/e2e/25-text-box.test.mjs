@@ -165,3 +165,36 @@ test('characters that no font of the app can draw are named when the text is sto
   assert.doesNotMatch(notice, /\bs o\b|1 2/, 'and only those');
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+test('an open text box stays on its place on the page when the zoom changes', async () => {
+  const { page } = ctx;
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((el) => el.remove()));
+  await typeOnPage(page, 'Dieu 9', 220, 160);
+  // Where the box is on the page (in parts of the page), its font, the zoom.
+  const where = () =>
+    page.evaluate((sel) => {
+      const d = window.__app.activeDoc;
+      const e = d.overlay.editing.el.getBoundingClientRect();
+      const p = d.overlay.editing.el.closest('.page').getBoundingClientRect();
+      return { x: (e.left - p.left) / p.width, y: (e.top - p.top) / p.height, font: parseFloat(d.overlay.editing.el.style.fontSize), zoom: d.viewer.scale, text: d.overlay.editing.el.innerText };
+    }, ACTIVE);
+  const before = await where();
+  // Ctrl + wheel over the page zooms in (a pinch on a phone does the same).
+  const box = await page.locator(`${ACTIVE} .page`).first().boundingBox();
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -240);
+  await page.keyboard.up('Control');
+  await page.waitForFunction((z) => window.__app.activeDoc.viewer.scale > z * 1.2, before.zoom, { timeout: 5000 });
+  await page.waitForTimeout(500);
+  const after = await where();
+  assert.ok(Math.abs(after.x - before.x) < 0.01 && Math.abs(after.y - before.y) < 0.01, `the box is where it was on the page: ${JSON.stringify({ before, after })}`);
+  assert.ok(Math.abs(after.font / before.font - after.zoom / before.zoom) < 0.02, `its text grew with the page: ${JSON.stringify({ before, after })}`);
+  // Typing goes on, and all of it is stored.
+  assert.equal(await page.evaluate(() => document.activeElement.isContentEditable), true);
+  await page.keyboard.type(' bis');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.text === 'Dieu 9 bis'), null, { timeout: 5000 });
+  await page.evaluate(() => window.__app.activeDoc.viewer.setZoomMode('page-width'));
+  assert.deepEqual(appErrors(ctx.logs), []);
+});

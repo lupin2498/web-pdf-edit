@@ -116,6 +116,10 @@ export class Overlay {
     if (editor && !keepEditor) layer.appendChild(editor);
     if (!pv.geometry) return;
     const vp = pv.getViewport();
+    if (keepEditor) {
+      const edited = (entry.objects || []).find((o) => o.id === this.editing.id);
+      if (edited) this.placeEditor(pv, edited, keepEditor);
+    }
     const token = (pv.overlayToken = (pv.overlayToken || 0) + 1);
     // Existing annotations from the source page (selectable for move/delete).
     if (entry.src && this.docView.annotationsSelectable()) {
@@ -646,15 +650,43 @@ export class Overlay {
 
   // ------------------------------------------------------------------ text editing
 
-  startEditing(pv, obj, clickEvent = null) {
-    if (this.editing) this.commitEditing();
+  /**
+   * Puts the open text box where its object is on the page as it is shown
+   * now. Called again whenever the page is drawn anew: the zoom may change
+   * while the box is open (a pinch, Ctrl + wheel, the phone turned), and
+   * the box used to stay at its old place and size on the screen while the
+   * page grew or shrank under it.
+   */
+  placeEditor(pv, obj, editor) {
     const s = this.scale();
     const vp = pv.getViewport();
     const f = frameForRect(obj.rect, obj.rot || 0);
     const vr = viewRect(vp, obj.rect);
-    const viewRot = pv.geometry.rotation;
-    const disp = (((viewRot - (obj.rot || 0)) % 360) + 360) % 360;
+    const disp = (((pv.geometry.rotation - (obj.rot || 0)) % 360) + 360) % 360;
     const padding = (obj.type === 'freetext' ? obj.padding ?? 4 : 0) * s;
+    Object.assign(editor.style, {
+      left: `${vr.left + vr.width / 2}px`,
+      top: `${vr.top + vr.height / 2}px`,
+      width: obj.wrap === false ? 'auto' : `${f.width * s}px`,
+      minWidth: `${Math.max(20, obj.wrap === false ? 20 : f.width * s)}px`,
+      minHeight: `${f.height * s}px`,
+      fontSize: `${(obj.size || 12) * s}px`,
+      padding: `${padding}px`,
+      transformOrigin: '',
+      transform: `translate(-50%, -50%) rotate(${disp}deg)`,
+    });
+    if (obj.wrap === false) {
+      // Anchor at the top-left corner for auto-width text.
+      const tl = vp.convertToViewportPoint(...localToUser(f, 0, 0));
+      editor.style.left = `${tl[0]}px`;
+      editor.style.top = `${tl[1]}px`;
+      editor.style.transformOrigin = '0 0';
+      editor.style.transform = `rotate(${disp}deg)`;
+    }
+  }
+
+  startEditing(pv, obj, clickEvent = null) {
+    if (this.editing) this.commitEditing();
     const editor = h('div', {
       class: 'text-editor',
       contenteditable: 'plaintext-only',
@@ -669,33 +701,17 @@ export class Overlay {
       if (shaper.synthBold) editor.style.fontWeight = '700';
       if (shaper.synthItalic) editor.style.fontStyle = 'italic';
     });
-    const size = (obj.size || 12) * s;
     const lineHeight = obj.lineHeight || 1.2;
     Object.assign(editor.style, {
-      left: `${vr.left + vr.width / 2}px`,
-      top: `${vr.top + vr.height / 2}px`,
-      width: obj.wrap === false ? 'auto' : `${f.width * s}px`,
-      minWidth: `${Math.max(20, obj.wrap === false ? 20 : f.width * s)}px`,
-      minHeight: `${f.height * s}px`,
-      fontSize: `${size}px`,
       lineHeight: `${lineHeight}`,
       color: cssColor(obj.color || [0, 0, 0]),
       textAlign: obj.align || 'left',
-      padding: `${padding}px`,
-      transform: `translate(-50%, -50%) rotate(${disp}deg)`,
       textDecoration: [obj.underline ? 'underline' : '', obj.strike ? 'line-through' : ''].join(' ').trim() || 'none',
       whiteSpace: obj.wrap === false ? 'pre' : 'pre-wrap',
       background: obj.type === 'freetext' && obj.fill ? cssColor(obj.fill) : obj.fromBlock ? '#ffffff' : 'rgba(255,255,255,0.0)',
       zIndex: 7,
     });
-    if (obj.wrap === false) {
-      // Anchor at the top-left corner for auto-width text.
-      const tl = vp.convertToViewportPoint(...localToUser(f, 0, 0));
-      editor.style.left = `${tl[0]}px`;
-      editor.style.top = `${tl[1]}px`;
-      editor.style.transformOrigin = '0 0';
-      editor.style.transform = `rotate(${disp}deg)`;
-    }
+    this.placeEditor(pv, obj, editor);
     editor.textContent = obj.text || '';
     this.editing = { id: obj.id, el: editor, pageUid: pv.entry.uid, original: obj.text || '' };
     this.hidden.add(obj.id);
