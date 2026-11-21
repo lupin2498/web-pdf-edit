@@ -286,12 +286,30 @@ export class Overlay {
         }
       }
       el.appendChild(svg);
+    }).catch(() => {
+      // (no font without a connection: the mark is drawn once the font comes)
     });
     return el;
   }
 
   async renderTextInto(box, obj, frame, s) {
-    const shaper = await getShaper(obj.font || {}, obj.text || '');
+    let shaper;
+    try {
+      shaper = await getShaper(obj.font || {}, obj.text || '');
+    } catch {
+      // The font could not be fetched (no connection): the text is shown in
+      // a font of the browser meanwhile, so that nothing seems lost.
+      const size = obj.size || 12;
+      const svg = svgEl('svg', { class: 'text-svg', width: frame.width * s, height: frame.height * s, viewBox: `0 0 ${frame.width} ${frame.height}`, style: 'overflow:visible;pointer-events:none' });
+      (obj.text || '').split('\n').forEach((line, i) => {
+        const el = svgEl('text', { x: 0, y: size * ((obj.lineHeight || 1.2) * i + 1), 'font-family': 'sans-serif', 'font-size': size, fill: cssColor(obj.color || [0, 0, 0]) });
+        el.setAttribute('xml:space', 'preserve');
+        el.textContent = line;
+        svg.appendChild(el);
+      });
+      box.appendChild(svg);
+      return;
+    }
     const padding = obj.type === 'freetext' ? obj.padding ?? 4 : 0;
     const size = obj.size || 12;
     const layout = layoutTextBox({
@@ -700,6 +718,9 @@ export class Overlay {
       editor.style.fontFamily = [`"${name}"`, ...fallbackNames, 'sans-serif'].join(', ');
       if (shaper.synthBold) editor.style.fontWeight = '700';
       if (shaper.synthItalic) editor.style.fontStyle = 'italic';
+    }).catch(() => {
+      // (no font without a connection: the box types in a font of the browser)
+      editor.style.fontFamily = 'sans-serif';
     });
     const lineHeight = obj.lineHeight || 1.2;
     Object.assign(editor.style, {
@@ -765,7 +786,7 @@ export class Overlay {
       editor.style.fontFamily = [`"${cssNameFor(shaper.descriptor)}"`, ...shaper.faces.slice(1).map((fc) => `"${cssNameFor(fc.descriptor)}"`), 'sans-serif'].join(', ');
       editor.style.fontWeight = shaper.synthBold ? '700' : '400';
       editor.style.fontStyle = shaper.synthItalic ? 'italic' : 'normal';
-    });
+    }).catch(() => {});
     // The text box stays open while its properties are changed, but the
     // button that was pressed is redrawn with the panel and the focus would
     // be nowhere: what is typed next would be lost. Typing goes on in the

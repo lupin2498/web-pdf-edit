@@ -292,6 +292,7 @@ export default {
   'outline.titlePrompt': 'Tiêu đề dấu trang',
   'outline.untitled': '(không tên)',
   'page.cannotDeleteAll': 'Không thể xóa tất cả các trang.',
+  'text.fontUnavailable': 'Không tải được phông chữ (kiểm tra kết nối mạng). Chữ vừa gõ vẫn được giữ; khi có mạng lại, chữ sẽ hiện bằng đúng phông và tải xuống được.',
   'text.uncovered': 'Các ký tự {chars} không có trong phông chữ của ứng dụng nên sẽ không hiện trong tệp tải xuống. Hãy viết bằng chữ Latin, hoặc chèn phần chữ đó dưới dạng ảnh.',
   'page.delete': 'Xóa trang',
   'page.deleteConfirm': 'Xóa {n} trang đã chọn?',

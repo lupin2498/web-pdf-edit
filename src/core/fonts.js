@@ -201,7 +201,14 @@ export class FontRegistry {
     if (this.bytesCache.has(descriptor.id)) return this.bytesCache.get(descriptor.id);
     if (this.pending.has(descriptor.id)) return this.pending.get(descriptor.id);
     const p = (async () => {
-      let bytes = await this.loader(descriptor);
+      let bytes;
+      try {
+        bytes = await this.loader(descriptor);
+      } catch (e) {
+        // (no connection: the next use tries again, the failure is not kept)
+        this.pending.delete(descriptor.id);
+        throw e;
+      }
       if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
       if (bytes[0] === 0x74 && bytes[1] === 0x74 && bytes[2] === 0x63 && bytes[3] === 0x66) {
         bytes = extractFromCollection(bytes, descriptor.index || 0);

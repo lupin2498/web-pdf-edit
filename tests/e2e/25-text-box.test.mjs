@@ -233,3 +233,30 @@ test('Enter and Escape that accept or drop a word of an input method are not com
   await cdp.detach();
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+test('text typed while the fonts cannot be fetched is kept, said, and downloaded once the connection is back', async () => {
+  // The fonts are fetched at the first text of a visit. Without a connection
+  // at that moment (a phone in a tunnel) the text vanished when the box was
+  // closed, with errors on the page, and no text box worked any more in
+  // that visit even once the connection was back.
+  const off = await launchApp({ env: { FREE_PAGES: '100' } });
+  try {
+    const { page, context } = off;
+    await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+    const refuse = (route) => route.abort();
+    await context.route('**/assets/fonts/**', refuse);
+    await typeOnPage(page, 'Hợp đồng số 7', 200, 300);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.toast.error:has-text("Không tải được phông chữ")', { timeout: 5000 });
+    assert.deepEqual(await page.evaluate(() => window.__app.activeDoc.session.state.pages[0].objects.map((o) => o.text)), ['Hợp đồng số 7']);
+    assert.match(await page.textContent(`${ACTIVE} .page .text-svg`), /Hợp đồng số 7/);
+    // The connection is back: the font is fetched again, the file has the text.
+    await context.unroute('**/assets/fonts/**', refuse);
+    const had = downloadCount(off, 'standard.pdf');
+    await page.keyboard.press('Control+s');
+    assert.match(textOf(await waitNewDownload(off, 'standard.pdf', had)), /Hợp đồng số 7/);
+    assert.deepEqual(appErrors(off.logs).filter((l) => !/ERR_FAILED/.test(l)), []);
+  } finally {
+    await off.close();
+  }
+});

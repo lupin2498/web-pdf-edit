@@ -491,7 +491,17 @@ export class DocView {
       this.overlay.refreshPages([pageUid]);
       return;
     }
-    const rect = await this.fitTextRect(obj, text);
+    let rect;
+    try {
+      rect = await this.fitTextRect(obj, text);
+    } catch (e) {
+      // The font could not be fetched (no connection): the text is kept in
+      // the box as it is, and measured again when the font comes.
+      console.warn('text stored without its font', e);
+      this.session.updateObject(id, { text }, 'editText', { merge: pristine });
+      toast(t('text.fontUnavailable'), { type: 'error', timeout: 12000 });
+      return;
+    }
     this.session.updateObject(id, { text, rect }, 'editText', { merge: pristine });
     // Characters none of the fonts of the app can draw look right on the
     // screen (the browser fills in with a font of the computer) but would be
