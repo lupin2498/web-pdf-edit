@@ -258,6 +258,49 @@ test('a tap on a ribbon button that is cut by the edge of the screen does not mo
   }, was);
 });
 
+test('a finger moves an object that is selected, and the page does not scroll away under it', async () => {
+  const { page } = ctx;
+  // A filled rectangle on the first page (put there directly; drawing with a
+  // finger is not what is tried here), and the select tool.
+  await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    d.setTool('select');
+    document.querySelector('.doc-view:not(.hidden) .viewer').scrollTop = 0;
+    d.session.addObject(d.session.state.pages[0].uid, { type: 'rect', rect: [150, 300, 400, 520], stroke: [0.9, 0.1, 0.1], fill: [1, 1, 0.6], width: 2, opacity: 1 });
+  });
+  // Where it is on the screen (measured there: the page may be turned).
+  const where = () =>
+    page.evaluate((sel) => {
+      const el = [...document.querySelectorAll(`${sel} .page .obj.rect-obj`)].at(-1);
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(document.querySelector(`${sel} .viewer`).scrollTop) };
+    }, ACTIVE);
+  await page.waitForSelector(`${ACTIVE} .page .obj.rect-obj`, { timeout: 5000 });
+  const before = await where();
+  // A tap selects it; then the finger goes down on it again and drags.
+  await touch('touchStart', [[before.x, before.y]]);
+  await page.waitForTimeout(70);
+  await touch('touchEnd', []);
+  await page.waitForSelector(`${ACTIVE} .sel-box .move-area`, { timeout: 5000 });
+  await touch('touchStart', [[before.x, before.y]]);
+  await page.waitForTimeout(80);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', [[before.x + 5 * i, before.y + 4 * i]]);
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(60);
+  await touch('touchEnd', []);
+  await page.waitForTimeout(400);
+  const after = await where();
+  assert.ok(Math.abs(after.x - before.x - 50) <= 4 && Math.abs(after.y - before.y - 40) <= 4, `the rectangle went with the finger (50 px right, 40 px down): ${JSON.stringify({ before, after })}`);
+  assert.deepEqual([after.w, after.h], [before.w, before.h], 'its size is kept');
+  assert.equal(after.top, before.top, 'the page did not scroll');
+  // (one step to undo for the move, one for the rectangle itself)
+  await page.evaluate(() => window.__app.undo());
+  await page.evaluate(() => window.__app.undo());
+  assert.equal(await page.locator(`${ACTIVE} .page .obj.rect-obj`).count(), 0);
+});
+
 test('no errors were logged', () => {
   assert.deepEqual(appErrors(ctx.logs), []);
 });

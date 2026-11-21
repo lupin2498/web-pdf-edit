@@ -515,8 +515,17 @@ export class Overlay {
     if (this.docView.isReadOnly()) return;
     e.preventDefault();
     e.stopPropagation();
-    const target = e.currentTarget;
-    target.setPointerCapture(e.pointerId);
+    // The pointer is held by the layer of the page, not by the box that was
+    // pressed: the page is drawn anew at every step of a drag, the box goes
+    // with the old drawing, and the browser lets go of a pointer captured by
+    // an element that left the page - nothing moved after the first step.
+    const holder = pv.objectsLayer;
+    const pointer = e.pointerId;
+    try {
+      holder.setPointerCapture(pointer);
+    } catch {
+      /* the pointer is gone already */
+    }
     const vp = pv.getViewport();
     const startPdf = vp.convertToPdfPoint(...this.localPoint(pv, e));
     const vb = viewRect(vp, bounds);
@@ -525,6 +534,10 @@ export class Overlay {
     let patch = null;
     let annotDelta = null;
     const onMove = (ev) => {
+      if (ev.pointerId !== pointer) return;
+      // (a mouse that comes back with no button down was released where the
+      // page could not see it: the drag ends here)
+      if (ev.pointerType === 'mouse' && ev.buttons === 0) return onUp(ev);
       const cur = this.localPoint(pv, ev);
       if (!moved && Math.hypot(cur[0] - startView[0], cur[1] - startView[1]) < 2) return;
       moved = true;
@@ -587,11 +600,12 @@ export class Overlay {
       this.renderPage(pv);
     };
     const onUp = (ev) => {
-      target.removeEventListener('pointermove', onMove);
-      target.removeEventListener('pointerup', onUp);
-      target.removeEventListener('pointercancel', onUp);
+      if (ev.pointerId !== pointer) return;
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
       try {
-        target.releasePointerCapture(ev.pointerId);
+        holder.releasePointerCapture(pointer);
       } catch {
         /* ignore */
       }
@@ -605,9 +619,9 @@ export class Overlay {
         this.docView.moveExistingAnnotation(pv.entry.uid, annot, annotDelta[0], annotDelta[1]);
       }
     };
-    target.addEventListener('pointermove', onMove);
-    target.addEventListener('pointerup', onUp);
-    target.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
   }
 
   previewAnnotMove(pv, annot, dx, dy) {

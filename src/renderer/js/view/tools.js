@@ -110,8 +110,19 @@ export class ToolController {
     if (objEl && !DRAW_TOOLS.has(this.tool) && this.tool !== 'edit') {
       if (objEl.dataset.id) {
         overlay.select(pv.entry.uid, objEl.dataset.id, 'object');
-        // Allow immediate drag after selecting.
+        // Allow immediate drag after selecting - when the press is still on
+        // by then: a quick click or a tap is over before the next frame, and
+        // a drag started after the release would never be ended.
+        let released = false;
+        const onRelease = (ev) => {
+          if (ev.pointerId === e.pointerId) released = true;
+        };
+        window.addEventListener('pointerup', onRelease, true);
+        window.addEventListener('pointercancel', onRelease, true);
         requestAnimationFrame(() => {
+          window.removeEventListener('pointerup', onRelease, true);
+          window.removeEventListener('pointercancel', onRelease, true);
+          if (released) return;
           const move = pv.objectsLayer.querySelector('.sel-box .move-area');
           if (move && e.isPrimary) {
             const ev = new PointerEvent('pointerdown', e);
