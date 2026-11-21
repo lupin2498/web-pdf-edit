@@ -1,6 +1,6 @@
 # Báo cáo kiểm thử
 
-Đợt mới nhất: 20/11/2026 (đợt 2 trước khi chạy thật có thu tiền) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
+Đợt mới nhất: 20–21/11/2026 (đợt 2 trước khi chạy thật có thu tiền) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
 Các đợt trước: 19/11/2026 (đợt 1) và 12/11/2026, ở phần sau của báo cáo.
 
 ```bash
@@ -14,14 +14,14 @@ Mục tiêu: trước khi chủ dự án (người chưa từng vận hành web)
 
 ### Kết quả
 
-| Bộ test | Số test | Trên máy (20/11) | Trên CI |
+| Bộ test | Số test | Trên máy (21/11) | Trên CI |
 |---|---|---|---|
 | Unit (`tests/unit`) | 64 (+8) | ✅ 64/64 | ✅ |
-| API máy chủ (`tests/server`), gồm test khởi động máy chủ thật theo README | 182 (+48) | ✅ 182/182 | ✅ 182/182 |
-| Giao diện end-to-end (`tests/e2e`; 206 trên Chromium, 5 trên WebKit) | 211 (+63) | ✅ 211/211 (5 phút 21 giây) | ✅ 210 đạt, 1 bỏ qua (test sửa tài liệu LibreOffice: runner không có `soffice`; tại máy có và đạt) |
+| API máy chủ (`tests/server`), gồm test khởi động máy chủ thật theo README | 183 (+49) | ✅ 183/183 | ✅ 183/183 |
+| Giao diện end-to-end (`tests/e2e`; 226 trên Chromium, 5 trên WebKit) | 231 (+83) | ✅ 231/231 (5 phút 54 giây) | ✅ (như các lượt trước, 1 bỏ qua: test sửa tài liệu LibreOffice, runner không có `soffice`; tại máy có và đạt) |
 | Image Docker: build, chạy thử, và chạy đúng như README với `--env-file` chép từ `.env.example` | — | chỉ dựng được tầng runtime (bước `npm ci` trong `docker build` không qua được proxy của máy thử) | ✅ |
 
-CI của nhánh: https://github.com/lupin2498/web-pdf-edit/actions?query=branch%3Accr-fb72b1a3-sbp81b (mỗi lần push một lượt). Số ở bảng trên là của commit `c7a3936`: lượt chạy đầy đủ tại máy lúc 00:48 UTC ngày 21/11, và lượt CI #61 https://github.com/lupin2498/web-pdf-edit/actions/runs/44828857548 (xanh; 5 test WebKit có chạy trên CI). Trong đợt 2 có 5 lượt CI đỏ, đều đã xử lý: #41–#43 (đầu trang quản trị tràn 1 px với phông chữ của runner, sửa ở 50dc979) và #47–#48 (tên gói apt của WebKit trên runner, T5); các lượt #49–#61 đều xanh.
+CI của nhánh: https://github.com/lupin2498/web-pdf-edit/actions?query=branch%3Accr-fb72b1a3-sbp81b (mỗi lần push một lượt). Số ở bảng trên là của commit `fe0412f` (commit mã cuối cùng của đợt 2): lượt chạy đầy đủ tại máy lúc 03:21 UTC ngày 21/11, và lượt CI #76 https://github.com/lupin2498/web-pdf-edit/actions/runs/44860090800 (5 test WebKit có chạy trên CI). Các commit sau đó chỉ đổi tài liệu và sổ tay; lượt CI của commit cuối nêu trong bản tóm tắt bàn giao. Trong đợt 2 có 5 lượt CI đỏ, đều đã xử lý: #41–#43 (đầu trang quản trị tràn 1 px với phông chữ của runner, sửa ở 50dc979) và #47–#48 (tên gói apt của WebKit trên runner, T5); các lượt #49–#75 đều xanh (#76 xem bản tóm tắt bàn giao).
 
 ### Cách làm
 
@@ -94,6 +94,8 @@ Mức độ: Nghiêm trọng, Cao, Trung bình, Thấp. Cột cuối là commit 
 | N41 | Trung bình | Dùng "Che trắng" để giấu số điện thoại, số tài khoản… rồi gửi tệp: chữ bên dưới vẫn nằm trong tệp, ai nhận cũng tìm và sao chép được, mà giao diện không nói gì | Che trắng chỉ vẽ một ô trắng (đúng chức năng), nhưng người dùng thường tưởng là xóa | Lần đầu một ô che trắng phủ lên chữ trong một tài liệu, hiện thông báo: chữ vẫn còn trong tệp, muốn xóa hẳn thì dùng Bảo vệ → Đánh dấu biên tập → Áp dụng biên tập. Không đổi chức năng che trắng | `e2e/28-more-tools` (ô trên vùng trống: không báo; trên dòng chữ: báo một lần; tệp tải về vẫn có chữ đó; biên tập thì chữ mất khỏi tệp) | 663a0ba |
 | N42 | Thấp | Tải xuống trên mạng chậm, trong lúc chờ máy chủ trừ trang thì vẽ tay (hoặc kéo khung, bôi chọn chữ) và nhả sau khi tệp đã về: nét vẽ biến mất lặng lẽ, không có trong tệp lẫn trên màn hình. Tài liệu càng nhiều trang khoảng này càng dài (đọc lại tệp 1.500 trang mất khoảng 0,5 giây) | Sau khi giao tệp, trình chỉnh sửa đọc lại tệp vừa dựng rồi thay toàn bộ trạng thái mà không kiểm tài liệu có đổi trong lúc đọc hay không (quy tắc `changeStamp()` của N2 chỉ được kiểm trước khi giao tệp) | Trước khi thay trạng thái: chờ mọi nút chuột/ngón tay/bút được nhả, ghi nốt ô chữ đang mở, rồi so `changeStamp()`; đã đổi thì giữ trạng thái mới (như N2: báo thay đổi sau cùng chưa nằm trong tệp) | `e2e/14` "a stroke drawn while the pages are charged and ended after the file arrived is kept" (đỏ trước khi sửa: không còn nét nào) | 6fc95df |
 | N43 | Thấp | Chuyển giữa các thẻ của ribbon (Trang chủ → Chỉnh sửa → Bảo vệ…): cả tài liệu nhảy xuống rồi lên 12–13 px. Đo vị trí rồi đổi công cụ là bôi/kéo trượt khỏi dòng chữ (lộ ra khi test biên tập chữ không đánh dấu được gì) | Ribbon cao theo nút cao nhất: "Đầu/chân trang" xuống hai dòng cộng mũi tên menu; cửa sổ hẹp hơn thì nút co lại và nhãn xuống ba dòng | Mọi nút cao bằng nút có nhãn hai dòng; nhãn tối đa hai dòng, nút có menu một dòng (nhãn đầy đủ ở chú thích) | `e2e/28-more-tools` "going from one tab of the ribbon to another…" (mọi thẻ, tiếng Việt và tiếng Anh, 1400/1100/900/700 px; đỏ trước khi sửa: 123 so với 111 px) | 400ac5e |
+| N44 | Thấp | Gõ bằng bộ gõ có "soạn chữ" (Telex của macOS, bàn phím Trung/Nhật/Hàn): Enter dùng để chốt từ cuối trong ô "Tải xuống với tên khác" tải tệp đi ngay (và trừ trang); Escape để bỏ từ đang soạn đóng luôn ô chữ trên trang hay ghi chú | Phím được xử lý như lệnh cả khi bộ gõ đang soạn chữ (`isComposing`) | Phím trong lúc soạn chữ để lại cho bộ gõ: hộp thoại, ô chữ, ghi chú, ô tìm kiếm (`composing()`) | `e2e/25-text-box` "Enter and Escape that accept or drop a word of an input method…" (soạn chữ qua CDP `Input.imeSetComposition`; đỏ khi bỏ phép kiểm) | a0f7703 |
+| N45 | Cao | Mất mạng đúng lúc gõ dòng chữ đầu tiên của lượt truy cập (điện thoại qua hầm, mạng chập chờn): đóng ô chữ là chữ vừa gõ biến mất, không có thông báo nào; từ đó không ô chữ nào dùng được nữa trong lượt truy cập đó dù mạng đã có lại | Phông chữ được tải lần đầu khi cần; đo chữ lỗi thì bỏ luôn việc ghi chữ, và lần tải lỗi được giữ lại như kết quả cuối cùng | Chữ được ghi đúng như đã gõ, tạm hiện bằng phông của trình duyệt, kèm thông báo không tải được phông và chữ vẫn được giữ; lần tải lỗi không được giữ, lần sau tải lại | `e2e/25-text-box` "text typed while the fonts cannot be fetched…" (đỏ trước khi sửa) | fe0412f |
 
 #### c) Lỗi do chính đợt 2 gây ra, tự bắt và sửa trong đợt
 
@@ -121,6 +123,7 @@ Bài học được ghi vào sổ tay: mã dọn dẹp chạy sau một `await` 
 | Phía | Số đột biến | Kết quả |
 |---|---|---|
 | Máy chủ: đảo điều kiện ở các chốt trừ trang, khớp số tiền, khớp đơn, chữ ký webhook, giới hạn tần suất, quyền quản trị | 53 + 15 | Mọi đột biến đều làm ít nhất một test đỏ hoặc là tương đương; các test còn thiếu được thêm trong d1472a1 |
+| Trình duyệt, các chốt tương tác mới của đợt 2 (phiên tiếp nối): `holdRedraws`, `secondClick`, chặn bấm nền hộp thoại, `settled`, `refocus(still)`, `keepFocus` của hộp thoại mua, `pointersReleased`, `changeStamp` khi đọc lại tệp và khi giao tệp, `keepPlainKeys`, phím tắt tệp trong ô chữ, thông báo che trắng | 12 | 9 đỏ; 2 tương đương (`changeStamp` khi giao tệp nay được kiểm lại lúc đọc lại tệp; `keepPlainKeys` trùng với phép kiểm "đang ở ô nhập" của `onKey`); 1 sống sót: phần "không cuộn" của việc trả focus cho dải nút (N32) — Chromium không cuộn nút đã hiện, chỉ lệch vài điểm ảnh với nút bị cắt ở mép, không thêm test |
 | Trình duyệt: bỏ `ticket.commit()` ở từng đường xuất (tải xuống, tải với tên khác, ảnh, văn bản, Word, HTML, in, nén, trích một tệp, trích tệp riêng, tách), coi tài liệu mới là chưa đổi, khóa trang theo trang gốc, bỏ kiểm mất mạng… | 26 | 16 đỏ sẵn bởi e2e, 2 đỏ bởi unit `billing-client`; **7 sống sót** (Word, nén, hai kiểu trích trang, ảnh→PDF không coi là mới, làm phẳng không đánh dấu đã sửa, tải miễn phí đánh dấu mọi trang đã trả) ⇒ `e2e/21-export-gates` (6 test) làm đỏ cả 7; 1 tương đương |
 
 `e2e/21` chạy từng đường xuất trong lúc máy chủ từ chối mọi lệnh trừ: không tệp nào được tải, không lệnh in nào chạy, vùng in không nhận gì; rồi cho trừ: mỗi đường giao tệp và tính đúng số trang chưa trả.
@@ -133,6 +136,9 @@ Bài học được ghi vào sổ tay: mã dọn dẹp chạy sau một `await` 
 - **Hai ngôn ngữ** (C10): mọi khóa có ở cả hai, cùng tham số (`unit/locales`, 5 test).
 - **Tệp hỏng/lạ/lớn** (C4): 9 tệp không phải PDF bị từ chối có lý do; 25 tệp hỏng mà pdf.js còn đọc được (xref sai, rác trước đầu tệp, trang web dính sau cuối tệp, trang 200.000 inch, hộp trang lộn ngược, bộ lọc lạ, mảng lồng 200.000 tầng, ảnh khai 60.000 × 60.000 điểm…) mở, vẽ trên canvas không quá 4096 px, xoay và tải xuống được; 1.500 trang mở trong khoảng 1 giây và tải trong 1,5 giây; bản quét 112 MB chọn bằng hộp chọn tệp mở, sửa và tải về nguyên vẹn (thử tay tới 576 MB trên máy tính).
 - **Phóng to 200 %** (C10): không trang nào phải cuộn ngang; trình chỉnh sửa và hộp thoại mua vẫn dùng được (`e2e/16`, 2 test).
+- **Bấm nhanh nhiều nút khác nhau** (phiên tiếp nối): 60 cú nhấn 90 ms cách nhau 30 ms trên xoay trái/phải, hoàn tác, làm lại, thu phóng, công cụ, 5 hạt giống: góc xoay khớp mô hình từng cú bấm, hoàn tác hết về trạng thái đầu, không lỗi. Chuột phải/giữa không khởi động công cụ vẽ.
+- **Gõ tiếng Việt bằng bộ gõ soạn chữ** (Telex qua CDP, máy tính và điện thoại giả lập): ô chữ trên trang, ghi chú, ô tìm kiếm, tệp tải về đều đúng chữ.
+- **Bôi chọn chữ ngay sau khi tải xuống** (sau che trắng, vẽ hình, xoay trang): được, không cần chờ; lỗi lộ ra ở test là ribbon nhảy (N43).
 - **Nâng cấp** từ CSDL của bản `b64bd33`: số dư giữ nguyên, lệnh trừ gửi lại không bị tính hai lần, đơn đang chờ được thanh toán một lần.
 
 ### Phát hiện chưa sửa, và vì sao
@@ -154,6 +160,7 @@ Bài học được ghi vào sổ tay: mã dọn dẹp chạy sau một `await` 
 | U13 | Phóng to 400 % (320 × 256): không tràn, nhưng vùng tài liệu chỉ còn cao 63 px | Bố cục thanh công cụ cố định; cần chế độ thu gọn riêng |
 | U14 | Bấm rất nhanh qua hai thẻ ở trang quản trị: hai lượt vẽ chồng nhau, lượt về sau thắng | Chỉ ảnh hưởng hiển thị của quản trị viên, bấm "Làm mới" là hết |
 | U15 | Các đề xuất của đợt 1 vẫn chờ chủ dự án: giới hạn trang miễn phí theo IP mặc định 100/ngày; chuyển thiếu rồi bù không tự cộng dồn; tìm kiếm không dấu | Quyết định kinh doanh |
+| U17 | iOS Safari hỏi "Tải xuống?" trước khi lưu tệp; địa chỉ blob của tệp bị thu hồi sau 60 giây (`downloadBytes`), nên người để hộp hỏi đó quá một phút có thể nhận lỗi tải | Không có iPhone thật để biết Safari đọc blob lúc hỏi hay lúc bấm. Nếu thấy trên máy thật: giữ địa chỉ lâu hơn (đổi lại là giữ byte của tệp trong bộ nhớ lâu hơn) |
 | U16 | Chữ Hán, Nhật, Hàn… vẫn không xuất được ra tệp (nay có cảnh báo ngay khi gõ xong, xem N26) | Muốn xuất được phải đóng kèm thêm phông (mỗi bộ chữ CJK 10–20 MB) hoặc cho dùng phông trên máy người dùng: quyết định về dung lượng tải và giấy phép phông, để chủ dự án chọn |
 
 ### Chưa kiểm được ở môi trường này
@@ -215,13 +222,13 @@ Các khối lệnh đã diễn tập nằm trong README, mục "Máy chủ Linux
 | `e2e/22-odd-files` (12) | Tệp hỏng, lạ, 1.500 trang, 112 MB; bộ nhớ sau khi đóng; đóng tài liệu khi đang mở |
 | `e2e/23-webkit` (5) | Các luồng chính trên WebKit thật qua WebDriver (tự bỏ qua, có ghi lý do, khi máy không có WebKitGTK) |
 | `e2e/24-first-click` (5), `e2e/20` (+1) | Cú bấm đầu tiên sau khi gõ chữ (ribbon, thẻ, nút đóng thẻ); gõ tiếp sau khi bấm nút của bảng thuộc tính; gõ cỡ chữ rồi Enter; tên tệp worker mang mã băm nội dung |
-| `e2e/25-text-box` (5) | Tải xuống ngay sau khi gõ khi phông còn đang tải; Ctrl+S / Ctrl+P trong ô chữ và trong ô cỡ chữ; hoàn tác ngay sau khi gõ; cảnh báo ký tự không phông nào vẽ được; ô chữ đang mở theo trang khi phóng to |
+| `e2e/25-text-box` (7) | Tải xuống ngay sau khi gõ khi phông còn đang tải; Ctrl+S / Ctrl+P trong ô chữ và trong ô cỡ chữ; hoàn tác ngay sau khi gõ; cảnh báo ký tự không phông nào vẽ được; ô chữ đang mở theo trang khi phóng to; Enter/Escape của bộ gõ soạn chữ; gõ chữ khi không tải được phông |
 | `e2e/26-double-click` (4) | Bấm đúp như tay người: nút Mua thêm, nút trả tiền, Tải xuống và ba lệnh chuyển đổi, nút đóng thẻ, nút công cụ |
-| `e2e/28-more-tools` (5) | Các công cụ chưa test nào đụng tới, dùng bằng chuột như tay người: tẩy, đường gấp khúc, gạch lượn sóng, che trắng (kèm thông báo chữ vẫn còn trong tệp), biên tập chữ đã chọn (chữ mất khỏi tệp), cắt trang |
+| `e2e/28-more-tools` (6) | Các công cụ chưa test nào đụng tới, dùng bằng chuột như tay người: tẩy, đường gấp khúc, gạch lượn sóng, che trắng (kèm thông báo chữ vẫn còn trong tệp), biên tập chữ đã chọn (chữ mất khỏi tệp), cắt trang; ribbon cùng chiều cao ở mọi thẻ, hai ngôn ngữ, 700–1400 px |
 | `e2e/27-move-resize` (5) | Qua giao diện, bằng chuột: vẽ hình rồi kéo, kéo góc, hoàn tác; kéo ô chữ; bấm nhanh rồi di chuột; mũi tên trên trang xoay 0/90/180/270°; menu chuột phải của đối tượng đã chọn |
 | `e2e/16-accessibility` (+6), `e2e/12-mobile` (+7), `e2e/13` (+1), `e2e/14` (+2), `e2e/11` (+1) | Chỉ bàn phím (thẻ, menu, hộp thoại, tệp gần đây, vùng tài liệu), phóng to 200 %, vùng chạm, ribbon, đối tượng và công cụ đánh dấu bằng ngón tay, khung ký tên trên điện thoại, mất mạng khi chuyển đổi, sửa và vẽ trong lúc trừ trang, trang quản trị lớn và trên điện thoại |
 
-Lượt chạy đầy đủ gần nhất khi viết dòng này: commit `c7a3936`, tại máy 64 + 182 + 211 test đều đạt, CI lượt #61 xanh (xem mục Kết quả). Những commit sau đó, nếu có, được ghi ở các bảng trên; lượt CI của commit cuối cùng nêu trong bản tóm tắt bàn giao.
+Lượt chạy đầy đủ cuối: commit `fe0412f`, tại máy 64 + 183 + 231 test đều đạt (xem mục Kết quả về CI).
 
 ---
 

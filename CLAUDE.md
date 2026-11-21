@@ -16,7 +16,7 @@ PDF editor in the browser (`src/renderer`, `src/core`), web layer with page mete
 - Pages are identified by their page entry (`entry.uid`): a copy of a page is charged again, rotating/moving/editing is not.
 - `window.__app` and `window.api.test` exist only when the server was created with `createApp(config, { testHooks: true })` (the e2e harness passes it); never expose export functions globally in production code.
 - `PAYMENTS_TEST_MODE` is refused with `NODE_ENV=production`.
-- After anything awaited, the document may have been edited or its tab closed: compare `session.changeStamp()` before replacing the state of a session (`saveNow`), and check that the tab is still in `app.tabs` before touching it (`openBytes`).
+- After anything awaited, the document may have been edited or its tab closed: compare `session.changeStamp()` before replacing the state of a session (`saveNow`), and check that the tab is still in `app.tabs` before touching it (`openBytes`). After a download the session is read back from the built file (`finishSave` → `replaceWithBytes({ stamp, beforeReplace })`): that waits until no pointer is pressed (`pointersReleased()` in `src/renderer/js/app.js`) and compares the stamp again (`tests/e2e/14-billing-guards.test.mjs`).
 
 ## Rules for the operator's path
 - `.env.example` works as copied: with it alone the server starts in production. Sample values are never fatal and never used (sample bank account: bank transfer off; sample `SITE_URL`: ignored); each is reported as `CẢNH BÁO` at start-up and in red on `/admin/` (`config.warnings`).
@@ -32,9 +32,12 @@ PDF editor in the browser (`src/renderer`, `src/core`), web layer with page mete
 
 ## Errors, keyboard, touch
 - Errors shown to a user go through `errorMessage()` (`src/renderer/js/i18n.js`): the message of a library appears only as a technical detail after a sentence in the page language. Errors the editor raises with translated text are made with `localError()`.
+- A key pressed while an input method composes a word (`composing(e)` in `src/renderer/js/ui/dom.js`: Telex of macOS, CJK keyboards) is not a command: Enter and Escape handlers of dialogs, the text box, notes and search check it (`tests/e2e/25-text-box.test.mjs` composes through CDP `Input.imeSetComposition`).
 - Tabs of documents, menus (`showMenu`) and dialogs (`openDialog`) work with the keyboard alone, and `tests/e2e/16-accessibility.test.mjs` goes through them with keys only. A new control is a focusable element (or gets `tabindex`, a role and key handling); controls that are redrawn keep the focus through `focusKey()` / `refocus()` (`src/renderer/js/ui/dom.js`).
 - On touch screens nothing to tap is smaller than 24 px either way (`tests/e2e/12-mobile.test.mjs`).
+- A whiteout only covers: the first time in a document that it covers text the user is told the text stays in the file (`whiteout.textStays`); redaction is what removes content.
 - Many people double click every button. The second click of a double click (`secondClick(e)` in `src/renderer/js/app.js`: `e.detail > 1`) is ignored by tool buttons and by commands that hand over a file at once (`once: true` in the ribbon configuration), by Download and by the close button of a tab; a dialog ignores a press beside it that is the second click of a double click or comes within 0.4 s of its opening. Commands that are meant to be repeated (zoom, rotate, undo) take every click. `tests/e2e/26-double-click.test.mjs` double clicks the way a browser reports it (`mouse.down({ clickCount: 2 })` for the second press).
+- Every tab of the ribbon has one height: a button is as tall as one with a label on two lines, a label takes at most two lines (one under the caret of a menu, `has-menu`), so the document never moves when the tab changes (`tests/e2e/28-more-tools.test.mjs`, both languages, 700–1400 px).
 - A strip that is drawn anew (ribbon, tabs of documents) keeps its sideways scroll position, and the focus is given back without scrolling (`refocus(..., { still: true })`): removing the focused button makes the browser lay out the half empty strip. The body of the purchase dialog is drawn anew at every choice; `keepFocus()` in `src/web/paywall.js` puts the focus on the twin of the control that was used or on the main control of the new step.
 
 ## Moving things on a page, fingers
@@ -48,6 +51,7 @@ PDF editor in the browser (`src/renderer`, `src/core`), web layer with page mete
 - The text of a text box is stored after it was measured with its font, which may still be loading. That work is registered with `session.track()`, and whatever needs the document as the user sees it awaits `session.settled()`: `buildBytes()` does (every export builds through it), and `saveNow()` does before it decides what to charge (`tests/e2e/25-text-box.test.mjs` holds the font files back).
 - A text box stays open while a control of the properties panel is used and gets the focus back afterwards (`applyEditorStyle()` in `src/renderer/js/view/overlay.js`). The panel never starts a drawing inside another one (`PropertiesPanel.update()` queues it), and a field applies a value once: removing a focused field makes the browser report its value again in the middle of the removal.
 - Fields inside the document view keep plain keys and let Ctrl/Cmd shortcuts reach the app (`keepPlainKeys` in `src/renderer/js/ui/dom.js`); the text box on the page lets Ctrl+S, Ctrl+P and Ctrl+O through.
+- The fonts are fetched when first needed. A fetch that fails is not kept (`FontRegistry.getBytes`) and the text of a box is stored even when it cannot be measured (the user is told, `text.fontUnavailable`); every `getShaper(...).then` has a `.catch` (`tests/e2e/25-text-box.test.mjs` refuses the font files).
 - Characters that none of the bundled fonts can draw are not in the built file: the shaper lists them (`uncovered`) and the user is told when the text is stored (`text.uncovered`).
 
 ## Browser support
