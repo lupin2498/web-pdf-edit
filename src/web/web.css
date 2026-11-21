@@ -1235,6 +1235,7 @@ body {
   .rb-btn {
     min-width: 54px;
     font-size: 11px;
+    min-height: calc(20px + 4px + 2.3em + 10px);
   }
   .rb-btn svg {
     width: 20px;

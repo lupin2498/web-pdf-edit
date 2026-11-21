@@ -293,6 +293,9 @@ textarea,
   font-size: 12px;
   line-height: 1.15;
   text-align: center;
+  /* As tall as a button with its label on two lines, whatever the tab: the
+     ribbon keeps one height and the document does not move under it. */
+  min-height: calc(22px + 4px + 2.3em + 10px);
 }
 .rb-btn svg {
   width: 22px;
@@ -315,6 +318,26 @@ textarea,
   width: 10px;
   height: 10px;
   margin-top: -2px;
+}
+/* A label takes at most two lines, one when the caret of a menu takes the
+   line under it (the full label is the tooltip). A label on more lines made
+   that tab of the ribbon taller than the others - in a narrow window the
+   buttons shrink - and the document jumped up and down when going from
+   one tab to another. */
+.rb-btn > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  max-width: 100%;
+}
+.rb-btn.has-menu {
+  max-width: 132px;
+}
+.rb-btn.has-menu > span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .rb-stack {
   display: flex;

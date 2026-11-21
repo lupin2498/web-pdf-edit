@@ -502,7 +502,7 @@ export class App {
         const disabled = b.disabled || (b.needsDoc && !doc) || (b.edit && doc && doc.isReadOnly());
         const btn = h(
           'button',
-          { class: `rb-btn ${b.active ? 'active' : ''}`, disabled, 'data-cmd': b.id, title: b.label },
+          { class: `rb-btn ${b.active ? 'active' : ''} ${b.menu ? 'has-menu' : ''}`, disabled, 'data-cmd': b.id, title: b.label },
           icon(b.icon),
           h('span', null, b.label),
           b.menu ? icon('chevronDown', 'rb-caret') : null,
