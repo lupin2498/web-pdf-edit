@@ -442,6 +442,56 @@ test('with the highlight tool a finger dragged over text marks it, and beside th
   });
 });
 
+test('the handles of a selected line of text leave the text to the finger: any part of it moves it, a double tap opens it', async () => {
+  const { page } = ctx;
+  await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    d.setTool('select');
+    d.viewer.setZoomMode('page-width');
+    d.session.addObject(d.session.state.pages[1].uid, { type: 'text', rect: [120, 280, 190, 296], text: 'Keo toi di', size: 12, font: { family: 'Liberation Sans', bold: false, italic: false }, color: [0, 0, 0], align: 'left', wrap: false });
+    d.viewer.goToIndex(1);
+  });
+  const second = `${ACTIVE} .page >> nth=1`;
+  const text = page.locator(second).locator('.obj.text-obj');
+  await text.waitFor({ timeout: 5000 });
+  let last = '';
+  for (let i = 0; i < 40; i++) {
+    const now = JSON.stringify(await text.boundingBox());
+    if (now === last && i > 2) break;
+    last = now;
+    await page.waitForTimeout(150);
+  }
+  const b = await text.boundingBox();
+  assert.ok(b.height < 14, `the line of text is small on the screen: ${JSON.stringify(b)}`);
+  const tap = async (x, y) => {
+    await touch('touchStart', [[x, y]]);
+    await page.waitForTimeout(70);
+    await touch('touchEnd', []);
+  };
+  await tap(b.x + b.width / 2, b.y + b.height / 2);
+  await page.waitForSelector(`${ACTIVE} .sel-box .move-area`, { timeout: 5000 });
+  // Under both ends of the text and under its middle is the area it is moved
+  // by, not a handle (the handles used to sit on the corners and covered it).
+  const under = await page.evaluate((r) => [r.x + 2, r.x + r.width / 2, r.x + r.width - 2].map((x) => String(document.elementFromPoint(x, r.y + r.height / 2).className)), b);
+  assert.deepEqual(under, ['move-area', 'move-area', 'move-area']);
+  // Each handle takes a fingertip.
+  const sizes = await page.$$eval(`${ACTIVE} .sel-box .handle`, (els) => els.map((e) => Math.round(Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height))));
+  assert.ok(sizes.length >= 4 && sizes.every((n) => n >= 24), `handles: ${sizes}`);
+  // A double tap on the end of the text opens it for typing.
+  await page.evaluate(() => window.__app.activeDoc.overlay.clearSelection());
+  await page.waitForSelector(`${ACTIVE} .sel-box`, { state: 'detached', timeout: 5000 });
+  await tap(b.x + b.width - 3, b.y + b.height / 2);
+  await page.waitForTimeout(150);
+  await tap(b.x + b.width - 3, b.y + b.height / 2);
+  await page.waitForFunction(() => !!window.__app.activeDoc.overlay.editing, null, { timeout: 5000 });
+  await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    d.overlay.commitEditing();
+    window.__app.undo();
+    d.viewer.goToIndex(0);
+  });
+});
+
 test('no errors were logged', () => {
   assert.deepEqual(appErrors(ctx.logs), []);
 });

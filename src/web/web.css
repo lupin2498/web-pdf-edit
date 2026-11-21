@@ -1088,11 +1088,49 @@ body {
   position: absolute;
 }
 @media (pointer: coarse) {
+  /* The handles are as big as a fingertip needs and sit outside the box
+     around the selection. On top of its corners they covered a line of text
+     altogether (some 8 px high when the page is as wide as a phone): a
+     finger that meant to move the text, or to open it, resized it instead. */
   .sel-box .handle {
-    width: 18px;
-    height: 18px;
-    margin: -9px 0 0 -9px;
+    width: 24px;
+    height: 24px;
+    margin: -12px 0 0 -12px;
+    border: 0;
+    background: none;
+  }
+  /* (what shows of a handle is a dot in the middle of the area that takes the finger) */
+  .sel-box .handle::after {
+    content: '';
+    position: absolute;
+    inset: 6px;
+    border: 1.5px solid var(--selection);
     border-radius: 50%;
+    background: #fff;
+  }
+  .sel-box .handle.nw {
+    margin: -24px 0 0 -24px;
+  }
+  .sel-box .handle.n {
+    margin: -24px 0 0 -12px;
+  }
+  .sel-box .handle.ne {
+    margin: -24px 0 0 0;
+  }
+  .sel-box .handle.e {
+    margin: -12px 0 0 0;
+  }
+  .sel-box .handle.se {
+    margin: 0;
+  }
+  .sel-box .handle.s {
+    margin: 0 0 0 -12px;
+  }
+  .sel-box .handle.sw {
+    margin: 0 0 0 -24px;
+  }
+  .sel-box .handle.w {
+    margin: -12px 0 0 -24px;
   }
   .rb-btn {
     min-width: 58px;
