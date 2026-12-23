@@ -27,25 +27,53 @@ export async function ensureFixtures() {
   }
 }
 
-/** Starts the web server on a free port. `env` overrides the configuration. */
+/**
+ * Starts the web server on a free port (or on `options.port`). `env`
+ * overrides the configuration; the other options go to createApp().
+ *
+ * pause() makes the server unreachable, as when it is down or the network is
+ * gone - for the page and for its service worker alike - and resume() brings
+ * it back at the same address with everything it knew.
+ */
 export async function startServer(env = {}, options = {}) {
   if (!fs.existsSync(path.join(ROOT, 'dist', 'build.json'))) throw new Error('No build found: run "npm run build" before the e2e tests.');
   const config = loadConfig({ DATA_DIR: ':memory:', PORT: '0', FREE_PAGES: '100000', FREE_IP_DAILY_PAGES: '0', PAYMENTS_TEST_MODE: '1', ...env });
   const logs = [];
   const log = { info: (...a) => logs.push(a.join(' ')), warn: (...a) => logs.push(a.join(' ')), error: (...a) => logs.push(a.map((x) => (x && x.stack) || x).join(' ')) };
+  const { port: wanted = 0, ...appOptions } = options;
   // The editor exposes its test handles (window.__app, window.api.test).
-  const app = await createApp(config, { log, testHooks: true, ...options });
-  const server = http.createServer((req, res) => app.handle(req, res));
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${server.address().port}`;
+  const app = await createApp(config, { log, testHooks: true, ...appOptions });
+  let server = null;
+  let port = wanted;
+  const listen = async () => {
+    if (server) return;
+    const s = http.createServer((req, res) => app.handle(req, res));
+    await new Promise((resolve, reject) => {
+      s.once('error', reject);
+      s.listen(port, '127.0.0.1', resolve);
+    });
+    server = s;
+    port = s.address().port;
+  };
+  const unlisten = async () => {
+    if (!server) return;
+    const s = server;
+    server = null;
+    s.closeAllConnections?.();
+    await new Promise((r) => s.close(r));
+  };
+  await listen();
+  const url = `http://127.0.0.1:${port}`;
   return {
     app,
     config,
     url,
+    port,
     logs,
+    pause: unlisten,
+    resume: listen,
     async close() {
-      server.closeAllConnections?.();
-      await new Promise((r) => server.close(r));
+      await unlisten();
       app.close();
     },
   };
@@ -75,11 +103,17 @@ function getBrowser() {
  *   server    reuse a server started with startServer()
  *   pagePath  page to load (default: the editor)
  *   context   extra Playwright context options (viewport, device...)
+ *
+ * The service worker of the editor is not registered (serviceWorkers:
+ * 'block'): what it answers from its own copies (the editor page, the files
+ * under /assets/) never reaches the routes a test sets up, so a font held
+ * back or a request refused by a test would arrive all the same. The tests
+ * of the installed app ask for it with context: { serviceWorkers: 'allow' }.
  */
 export async function launchApp({ files = [], env = {}, server = null, pagePath = '/app/', context = {}, serverOptions = {} } = {}) {
   const srv = server || (await startServer(env, serverOptions));
   const browser = await getBrowser();
-  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true, locale: 'vi-VN', ...context });
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true, locale: 'vi-VN', serviceWorkers: 'block', ...context });
   const logs = [];
   const downloads = [];
   const attach = (page) => {

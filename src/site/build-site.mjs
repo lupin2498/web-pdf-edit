@@ -126,6 +126,7 @@ function footer(lang, alternates) {
           <h3>${esc(s.footer.company)}</h3>
           <ul>
             <li><a href="${PAGES.pricing[lang]}">${esc(s.footer.pricing)}</a></li>
+            <li><a href="${appPath(lang, 'install=1')}">${esc(s.footer.install)}</a></li>
             <li><a href="${PAGES.privacy[lang]}">${esc(s.footer.privacy)}</a></li>
             <li><a href="${PAGES.terms[lang]}">${esc(s.footer.terms)}</a></li>
             <li data-contact><a href="mailto:%%CONTACT_EMAIL%%">${esc(s.footer.contact)}</a></li>
@@ -490,6 +491,8 @@ function appPage(assets) {
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="%%SITE_NAME%%" />
     <script src="/${assets.theme}"></script>
     <link rel="stylesheet" href="/${assets.appCss}" />
     <link rel="modulepreload" href="/${assets.appJs}" />

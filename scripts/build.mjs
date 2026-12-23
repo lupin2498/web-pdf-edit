@@ -121,9 +121,57 @@ for (const name of Object.keys(manifest)) {
 const { buildSite } = await import('../src/site/build-site.mjs');
 const pages = await buildSite({ root, outdir, base, manifest, version: pkg.version, dev });
 
+// ---------------------------------------------------------------- service worker
+// The installed app starts without a connection from what its service worker
+// keeps at install: the editor page, the scripts it loads (also the ones it
+// loads later), its style sheet with the interface fonts, and the pdf.js
+// worker. Everything else under /assets/ is kept when it is first used.
+const relOut = (file) => path.relative(outdir, path.join(root, file)).split(path.sep).join('/');
+const outputOf = new Map(Object.entries(result.metafile.outputs).map(([file, info]) => [relOut(file), info]));
+const shell = new Set();
+const addScript = (rel) => {
+  if (shell.has(rel)) return;
+  shell.add(rel);
+  for (const imp of outputOf.get(rel)?.imports || []) if (!imp.external && imp.path.endsWith('.js')) addScript(relOut(imp.path));
+};
+addScript(manifest.app.js);
+shell.add(manifest.theme.js);
+shell.add(manifest['app-styles'].css);
+for (const m of fs.readFileSync(path.join(outdir, manifest['app-styles'].css), 'utf8').matchAll(/url\(\s*["']?([^"')]+\.woff2)["']?\s*\)/g)) {
+  if (!m[1].startsWith(base)) throw new Error(`Service worker: font ${m[1]} is not under ${base}`);
+  shell.add(m[1].slice(base.length));
+}
+shell.add(`${pdfjsDir}/${workerFile}`);
+for (const rel of shell) if (!fs.existsSync(path.join(outdir, rel))) throw new Error(`Service worker: ${rel} is not in the build`);
+const precache = [...shell].sort().map((rel) => `${base}${rel}`);
+// The name of the caches: another build, another name (the files carry their
+// content in their names; the page does not, so its text counts too).
+const swBuild = crypto
+  .createHash('sha256')
+  .update(JSON.stringify(precache))
+  .update(fs.readFileSync(path.join(outdir, 'app', 'index.html')))
+  .digest('hex')
+  .slice(0, 12);
+// Next to the editor page: a service worker controls nothing above its own directory.
+await build({
+  entryPoints: [path.join(root, 'src', 'web', 'sw.js')],
+  bundle: true,
+  outfile: path.join(outdir, 'app', 'sw.js'),
+  format: 'iife',
+  target: TARGETS,
+  minify: !dev,
+  legalComments: 'none',
+  logLevel: 'warning',
+  define: {
+    __SW_BUILD__: JSON.stringify(swBuild),
+    __SW_PRECACHE__: JSON.stringify(precache),
+    __SW_APP_JS__: JSON.stringify(`${base}${manifest.app.js}`),
+  },
+});
+
 fs.writeFileSync(
   path.join(outdir, 'build.json'),
-  JSON.stringify({ version: pkg.version, base, builtAt: new Date().toISOString(), manifest, pages }, null, 2),
+  JSON.stringify({ version: pkg.version, base, builtAt: new Date().toISOString(), manifest, pages, sw: { build: swBuild, precache } }, null, 2),
 );
 
 // ---------------------------------------------------------------- pre-compression

@@ -20,6 +20,8 @@ const DEFAULTS = {
   // True when the pages carry scripts of other parties (ads, analytics):
   // nothing about the open document may then be where such scripts look.
   thirdParty: false,
+  // False (OFFLINE_APP=0): no service worker; one left by an earlier visit is taken out.
+  offlineApp: true,
   // Set by the server that the browser tests start (never in production).
   testHooks: false,
 };
@@ -45,6 +47,7 @@ export function readConfig() {
     packs: Array.isArray(c.packs) && c.packs.length ? c.packs : DEFAULTS.packs,
     providers: Array.isArray(c.providers) ? c.providers : DEFAULTS.providers,
     thirdParty: c.thirdParty === true,
+    offlineApp: c.offlineApp !== false,
     testHooks: c.testHooks === true,
     // URL prefix of the site (set by the build).
     base: typeof __BASE__ === 'string' ? __BASE__ : '/',

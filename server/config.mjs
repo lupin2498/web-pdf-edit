@@ -211,6 +211,9 @@ export function loadConfig(env = process.env) {
       adsTxt: String(env.ADS_TXT || '').trim(),
     },
     analytics: { gaId: /^G-[A-Z0-9]{4,20}$/.test(String(env.GA_MEASUREMENT_ID || '').trim()) ? String(env.GA_MEASUREMENT_ID).trim() : '' },
+    // The editor keeps its own files in the browser (service worker) and
+    // starts without a connection. 0 takes that out of every browser again.
+    offlineApp: bool(env.OFFLINE_APP, true),
     logRequests: bool(env.LOG_REQUESTS, false),
   };
 
@@ -268,5 +271,6 @@ export function publicConfig(config) {
       hideForPaid: config.ads.hideForPaid,
     },
     analytics: config.analytics,
+    offlineApp: config.offlineApp,
   };
 }

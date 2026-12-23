@@ -1,7 +1,7 @@
 // Application shell: tabs, ribbon, home screen, commands and shortcuts.
 import { h, clear, basename, stripExt, formatBytes, focusKey, refocus } from './ui/dom.js';
 import { icon } from './ui/icons.js';
-import { showMenu, toast, confirmDialog, choiceDialog, alertDialog, passwordDialog, promptDialog, withBusy, isDialogOpen, closeMenu } from './ui/dialogs.js';
+import { showMenu, toast, confirmDialog, choiceDialog, alertDialog, passwordDialog, promptDialog, withBusy, isDialogOpen, closeMenu, openDialog } from './ui/dialogs.js';
 import { DocSession } from './doc/session.js';
 import { DocView } from './view/doc-view.js';
 import { features } from './features/index.js';
@@ -11,6 +11,7 @@ import { pdfjsLib } from './pdf/pdfjs.js';
 import { billing, authorize } from '../../web/billing.js';
 import { openPaywall, openAccount, copyText } from '../../web/paywall.js';
 import { inAppBrowser } from '../../web/inapp.js';
+import { installState, promptInstall, onInstallChange, devicePlatform } from '../../web/pwa.js';
 import { adSlot, configureAds, refreshAds } from '../../web/ads.js';
 import { safeFileName } from '../../web/api.js';
 import { formatMoney, packPrice } from '../../web/config.js';
@@ -49,6 +50,11 @@ export class App {
     this.activate(this.homeTab);
     this.bindGlobal();
     this.bindBilling();
+    onInstallChange((why) => {
+      if (why === 'installed') toast(t('install.done', { app: t('app.name') }), { type: 'success', timeout: 6000 });
+      this.refreshInstall();
+    });
+    this.refreshInstall();
     // "Download as...": ask for the file name.
     window.api.dialog.askName = (name) =>
       promptDialog(t('web.fileName'), stripExt(name), { title: t('web.downloadAsTitle'), okLabel: t('web.download'), validate: (v) => (safeFileName(v, '') ? '' : t('web.fileName')) });
@@ -57,13 +63,16 @@ export class App {
     const params = new URLSearchParams(location.search);
     const tool = params.get('tool');
     const buy = params.get('buy');
+    // The link that leads here to install the app (/app/?install=1).
+    const install = params.has('install');
     const handoff = params.get('open') === 'handoff' || params.get('open') === 'retry';
     const initial = await window.api.initialFiles();
     if (handoff && !(initial && initial.length)) toast(t('web.handoffFailed'), { type: 'error', timeout: 6000 });
-    if (params.has('lang') || buy) history.replaceState(null, '', location.pathname + (tool ? `?tool=${encodeURIComponent(tool)}` : '') + location.hash);
+    if (params.has('lang') || buy || install) history.replaceState(null, '', location.pathname + (tool ? `?tool=${encodeURIComponent(tool)}` : '') + location.hash);
     await this.startWith(tool, initial || []);
     this.refreshRecent();
     if (buy) openPaywall(null, { packId: buy });
+    else if (install && installState() !== 'installed') this.installDialog();
   }
 
   // Starts the task a landing page asked for (?tool=...), with the files
@@ -574,6 +583,7 @@ export class App {
       { label: t('account.title'), icon: 'user', onClick: () => openAccount() },
       { label: t('quota.buy'), icon: 'sparkles', onClick: () => openPaywall() },
       { separator: true },
+      ...(installState() === 'prompt' || installState() === 'manual' ? [{ label: t('install.menu'), icon: 'devices', onClick: () => this.install() }] : []),
       { label: t('settings.title'), icon: 'settings', onClick: () => this.features.settings.open(this) },
       { label: t('about.title'), icon: 'help', onClick: () => this.features.settings.about(this) },
     ]);
@@ -612,6 +622,16 @@ export class App {
       hostApp === null
         ? null
         : h('div', { class: 'inapp-note', role: 'note' }, icon('info'), h('div', { class: 'inapp-note-text' }, h('b', null, hostApp ? t('inapp.titleApp', { app: hostApp }) : t('inapp.titleOther')), h('div', null, t('inapp.text')), h('div', { class: 'hint' }, t('inapp.how'))), copyLink);
+    // Where the browser installs the editor as an app at a click (or, on an
+    // iPhone or iPad, from its Share menu), the home screen offers it.
+    this.installNote = h(
+      'div',
+      { class: 'install-note hidden', role: 'note' },
+      icon('devices'),
+      h('div', { class: 'install-note-text' }, h('b', null, t('install.noteTitle', { app: t('app.name') })), h('div', null, t('install.noteText'))),
+      h('button', { class: 'btn primary', type: 'button', dataset: { action: 'install' }, onclick: (e) => this.install(e) }, t('install.button')),
+      h('button', { class: 'icon-btn', type: 'button', title: t('install.hide'), 'aria-label': t('install.hide'), dataset: { action: 'install-hide' }, onclick: () => this.hideInstallNote() }, icon('close')),
+    );
     const el = h(
       'div',
       { class: 'view home' },
@@ -632,6 +652,7 @@ export class App {
           card('newFile', '#5c6b8a', t('home.blankTitle'), t('home.blankDesc'), () => this.features.create.blank(this), 'blank'),
         ),
         this.drop,
+        this.installNote,
         adSlot('app_home'),
         this.recentSection,
       ),
@@ -641,6 +662,79 @@ export class App {
       this.recentEl,
     );
     return el;
+  }
+
+  // ------------------------------------------------------------------ install as an app
+
+  /** Shows or hides the offer on the home screen. */
+  refreshInstall() {
+    if (!this.installNote) return;
+    const state = installState();
+    const offer = state === 'prompt' || (state === 'manual' && devicePlatform() === 'ios');
+    this.installNote.classList.toggle('hidden', !offer || settings.installNoteHidden === true);
+  }
+
+  hideInstallNote() {
+    saveSettings({ installNoteHidden: true });
+    this.refreshInstall();
+  }
+
+  /**
+   * Installs the editor as an app: the dialog of the browser where it has
+   * one, else the steps to take. While that dialog is open (and for the
+   * second click of a double click) nothing more is opened: its offer is
+   * used up by then, and the steps would appear behind it.
+   */
+  async install(e) {
+    if (secondClick(e) || this.installAsked) return;
+    if (installState() === 'prompt') {
+      this.installAsked = true;
+      try {
+        if ((await promptInstall()) !== 'unavailable') return;
+      } finally {
+        this.installAsked = false;
+      }
+    }
+    this.installDialog();
+  }
+
+  /** What installing gives and how to do it on each kind of device (this one first). */
+  installDialog() {
+    const app = t('app.name');
+    const device = devicePlatform();
+    const steps = (d) =>
+      h(
+        'div',
+        { class: `install-steps${d === device ? ' current' : ''}`, dataset: { device: d } },
+        h('b', null, t(`install.${d}.title`)),
+        h('ol', null, [1, 2, 3].map((n) => h('li', null, t(`install.${d}.${n}`)))),
+        // The app on the home screen of an iPhone does not share the cookies
+        // of Safari: purchased pages come along with the restore code only.
+        d === 'ios' ? h('div', { class: 'hint' }, t('install.ios.note')) : null,
+      );
+    const now = h('button', { class: 'btn primary', type: 'button', dataset: { action: 'install-now' } }, t('install.button'));
+    const blocked = h('div', { class: 'error-text' }, t('install.inapp'));
+    const content = h(
+      'div',
+      { class: 'install-dialog' },
+      h('div', null, t('install.intro', { app })),
+      blocked,
+      h('div', { class: 'install-now' }, now),
+      [device, ...['android', 'ios', 'desktop'].filter((d) => d !== device)].map(steps),
+      h('div', { class: 'hint' }, t('install.offlineNote')),
+    );
+    // The browser may hand over its install dialog while this one is open.
+    const sync = () => {
+      const state = installState();
+      now.parentNode.classList.toggle('hidden', state !== 'prompt');
+      blocked.classList.toggle('hidden', state !== 'none');
+    };
+    sync();
+    const stop = onInstallChange(sync);
+    const dialog = openDialog({ title: t('install.title'), content, width: 500, className: 'install-modal', buttons: [{ label: t('common.close') }], onClose: stop });
+    now.addEventListener('click', async () => {
+      if ((await promptInstall()) === 'accepted') dialog.close();
+    });
   }
 
   /**

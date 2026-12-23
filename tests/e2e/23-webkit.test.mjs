@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import { startServer, ensureFixtures, FIXTURES, OUT } from './launch.mjs';
+import { startServer, ensureFixtures, FIXTURES, OUT, ROOT } from './launch.mjs';
 
 const has = (cmd) => {
   try {
@@ -271,4 +271,43 @@ test('WebKit, private window: a file chosen on the home page of the site opens i
     'the file or the notice that it did not arrive',
   );
   assert.ok(['opened', 'asked again'].includes(outcome));
+});
+
+test('WebKit: the service worker keeps the editor and starts it with the server gone', { skip }, async () => {
+  const build = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'build.json'), 'utf8'));
+  await run('if (window.__app) window.__app.skipLeaveGuard = true;');
+  await openEditor();
+  const shell = `pdfedit-shell-${build.sw.build}`;
+  const worker = await runAsync(
+    `
+    const done = arguments[1];
+    navigator.serviceWorker.ready.then(async (reg) => {
+      if (!navigator.serviceWorker.controller) await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+      const kept = (await (await caches.open(arguments[0])).keys()).length;
+      done({ scope: new URL(reg.scope).pathname, script: new URL(reg.active.scriptURL).pathname, caches: (await caches.keys()).sort(), kept });
+    }, (e) => done({ error: String(e) }));`,
+    [shell],
+  );
+  assert.equal(worker.error, undefined);
+  assert.equal(worker.scope, '/app/');
+  assert.equal(worker.script, '/app/sw.js');
+  assert.equal(worker.kept, build.sw.precache.length + 1, 'the page and every file the editor starts with');
+  // The tests above made the editor load files it had not kept at install (fonts, pdf.js data): kept since, for this build.
+  assert.ok(worker.caches.includes(shell));
+  for (const name of worker.caches) assert.ok(name.endsWith(`-${build.sw.build}`), name);
+
+  await server.pause();
+  try {
+    await run('window.__app.skipLeaveGuard = true;');
+    await wd('POST', `/session/${sid}/refresh`, {});
+    await until('return !!(window.__app && window.__app.homeTab) && !!document.querySelector(".home-card")', 30000, 'the editor to start from the kept copy');
+    assert.equal(await run('return !!navigator.serviceWorker.controller'), true);
+    // The server stays the only one that can say how many pages are left.
+    assert.equal(await runAsync(`const done = arguments[0]; fetch('/api/me', { cache: 'no-store' }).then(() => done('answered'), () => done('failed'));`), 'failed');
+    // A file from the computer opens: the pdf.js worker is among the kept files.
+    await pick('document.querySelector(".home-card[data-action=\\"open\\"]").click()', path.join(FIXTURES, 'standard.pdf'));
+    await until('return !!window.__app.activeDoc && !!document.querySelector(".doc-view:not(.hidden) .page canvas")', 60000, 'the document to be drawn without the server');
+  } finally {
+    await server.resume();
+  }
 });

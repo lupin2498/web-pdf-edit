@@ -4,10 +4,13 @@ import { App } from './app.js';
 import { loadSettings, saveSettings, settings } from './settings.js';
 import { setLanguage, overrideString } from './i18n.js';
 import { readConfig } from '../../web/config.js';
+import { initInstall, registerServiceWorker } from '../../web/pwa.js';
 import { installTooltips } from './ui/dialogs.js';
 import { loadSystemFonts } from './pdf/fonts.js';
 
 async function main() {
+  // The browser may offer to install the app before the editor is ready.
+  initInstall();
   installWebApi({ version: __APP_VERSION__ });
   await loadSettings();
   // Language: ?lang= (set by the landing pages), then the saved choice, then
@@ -31,6 +34,8 @@ async function main() {
   // the server started by the test suite asks for it.
   if (readConfig().testHooks === true) window.__app = app;
   await app.init();
+  // The editor is up: keep a copy of it for starting without a connection.
+  registerServiceWorker();
   // Enumerate installed fonts in the background.
   setTimeout(() => loadSystemFonts(), 1500);
 }

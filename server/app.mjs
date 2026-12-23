@@ -18,6 +18,9 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 // Rows of a list on the admin page (orders, payments to look at).
 const ADMIN_ROWS = 200;
+// The service worker of the editor (written by the build, see src/web/sw.js).
+// It lives next to the editor page, so it can never control another page.
+const SERVICE_WORKER_PATH = '/app/sw.js';
 
 function headExtra(config) {
   const parts = [];
@@ -509,25 +512,52 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     return lines.join('\n') + (lines.length ? '\n' : '');
   }
 
-  // The installable app (PWA) carries the configured site name.
+  // The installable app (PWA) carries the configured site name. It opens the
+  // editor; the pages of the site stay inside its window (scope "/").
   function webManifest() {
     return {
+      // What makes two installs the same app: never change it.
+      id: '/app/',
       name: config.siteName,
       short_name: config.siteName.slice(0, 12),
-      description: 'PDF editor',
+      description: 'Chỉnh sửa, chú thích, sắp xếp, gộp và chuyển đổi PDF. Tệp không rời khỏi thiết bị của bạn.',
+      lang: 'vi',
+      dir: 'ltr',
       start_url: '/app/',
       scope: '/',
       display: 'standalone',
       background_color: '#f3f4f8',
       theme_color: '#151d33',
+      categories: ['productivity', 'utilities'],
       icons: [
-        { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-        { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
-        { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' },
+        { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        // Android cuts its own shape out of these: the background fills the
+        // square and the drawing stays inside the safe zone.
+        { src: '/icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+        { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
       ],
+      // "Open with" on a computer: the file goes to the window that is
+      // already open (a new tab of the editor) instead of a second window.
       file_handlers: [{ action: '/app/', accept: { 'application/pdf': ['.pdf'] } }],
+      launch_handler: { client_mode: ['focus-existing', 'auto'] },
     };
   }
+
+  // OFFLINE_APP=0: browsers that still have the service worker of the editor
+  // fetch this one instead. It deletes what was kept and takes itself out.
+  const RETIRED_SERVICE_WORKER = `// The offline copy of the editor is switched off (OFFLINE_APP=0).
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((names) => Promise.all(names.filter((n) => n.startsWith('pdfedit-')).map((n) => caches.delete(n))))
+      .then(() => self.registration.unregister()),
+  );
+});
+`;
 
   function robotsTxt(ctx) {
     return `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin/\nDisallow: /pay/\n\nSitemap: ${ctx.origin()}/sitemap.xml\n`;
@@ -602,6 +632,8 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
         else sendJson(res, 503, { ok: false, error: 'database' });
       } else if (p === '/manifest.webmanifest') {
         sendText(res, 200, JSON.stringify(webManifest()), 'application/manifest+json; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
+      } else if (p === SERVICE_WORKER_PATH && !config.offlineApp) {
+        sendText(res, 200, RETIRED_SERVICE_WORKER, 'text/javascript; charset=utf-8', { 'Cache-Control': 'no-cache' });
       } else if (p === '/ads.txt') {
         const body = adsTxt();
         if (!body) throw new HttpError(404, 'not_found', 'Not found');

@@ -40,7 +40,9 @@ const TYPES = {
 const YEAR = 365 * 24 * 60 * 60;
 
 function cacheControl(urlPath) {
-  if (urlPath.endsWith('.html')) return 'no-cache';
+  // A service worker that the browser keeps from its own cache would hold
+  // every visitor on an old build.
+  if (urlPath.endsWith('.html') || urlPath.endsWith('/sw.js')) return 'no-cache';
   // Content-hashed bundles and versioned pdf.js runtime files never change.
   if (/^\/assets\/[^/]+-[A-Z0-9]{8}\.[a-z0-9]+$/.test(urlPath) || /^\/assets\/pdfjs-[\d.]+\//.test(urlPath)) return `public, max-age=${YEAR}, immutable`;
   if (urlPath.startsWith('/assets/')) return 'public, max-age=2592000';
