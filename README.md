@@ -18,7 +18,8 @@ Tệp PDF được xử lý hoàn toàn trên máy người dùng (không tải 
 **Trang công khai** (song ngữ, chuẩn SEO)
 - Trang chủ, 11 trang công cụ (chỉnh sửa, gộp, tách, nén, PDF sang Word, PDF sang ảnh, ảnh sang PDF, ký, sắp xếp trang, chú thích, bảo mật), bảng giá, chính sách bảo mật, điều khoản, trang 404.
 - Thả tệp ngay trên trang công cụ → trình chỉnh sửa mở sẵn tệp và chạy đúng công cụ.
-- Sitemap, robots.txt, ads.txt, thẻ Open Graph, JSON-LD, hreflang vi/en; cài được như ứng dụng (PWA, mở tệp PDF từ máy).
+- Sitemap, robots.txt, ads.txt, thẻ Open Graph, JSON-LD, hreflang vi/en.
+- Cài được như ứng dụng trên điện thoại và máy tính (PWA): biểu tượng trên màn hình chính, cửa sổ riêng, khởi động được khi mất mạng, mở tệp PDF từ máy (xem [Cài đặt như ứng dụng](#cài-đặt-như-ứng-dụng-pwa)).
 
 **Kiếm tiền**
 - Trang miễn phí theo tài khoản ẩn danh (cookie) và giới hạn theo IP mỗi ngày.
@@ -69,6 +70,7 @@ Sao chép `.env.example` thành `.env` và sửa. Các nhóm chính:
 | `ADMIN_TOKEN` | Mật khẩu trang quản trị (≥ 12 ký tự) |
 | `TRUST_PROXY` | `0`, số reverse proxy phía trước (`1`, `2`...) hoặc `cloudflare` |
 | `DATA_DIR` | Thư mục cơ sở dữ liệu SQLite |
+| `OFFLINE_APP` | `1` (mặc định): trình chỉnh sửa cài được như ứng dụng và khởi động được khi mất mạng; `0`: tắt và gỡ khỏi trình duyệt của khách (xem [Cài đặt như ứng dụng](#cài-đặt-như-ứng-dụng-pwa)) |
 
 Giá trên trang bảng giá, số trang miễn phí trong nội dung và tên thương hiệu đều lấy từ cấu hình khi máy chủ khởi động, không cần build lại.
 
@@ -88,6 +90,20 @@ Tạo ứng dụng REST trên developer.paypal.com, đặt `PAYPAL_CLIENT_ID`, `
 - **Mạng khác**: `ADS_HTML_<VỊ_TRÍ>` chứa mã HTML của đơn vị quảng cáo, `ADS_CUSTOM_HEAD` cho mã đặt trong `<head>`, `ADS_TXT` cho dòng ads.txt bổ sung.
 - **Quảng cáo nội bộ** (`ADS_HOUSE=1`): khi chưa có quảng cáo mạng, một số vị trí giới thiệu gói trang.
 - Khi có mã quảng cáo/analytics bên thứ ba, chính sách bảo mật nội dung (CSP) được nới để các mã đó chạy; nếu không, trang dùng CSP chặt (chỉ mã của chính trang).
+
+## Cài đặt như ứng dụng (PWA)
+
+Trang cài được như một ứng dụng trên Android, iPhone/iPad và máy tính, không qua cửa hàng ứng dụng. Điều kiện duy nhất là trang chạy bằng **HTTPS** (Caddy trong phần triển khai lo việc này; `localhost` cũng được khi chạy thử).
+
+- **Liên kết cài đặt** để gửi cho người dùng: `https://<tên miền>/app/?install=1`. Liên kết mở trình chỉnh sửa kèm hướng dẫn cho đúng loại thiết bị; trên Chrome, Edge và Samsung Internet có thêm nút **Cài đặt**, bấm một lần là xong. Chân mọi trang công khai có sẵn liên kết này (mục "Cài đặt ứng dụng").
+- **Trong trình chỉnh sửa**: lời mời ở màn hình chính (khi trình duyệt cho cài bằng một cú bấm, và trên iPhone/iPad) và mục **Tệp → Cài đặt ứng dụng...**. Người dùng ẩn lời mời thì nó không hiện lại.
+- Ứng dụng đã cài có biểu tượng trên màn hình chính và chạy trong cửa sổ riêng. Trên máy tính (Chrome, Edge) còn mở được tệp PDF bằng mục "Mở bằng" của trình quản lý tệp.
+- **Khi mất mạng**, ứng dụng vẫn khởi động, mở và sửa được tệp. Tải xuống, in và chuyển đổi các trang chưa trả vẫn cần mạng, vì trang chỉ được trừ ở máy chủ.
+- **Cập nhật**: không phải làm gì. Có mạng thì trình chỉnh sửa luôn lấy bản mới nhất từ máy chủ; bản giữ trong trình duyệt để dùng lúc mất mạng được thay khi mọi cửa sổ của ứng dụng đã đóng.
+- **Tắt**: đặt `OFFLINE_APP=0` rồi khởi động lại máy chủ. Ở lần truy cập kế tiếp, trình duyệt của khách tự xóa bản đã giữ. Trang vẫn cài được, chỉ không còn khởi động được khi mất mạng.
+- Trình duyệt nằm trong ứng dụng khác (Zalo, Messenger, Facebook...) không cài được: trang nhắc mở bằng Chrome hoặc Safari.
+
+Về kỹ thuật: manifest do máy chủ tạo (`/manifest.webmanifest`, mang tên trong `SITE_NAME`). Service worker `src/web/sw.js` được build thành `/app/sw.js`, nên chỉ điều khiển được trang `/app/`, không bao giờ là trang công khai, trang thanh toán, trang quản trị hay `/api/`. Nó giữ trang trình chỉnh sửa, các gói mã, phông giao diện và worker của pdf.js (khoảng 3,6 MB) ngay khi được cài, và giữ thêm các tệp dưới `/assets/` khi chúng được dùng lần đầu. Biểu tượng nằm ở `src/public/`; hai tệp `icon-maskable-*.png` (cho Android) được vẽ lại từ logo bằng `node scripts/make-icons.mjs`.
 
 ## Triển khai
 
@@ -259,14 +275,16 @@ Một số kiểm tra cần `pdftotext` (gói `poppler-utils`); test chuyển Wo
 
 Test giao diện điều khiển trình chỉnh sửa qua `window.__app` và `window.api.test`. Hai thứ này chỉ có khi máy chủ được tạo bằng `createApp(config, { testHooks: true })` (bộ test tự truyền); biến môi trường, địa chỉ trang hay `NODE_ENV=production` không bật được chúng, nên bản chạy thật không có lối gọi thẳng hàm xuất tệp.
 
+Test giao diện chạy không có service worker (`launchApp` chặn nó, vì thứ nó trả từ bản đã giữ không đi qua các tuyến mà test dựng lên); riêng `tests/e2e/29-pwa.test.mjs` bật service worker và tắt hẳn máy chủ thử (`server.pause()`) để kiểm ứng dụng đã cài.
+
 ## Kiến trúc
 
 - `src/core` – lõi PDF (phân tích/sửa content stream, dựng trang, chú thích, mã hóa, chuyển Word) dùng chung với bản Windows.
 - `src/renderer` – trình chỉnh sửa (pdf.js hiển thị, pdf-lib ghi tệp).
-- `src/web` – lớp web: cầu nối `window.api` (chọn tệp, tải xuống, ZIP, IndexedDB), đếm trang và hộp thoại mua (`billing.js`, `paywall.js`), quảng cáo (`ads.js`), giao diện web/di động (`web.css`).
+- `src/web` – lớp web: cầu nối `window.api` (chọn tệp, tải xuống, ZIP, IndexedDB), đếm trang và hộp thoại mua (`billing.js`, `paywall.js`), quảng cáo (`ads.js`), cài đặt như ứng dụng (`pwa.js`, service worker `sw.js`), giao diện web/di động (`web.css`).
 - `src/site` – nội dung và bộ sinh trang công khai (`content.mjs`, `build-site.mjs`), script/style trang, trang thanh toán và quản trị.
 - `server` – máy chủ Node không phụ thuộc thư viện ngoài: phục vụ tệp tĩnh, API tài khoản/đếm trang/đơn hàng, VietQR, webhook SePay, PayPal, quản trị, SQLite.
-- `scripts/build.mjs` – đóng gói bằng esbuild, sao chép pdf.js, tạo trang, nén sẵn.
+- `scripts/build.mjs` – đóng gói bằng esbuild, sao chép pdf.js, tạo trang, viết service worker kèm danh sách tệp cần giữ, nén sẵn.
 - `tests` – unit test lõi, test API máy chủ, test giao diện end-to-end.
 
 ## Lưu ý

@@ -1,12 +1,32 @@
 # Báo cáo kiểm thử
 
-Đợt mới nhất: 20–21/11/2026 (đợt 2 trước khi chạy thật có thu tiền) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
+Đợt mới nhất: 20–21/11/2026 (đợt 2 trước khi chạy thật có thu tiền); bổ sung 23/12/2026 (cài đặt như ứng dụng) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
 Các đợt trước: 19/11/2026 (đợt 1) và 12/11/2026, ở phần sau của báo cáo.
 
 ```bash
 npm test            # unit + API
 npm run test:e2e    # build rồi chạy test giao diện
 ```
+
+## Bổ sung 23/12/2026 – cài đặt như ứng dụng (PWA)
+
+Thêm tính năng, không phải một đợt săn lỗi: trang cài được như ứng dụng, có service worker để khởi động khi mất mạng, lời mời và hướng dẫn cài đặt theo thiết bị (README, mục "Cài đặt như ứng dụng").
+
+| Bộ test | Thêm | Kiểm gì |
+|---|---|---|
+| Unit `tests/unit/sw.test.mjs` | 9 | Service worker chạy trong Node với máy chủ và Cache API giả: giữ đủ tệp lúc cài (thiếu một tệp thì không giữ gì), trang lấy từ mạng trước và từ bản đã giữ khi mất mạng, máy chủ trả 5xx hoặc mạng quá chậm; không trộn trang và tệp của hai bản build; không bao giờ trả `/api/`, trang khác hay trang web khác; bản build mới chỉ xóa bộ nhớ đệm của chính ứng dụng. 16 đột biến của worker đều làm test đỏ |
+| Unit `tests/unit/pwa.test.mjs` | 4 | Nhận diện thiết bị, trạng thái cài đặt (đã cài, trình duyệt cài được bằng một cú bấm, phải cài qua menu, trình duyệt nhúng) |
+| API `tests/server/pwa.test.mjs` | 8 | Manifest (tên theo `SITE_NAME`, `id` không đổi, mở tệp PDF trong cửa sổ đang có), mọi biểu tượng đúng kích thước, biểu tượng maskable kín nền và hình vẽ nằm trong vùng an toàn, `/app/sw.js` không bị trình duyệt giữ lại, `OFFLINE_APP=0` trả worker tự gỡ |
+| Giao diện `tests/e2e/29-pwa.test.mjs` | 7 | Chromium đọc manifest không lỗi và không nêu trở ngại cài đặt nào ngoài "cửa sổ riêng tư" của ngữ cảnh test; worker chỉ điều khiển `/app/`; tắt hẳn máy chủ: trình chỉnh sửa vẫn khởi động, mở và sửa tệp, tải xuống bị từ chối (không tệp, không trừ trang), có lại máy chủ thì tải được và trừ đúng một lần; lời mời cài đặt trên máy tính, iPhone, ứng dụng đã cài, trình duyệt của Zalo; liên kết `/app/?install=1`; `OFFLINE_APP=0` gỡ worker khỏi trình duyệt đã có |
+| Giao diện `tests/e2e/23-webkit.test.mjs` | 1 | Trên WebKit (nhân của Safari): service worker giữ đủ tệp, tắt máy chủ thì trình chỉnh sửa vẫn khởi động và mở được tệp, `/api/` không được trả từ bản đã giữ |
+
+Các tệp test giao diện khác chạy không có service worker (xem `launchApp`).
+
+Tổng sau bổ sung, chạy tại máy ngày 23/12/2026: unit 77/77, API 191/191, giao diện 239/239 (233 trên Chromium, 6 trên WebKitGTK). Trong một lượt chạy đầy đủ trước đó, tiến trình của tệp `29-pwa` bị hệ điều hành dừng vì thiếu bộ nhớ sau khi ba test đầu đã đạt; chạy lại cả bộ có đo bộ nhớ thì không lặp lại (đỉnh khoảng 3 GB trên máy 16 GB) và chưa tìm ra nguyên nhân.
+
+Máy cloud nay cài sẵn Chromium 159, mới hơn bản 153 mà Playwright 1.63 của dự án ghim (CI vẫn cài bản ghim). Trên bản mới, một lệnh in do mã gọi không bao giờ kết thúc khi trình duyệt không có cửa sổ, nên `page.pdf()` ở test kế tiếp bị từ chối: test "printing: the pages reach the print area only after the charge" nay đếm số lần gọi `window.print` thay vì chạy lệnh in thật (và nhờ đó kiểm thêm được rằng lệnh in chạy đúng một lần, sau khi trừ trang).
+
+Chưa kiểm được ở môi trường này: cài thật trên Android, iPhone/iPad, Windows và macOS; hộp cài đặt thật của Chrome/Edge (test dùng sự kiện giả); mở tệp PDF bằng "Mở bằng" của ứng dụng đã cài; Safari thật với service worker (CI chạy WebKitGTK); thanh toán PayPal trong cửa sổ của ứng dụng đã cài.
 
 ## Đợt 2 (20/11/2026) – phản biện đợt 1 và mười hướng mới
 
