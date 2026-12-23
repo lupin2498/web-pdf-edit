@@ -629,8 +629,13 @@ export class App {
       { class: 'install-note hidden', role: 'note' },
       icon('devices'),
       h('div', { class: 'install-note-text' }, h('b', null, t('install.noteTitle', { app: t('app.name') })), h('div', null, t('install.noteText'))),
-      h('button', { class: 'btn primary', type: 'button', dataset: { action: 'install' }, onclick: (e) => this.install(e) }, t('install.button')),
-      h('button', { class: 'icon-btn', type: 'button', title: t('install.hide'), 'aria-label': t('install.hide'), dataset: { action: 'install-hide' }, onclick: () => this.hideInstallNote() }, icon('close')),
+      // (the two buttons stay together when a narrow screen wraps the row)
+      h(
+        'div',
+        { class: 'install-note-actions' },
+        h('button', { class: 'btn primary', type: 'button', dataset: { action: 'install' }, onclick: (e) => this.install(e) }, t('install.button')),
+        h('button', { class: 'icon-btn', type: 'button', title: t('install.hide'), 'aria-label': t('install.hide'), dataset: { action: 'install-hide' }, onclick: () => this.hideInstallNote() }, icon('close')),
+      ),
     );
     const el = h(
       'div',

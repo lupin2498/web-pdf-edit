@@ -360,9 +360,12 @@ body {
   flex: 1 1 220px;
   min-width: 0;
 }
-.install-note .btn,
-.install-note .icon-btn {
+.install-note-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: none;
+  margin-left: auto;
 }
 /* The steps to install, for each kind of device (this one first). */
 .install-dialog {
