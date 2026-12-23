@@ -92,8 +92,15 @@ test('printing: the pages reach the print area only after the charge', async () 
   const { page, context } = ctx;
   await openDoc(page, path.join(FIXTURES, 'images.pdf'));
   await touchDoc(page);
-  // Watch the area that the browser's own Print command prints.
+  // Watch the area that the browser's own Print command prints, and count
+  // the calls of that command instead of running it: a print job started by
+  // script never ends in a browser without a window (newer Chromium then
+  // refuses page.pdf() in the test below: "Page is already being printed").
   await page.evaluate(() => {
+    window.__printCalls = 0;
+    window.print = () => {
+      window.__printCalls++;
+    };
     window.__printed = 0;
     new MutationObserver((records) => {
       for (const r of records) window.__printed += r.addedNodes.length;
@@ -111,6 +118,7 @@ test('printing: the pages reach the print area only after the charge', async () 
     await context.unroute('**/api/usage/consume');
   }
   assert.equal(await page.evaluate(() => window.__printed), 0);
+  assert.equal(await page.evaluate(() => window.__printCalls), 0);
   assert.equal(await free(page), 24);
   // With the server answering, the pages are charged, then printed.
   await page.click('.rb-btn[data-cmd="print"]');
@@ -119,6 +127,7 @@ test('printing: the pages reach the print area only after the charge', async () 
   await waitQuota(page, 21);
   await page.waitForFunction(() => window.__printed >= 3, null, { timeout: 20000 });
   await page.waitForFunction(() => document.getElementById('print-container').children.length === 0, null, { timeout: 20000 });
+  assert.equal(await page.evaluate(() => window.__printCalls), 1, 'printed once, after the charge');
   assert.equal(await free(page), 21);
 });
 
