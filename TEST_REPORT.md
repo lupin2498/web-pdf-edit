@@ -55,6 +55,7 @@ Các lỗi này có trong bản đang chạy trên GitHub Pages cho tới khi `d
 | SC8 | Cao | Khi đang gõ, bấm vào ô chữ để đặt con trỏ thì ô đóng lại; bấm đúp không chọn được từ | e2e 32 | ea8e773 |
 | SC9 | Cao | Đang mở một dòng chữ mà ảnh vẫn được chọn: phím Delete xóa ảnh, trên trang scan là cả trang | e2e 34 | ea8e773 |
 | SC10 | Cao | Trên điện thoại, kéo ảnh bị trình duyệt chuyển thành cuộn trang thì lần chạm sau kéo tiếp, có thể dời cả ảnh của trang scan | e2e 27, 34 | a57f414 |
+| SC17 | Cao | Ứng dụng đã cài, khi mất mạng: trang scan nén JBIG2 hoặc JPEG 2000 hiện trắng; tệp khác mở được nhưng chậm hơn vì pdf.js phải chạy ngay trên trang. Lỗi lọt của đợt 23/12: test lúc đó không thử trang scan và không xóa bộ nhớ đệm HTTP | unit `sw`, e2e 29, 30, 23 | d416ba0 |
 | SC11 | Trung bình | Trên điện thoại, ở chế độ Sửa, vuốt bắt đầu từ một dòng chữ thì mở dòng đó thay vì cuộn | e2e 12, 34 | a57f414 |
 | SC12 | Trung bình | Trang đã vẽ trước khi bật chế độ Sửa thì không sửa được khi cuộn quay lại | e2e 32 | ea8e773 |
 | SC13 | Trung bình | Thẻ "Chỉnh sửa" đang sáng nhưng tài liệu vừa mở, hoặc vừa chuyển tới, không ở chế độ Sửa: bấm vào chữ không có gì xảy ra | e2e 34 | a57f414 |
@@ -71,11 +72,12 @@ Các lỗi này có trong bản đang chạy trên GitHub Pages cho tới khi `d
 | Giao diện `31-redact-pictures`, `33-search-and-redact` | 9 | Biên tập trên mọi loại ảnh; tìm một cái tên rồi biên tập cùng mọi thứ nằm trên nó |
 | Giao diện `32-scan-edit`, `34-scan-forms` | 20 | Bộ nhận dạng thật: sửa từ, đổi kiểu chữ, xóa dòng, hoàn tác, trang nằm ngang, bảng, dòng chấm, bản scan có lớp chữ ẩn, mất mạng, điện thoại; tệp tải về được đọc lại bằng poppler |
 | Giao diện `12`, `25`, `27` | 3 | Ngón tay, ô chữ và kéo ảnh trong chế độ Sửa |
+| Unit `sw`, giao diện `30-static-export` | 2 | Bản tĩnh đã cài: sửa chữ trên trang scan, rồi làm lại khi máy chủ đã tắt và bộ nhớ đệm của trình duyệt đã xóa. Các test mất mạng có sẵn (29, 30, 23) nay cũng xóa bộ nhớ đệm hoặc kiểm tệp được giữ |
 | Giao diện `23-webkit` | 1 | Trên WebKit (nhân của Safari): đọc trang scan, gõ đè một từ, tệp tải về có từ mới |
 
 Kiểm thử đột biến cho phần nhận dạng và sửa: 13 chỗ; lượt đầu lọt 6, đã siết test, lượt cuối đều bị bắt.
 
-Tổng sau bổ sung, chạy tại máy ngày 30/12/2026: unit 169/169, API 199/199, giao diện 282/282 (274 trên Chromium, 8 trên WebKitGTK; lượt chạy đầy đủ là 280/280, trước khi thêm hai test cuối, chạy riêng).
+Tổng sau bổ sung, chạy tại máy ngày 30/12/2026: unit 170/170, API 199/199, giao diện 283/283 (275 trên Chromium, 8 trên WebKitGTK).
 
 ### Giới hạn và phần chưa kiểm được
 

@@ -115,12 +115,12 @@ Trang cài được như một ứng dụng trên Android, iPhone/iPad và máy 
 - **Liên kết cài đặt** để gửi cho người dùng: `https://<tên miền>/app/?install=1`. Liên kết mở trình chỉnh sửa kèm hướng dẫn cho đúng loại thiết bị; trên Chrome, Edge và Samsung Internet có thêm nút **Cài đặt**, bấm một lần là xong. Chân mọi trang công khai có sẵn liên kết này (mục "Cài đặt ứng dụng").
 - **Trong trình chỉnh sửa**: lời mời ở màn hình chính (khi trình duyệt cho cài bằng một cú bấm, và trên iPhone/iPad) và mục **Tệp → Cài đặt ứng dụng...**. Người dùng ẩn lời mời thì nó không hiện lại.
 - Ứng dụng đã cài có biểu tượng trên màn hình chính và chạy trong cửa sổ riêng. Trên máy tính (Chrome, Edge) còn mở được tệp PDF bằng mục "Mở bằng" của trình quản lý tệp.
-- **Khi mất mạng**, ứng dụng vẫn khởi động, mở và sửa được tệp. Tải xuống, in và chuyển đổi các trang chưa trả vẫn cần mạng, vì trang chỉ được trừ ở máy chủ.
+- **Khi mất mạng**, ứng dụng vẫn khởi động, mở và sửa được tệp; sửa chữ trên bản scan cũng được, nếu đã dùng một lần lúc có mạng (bộ nhận dạng được tải ở lần đầu). Tải xuống, in và chuyển đổi các trang chưa trả vẫn cần mạng, vì trang chỉ được trừ ở máy chủ.
 - **Cập nhật**: không phải làm gì. Có mạng thì trình chỉnh sửa luôn lấy bản mới nhất từ máy chủ; bản giữ trong trình duyệt để dùng lúc mất mạng được thay khi mọi cửa sổ của ứng dụng đã đóng.
 - **Tắt**: đặt `OFFLINE_APP=0` rồi khởi động lại máy chủ. Ở lần truy cập kế tiếp, trình duyệt của khách tự xóa bản đã giữ. Trang vẫn cài được, chỉ không còn khởi động được khi mất mạng.
 - Trình duyệt nằm trong ứng dụng khác (Zalo, Messenger, Facebook...) không cài được: trang nhắc mở bằng Chrome hoặc Safari.
 
-Về kỹ thuật: manifest do máy chủ tạo (`/manifest.webmanifest`, mang tên trong `SITE_NAME`). Service worker `src/web/sw.js` được build thành `/app/sw.js`, nên chỉ điều khiển được trang `/app/`, không bao giờ là trang công khai, trang thanh toán, trang quản trị hay `/api/`. Nó giữ trang trình chỉnh sửa, các gói mã, phông giao diện và worker của pdf.js (khoảng 3,6 MB) ngay khi được cài, và giữ thêm các tệp dưới `/assets/` khi chúng được dùng lần đầu. Biểu tượng nằm ở `src/public/`; hai tệp `icon-maskable-*.png` (cho Android) được vẽ lại từ logo bằng `node scripts/make-icons.mjs`.
+Về kỹ thuật: manifest do máy chủ tạo (`/manifest.webmanifest`, mang tên trong `SITE_NAME`). Service worker `src/web/sw.js` được build thành `/app/sw.js`, nên chỉ điều khiển được trang `/app/`, không bao giờ là trang công khai, trang thanh toán, trang quản trị hay `/api/`. Nó giữ trang trình chỉnh sửa, các gói mã, phông giao diện, worker của pdf.js và bộ giải mã ảnh scan (khoảng 4,3 MB, tải về nén còn 1,4–1,7 MB) ngay khi được cài, và giữ thêm các tệp dưới `/assets/` và `/app/worker/` khi chúng được dùng lần đầu. Biểu tượng nằm ở `src/public/`; hai tệp `icon-maskable-*.png` (cho Android) được vẽ lại từ logo bằng `node scripts/make-icons.mjs`.
 
 ## Triển khai
 
