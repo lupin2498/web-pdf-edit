@@ -6,7 +6,7 @@ import { analyzePageContent } from '../../../core/content-editor.js';
 import { checkPassword } from '../../../core/security.js';
 import { uid, basename } from '../ui/dom.js';
 import { settings } from '../settings.js';
-import { redactImageRegions } from './image-tools.js';
+import { editImagePixels } from './image-xobject.js';
 import { pageKey } from '../../../web/billing.js';
 
 let sourceCounter = 0;
@@ -212,23 +212,34 @@ export class DocSession extends EventTarget {
     let p = this.previews.get(entry.uid);
     if (!p || p.key !== key) {
       if (p) p.promise.then((r) => r && r.pdf && destroyPdf(r.pdf)).catch(() => {});
-      const src = this.sources.get(entry.src.doc);
-      let cache = this.libCaches.get(src.id);
-      if (!cache) {
-        cache = new Map();
-        this.libCaches.set(src.id, cache);
-      }
-      const promise = (async () => {
-        const bytes = await buildPagePreview({ sourceBytes: src.bytes, password: src.password, pageIndex: entry.src.index, entry, assets: this.assetStore(), cache });
-        const pdf = await openPdfjs(bytes);
-        const page = await pdf.getPage(1);
-        return { pdf, page };
-      })();
+      const promise = this.openPreview(entry, (problem) => this.emit('problem', { ...problem, uid: entry.uid }));
       p = { key, promise };
       this.previews.set(entry.uid, p);
     }
     const r = await p.promise;
     return r.page;
+  }
+
+  async openPreview(entry, onProblem = null) {
+    const src = this.sources.get(entry.src.doc);
+    let cache = this.libCaches.get(src.id);
+    if (!cache) {
+      cache = new Map();
+      this.libCaches.set(src.id, cache);
+    }
+    const bytes = await buildPagePreview({ sourceBytes: src.bytes, password: src.password, pageIndex: entry.src.index, entry, assets: this.assetStore(), cache, imageReplacer: editImagePixels, onProblem });
+    const pdf = await openPdfjs(bytes);
+    return { pdf, page: await pdf.getPage(1) };
+  }
+
+  /**
+   * A page in another state than the one that is shown (`entry`: that
+   * state), for work next to the view. done() lets go of it.
+   */
+  async openRenderPage(entry) {
+    if (!needsPreview(entry)) return { page: await this.getPdfPage(entry.src.doc, entry.src.index), done: () => {} };
+    const { pdf, page } = await this.openPreview(entry);
+    return { page, done: () => destroyPdf(pdf) };
   }
 
   async getTextContent(entry) {
@@ -360,7 +371,18 @@ export class DocSession extends EventTarget {
     return this.state.pages.find((p) => p.uid === uid) || null;
   }
 
+  /**
+   * A text that is being typed but is no object of the page: a line of a
+   * scanned page is only looked at in the text box, and what comes of it is
+   * known when the box is closed. It is found and changed like an object,
+   * without a step to undo and without being part of the document.
+   */
+  setDraft(pageUid, object) {
+    this.draft = object ? { pageUid, object } : null;
+  }
+
   findObject(id) {
+    if (this.draft && this.draft.object.id === id) return { page: this.page(this.draft.pageUid), object: this.draft.object };
     for (const p of this.state.pages) {
       const o = (p.objects || []).find((x) => x.id === id);
       if (o) return { page: p, object: o };
@@ -467,6 +489,12 @@ export class DocSession extends EventTarget {
   }
 
   updateObject(id, patch, label = 'editObject', options = {}) {
+    if (this.draft && this.draft.object.id === id) {
+      const o = this.draft.object;
+      this.draft.object = { ...o, ...(typeof patch === 'function' ? patch(o) || {} : patch) };
+      this.emit('draft', { pageUid: this.draft.pageUid });
+      return true;
+    }
     return this.update(label, (s) => {
       for (const p of s.pages) {
         const o = (p.objects || []).find((x) => x.id === id);
@@ -614,7 +642,7 @@ export class DocSession extends EventTarget {
       security: security !== undefined ? security : this.effectiveSecurity(),
       author: settings.author || '',
       onProgress,
-      imageReplacer: redactImageRegions,
+      imageReplacer: editImagePixels,
     });
   }
 

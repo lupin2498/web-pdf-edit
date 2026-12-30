@@ -30,7 +30,7 @@ import { applyContentEdits } from './content-editor.js';
 import { createAnnotation, addAnnotationToPage, isAnnotationObject, pdfText, pdfDate } from './annotations.js';
 import { privatePageResources, ResourceCollector, textBlockOps, imageOps, boxOps } from './graphics.js';
 import { DocFontEmbedder, DEFAULT_FAMILY } from './fonts.js';
-import { collectGarbage } from './pdf-gc.js';
+import { collectGarbage, dropReplaced } from './pdf-gc.js';
 import { writeOutline, pruneOutline, readOutline } from './outline.js';
 import { MARK_TYPES, markOps } from './page-marks.js';
 
@@ -491,6 +491,37 @@ async function drawContentObjects(ctx, page, objects, pageCtx = null) {
   }
 }
 
+// What the removals of a page entry ask for, as applyContentEdits() takes it.
+function contentEditsOf(entry) {
+  const removals = entry.removals || [];
+  const scans = removals.filter((r) => r.kind === 'scan');
+  return {
+    // (the hidden text a scanner's own recognition left behind a line goes
+    // with the words that were changed)
+    removeTextRegions: [...removals.filter((r) => !['redact', 'artifact', 'scan'].includes(r.kind) && r.region).map((r) => r.region), ...scans.flatMap((r) => r.regions || [])],
+    redactRegions: removals.filter((r) => r.kind === 'redact').map((r) => r.region),
+    scanEdits: scans.map(({ line, erase, move }) => ({ line, erase, move })),
+    removeArtifacts: [...new Set(removals.filter((r) => r.kind === 'artifact').flatMap((r) => r.subtypes || []))],
+    imageEdits: [],
+  };
+}
+
+// The first picture whose pixels should have changed and did not:
+// { code, detail } or null.
+function contentProblem(stats) {
+  const failed = stats.partialImages.filter((pi) => !pi.handled);
+  if (!failed.length) return null;
+  const worst = failed.find((pi) => pi.redact.length) || failed[0];
+  return { code: worst.redact.length ? 'redactImage' : 'scanImage', detail: worst.error || 'no image replacer' };
+}
+
+// pdf-lib writes an embedded picture when the document is saved; pixels of
+// it can be changed before only when it is there.
+async function embeddedRef(image) {
+  if (image.embed) await image.embed();
+  return image.ref;
+}
+
 /**
  * Builds a PDF.
  * opts = {
@@ -505,6 +536,7 @@ async function drawContentObjects(ctx, page, objects, pageCtx = null) {
  *   security: null | { userPassword, ownerPassword, permissions },
  *   author: string,
  *   onProgress(fraction),
+ *   imageReplacer(doc, image, { redact, scan }) -> new image ref or null (image-xobject.js),
  *   loadedDocs: Map (optional cache of loaded documents — they will be mutated!)
  * }
  * Returns { bytes, warnings }
@@ -617,33 +649,34 @@ export async function buildPdf(opts) {
 
   const entrySource = entries.map((e) => (e.src ? e.src.doc : null));
   const total = entries.length || 1;
+  const replaced = [];
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     const page = finalPages[i];
     // 1. Content edits on the original content.
-    const removals = e.removals || [];
-    const textRegions = removals.filter((r) => r.kind !== 'redact' && r.kind !== 'artifact' && r.region).map((r) => r.region);
-    const redactRegions = removals.filter((r) => r.kind === 'redact').map((r) => r.region);
-    const removeArtifacts = [...new Set(removals.filter((r) => r.kind === 'artifact').flatMap((r) => r.subtypes || []))];
-    const imageEdits = [];
+    const edits = contentEditsOf(e);
     for (const ie of e.imageEdits || []) {
       const edit = { path: ie.path, action: ie.action, matrix: ie.matrix };
-      if (ie.action === 'replace' && ie.asset) edit.replacementRef = (await embedImage(ie.asset)).ref;
-      imageEdits.push(edit);
+      if (ie.action === 'replace' && ie.asset) edit.replacementRef = await embeddedRef(await embedImage(ie.asset));
+      edits.imageEdits.push(edit);
     }
-    if (textRegions.length || redactRegions.length || imageEdits.length || removeArtifacts.length) {
+    if (Object.values(edits).some((list) => list.length)) {
+      let problem = null;
       try {
-        const stats = await applyContentEdits(base, page, {
-          removeTextRegions: textRegions,
-          redactRegions,
-          imageEdits,
-          removeArtifacts,
-          imageReplacer: opts.imageReplacer ? (img, regions) => opts.imageReplacer(base, img, regions) : null,
-        });
-        for (const pi of stats.partialImages) if (!pi.handled) warnings.push(`redact-partial-image:${i + 1}`);
+        const stats = await applyContentEdits(base, page, { ...edits, imageReplacer: opts.imageReplacer ? (img, change) => opts.imageReplacer(base, img, change) : null });
+        problem = contentProblem(stats);
+        replaced.push(...stats.replaced);
       } catch (err) {
-        warnings.push(`content-edit:${i + 1}:${err && err.message ? err.message : err}`);
+        const detail = err && err.message ? err.message : String(err);
+        if (edits.redactRegions.length) problem = { code: 'redactPage', detail };
+        else warnings.push(`content-edit:${i + 1}:${detail}`);
       }
+      // What was redacted is still in the file, or the line that was changed
+      // still reads as before: such a file is not handed over.
+      if (problem) throw Object.assign(new Error(`${problem.code}, page ${i + 1}: ${problem.detail}`), { code: problem.code, params: { page: i + 1 } });
+      // A small picture of the page as it was, and what other programs keep
+      // about it for themselves (often a copy of its content).
+      if (edits.redactRegions.length) for (const key of ['Thumb', 'PieceInfo', 'Metadata']) page.node.delete(N(key));
     }
     // 2. Rotation and crop.
     if (e.rotate) {
@@ -734,6 +767,7 @@ export async function buildPdf(opts) {
     base.setCreationDate(new Date());
   }
 
+  dropReplaced(base, replaced);
   collectGarbage(base);
 
   const sec = opts.security;
@@ -768,8 +802,9 @@ function randomPassword() {
 /**
  * Builds a single-page preview document with content edits (text removal,
  * image edits, applied redactions) and existing-annotation edits applied.
+ * onProblem(code): an edit that cannot be carried out, as buildPdf() refuses it.
  */
-export async function buildPagePreview({ sourceBytes, password, pageIndex, entry, assets, cache }) {
+export async function buildPagePreview({ sourceBytes, password, pageIndex, entry, assets, cache, imageReplacer = null, onProblem = null }) {
   let src = cache && cache.get('doc');
   if (!src) {
     src = await loadPdf(sourceBytes, password);
@@ -779,23 +814,17 @@ export async function buildPagePreview({ sourceBytes, password, pageIndex, entry
   tagAnnotations(src, [pageIndex]);
   const [page] = await out.copyPages(src, [pageIndex]);
   out.addPage(page);
-  const removals = entry.removals || [];
-  const imageEdits = [];
+  const edits = contentEditsOf(entry);
   for (const ie of entry.imageEdits || []) {
     const edit = { path: ie.path, action: ie.action, matrix: ie.matrix };
     if (ie.action === 'replace' && ie.asset) {
       const asset = await assets.get(ie.asset);
-      const img = /jpe?g/i.test(asset.mime || '') ? await out.embedJpg(asset.bytes) : await out.embedPng(asset.bytes);
-      edit.replacementRef = img.ref;
+      edit.replacementRef = await embeddedRef(/jpe?g/i.test(asset.mime || '') ? await out.embedJpg(asset.bytes) : await out.embedPng(asset.bytes));
     }
-    imageEdits.push(edit);
+    edits.imageEdits.push(edit);
   }
-  await applyContentEdits(out, page, {
-    removeTextRegions: removals.filter((r) => r.kind !== 'redact' && r.kind !== 'artifact' && r.region).map((r) => r.region),
-    redactRegions: removals.filter((r) => r.kind === 'redact').map((r) => r.region),
-    removeArtifacts: [...new Set(removals.filter((r) => r.kind === 'artifact').flatMap((r) => r.subtypes || []))],
-    imageEdits,
-  });
+  const problem = contentProblem(await applyContentEdits(out, page, { ...edits, imageReplacer: imageReplacer ? (img, change) => imageReplacer(out, img, change) : null }));
+  if (problem && onProblem) onProblem(problem);
   applyAnnotationEdits(out, page, entry.annotEdits);
   // Keep tags so the viewer can map annotations back to source ids.
   return out.save({ useObjectStreams: false, updateFieldAppearances: false });

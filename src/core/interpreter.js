@@ -119,6 +119,7 @@ export function interpretContent(opts) {
         rise: 0,
         render: 0,
         fillAlpha: 1,
+        blend: false,
       };
   const stack = [];
   let tm = IDENTITY;
@@ -300,6 +301,10 @@ export function interpretContent(opts) {
           }
           const ca = get(context, egs, 'ca');
           if (ca && typeof ca.asNumber === 'function') gs.fillAlpha = ca.asNumber();
+          const bm = get(context, egs, 'BM');
+          if (bm) gs.blend = !/^\/(Normal|Compatible)$/.test(String(bm));
+          const mask = get(context, egs, 'SMask');
+          if (mask) gs.masked = String(mask) !== '/None';
         }
         break;
       }
@@ -533,6 +538,8 @@ export function interpretContent(opts) {
             quad,
             bbox: boundsOfPoints(quad),
             mc: currentMc(),
+            // Whatever was drawn below it cannot be seen any more.
+            opaque: gs.fillAlpha === 1 && !gs.blend && !gs.masked && !['SMask', 'Mask'].some((k) => get(context, xobj.dict, k)) && String(get(context, xobj.dict, 'ImageMask')) !== 'true',
             width: numberOf(context, xobj.dict.get(N('Width')), 0),
             height: numberOf(context, xobj.dict.get(N('Height')), 0),
           });

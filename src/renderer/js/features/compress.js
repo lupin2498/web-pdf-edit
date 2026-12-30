@@ -7,7 +7,9 @@ import { loadPdf } from '../../../core/builder.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { allImages } from '../../../core/interpreter.js';
 import { collectGarbage } from '../../../core/pdf-gc.js';
-import { decodeImageXObject, drawableCanvas, shrinkImageData, canvasToBytes } from '../doc/image-tools.js';
+import { drawableCanvas, shrinkImageData, canvasToBytes } from '../doc/image-tools.js';
+import { decodeImage } from '../doc/image-xobject.js';
+import { filterNames } from '../../../core/image-stream.js';
 import { t, errorMessage } from '../i18n.js';
 import { authorize } from '../../../web/billing.js';
 
@@ -48,6 +50,9 @@ export async function compressBytes(bytes, level, onProgress) {
     if (!(stream instanceof PDFRawStream)) continue;
     const dict = stream.dict;
     if (dict.get(PDFName.of('ImageMask')) || dict.get(PDFName.of('Decode')) || dict.get(PDFName.of('Mask'))) continue;
+    // Black-and-white scans are small and sharp as they are; a JPEG of one
+    // at a lower resolution is a blur.
+    if (filterNames(ctx, dict).some((f) => f === 'CCITTFaxDecode' || f === 'JBIG2Decode')) continue;
     const width = dict.lookup(PDFName.of('Width'))?.asNumber?.() || 0;
     const height = dict.lookup(PDFName.of('Height'))?.asNumber?.() || 0;
     if (width * height < 64 * 64) continue;
@@ -60,7 +65,7 @@ export async function compressBytes(bytes, level, onProgress) {
     try {
       // The pixels can come back smaller than the image (a canvas the
       // browser could not draw on at full size): sizes follow the pixels.
-      const pixels = (await decodeImageXObject(ctx, stream)).imageData;
+      const pixels = (await decodeImage(ctx, stream)).imageData;
       nw = Math.max(1, Math.min(pixels.width, Math.round(width * scale)));
       nh = Math.max(1, Math.min(pixels.height, Math.round(height * scale)));
       // Drawing on a canvas the browser cannot hold leaves it blank: such a

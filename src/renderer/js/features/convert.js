@@ -7,7 +7,8 @@ import { loadPdf } from '../../../core/builder.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { allImages } from '../../../core/interpreter.js';
 import { buildTextBlocks } from '../doc/text-blocks.js';
-import { decodeImageXObject, imageDataToBytes, canvasToBytes, createCanvas, drawableCanvas, jpegAsStored } from '../doc/image-tools.js';
+import { imageDataToBytes, canvasToBytes, createCanvas, drawableCanvas, jpegAsStored } from '../doc/image-tools.js';
+import { decodeImage } from '../doc/image-xobject.js';
 import { buildHtml } from '../../../core/html-writer.js';
 import { convertPdfToDocx, PDFJS_CONVERT_OPTIONS } from '../../../core/convert/index.js';
 import { mapFont } from '../../../core/convert/font-map.js';
@@ -157,8 +158,8 @@ async function extractFlow(doc, busy) {
         const hgt = image.bbox[3] - image.bbox[1];
         if (w < 12 || hgt < 12 || !image.stream) continue;
         try {
-          const { imageData, jpeg } = await decodeImageXObject(lib.context, image.stream);
-          const imgBytes = jpeg ? jpegAsStored(image.stream.contents) : await imageDataToBytes(imageData, 'image/png');
+          const { imageData, jpeg } = await decodeImage(lib.context, image.stream);
+          const imgBytes = jpeg ? jpegAsStored(jpeg) : await imageDataToBytes(imageData, 'image/png');
           items.push({ kind: 'image', top: image.bbox[3], left: image.bbox[0], bytes: imgBytes, ext: jpeg ? 'jpeg' : 'png', width: w, height: hgt });
         } catch {
           /* unsupported image */

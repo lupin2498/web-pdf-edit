@@ -171,7 +171,8 @@ export function arrowHeadPoints(from, tip, width, kind = 'OpenArrow') {
 
 /**
  * Produces operators drawing a text box.
- * obj: { rect, rot, text, size, color, align, lineHeight, wrap, underline, strike, opacity }
+ * obj: { rect, rot, text, size, color, align, lineHeight, wrap, underline, strike, opacity, weight }
+ *   weight: how much thicker than in the font the strokes are, in ems (text among scanned words)
  * shaper: from FontRegistry.getShaper
  * embedFace(descriptor) -> Promise<PDFFont>
  */
@@ -211,7 +212,9 @@ export async function textBlockOps(obj, shaper, embedFace, collector, { frame = 
       const up = [-f.down[0], -f.down[1]];
       const tm = [r[0], r[1], up[0] + skew * r[0], up[1] + skew * r[1], p[0], p[1]];
       ops.push(`/${key} ${fmt(size)} Tf`);
-      if (synthBold) ops.push(`2 Tr ${fmt(size * 0.035)} w`);
+      const thicker = (synthBold ? 0.035 : 0) + (obj.weight || 0);
+      // (round corners: a sharp one would stick out of the letter)
+      if (thicker) ops.push(`2 Tr ${obj.weight ? '1 j ' : ''}${fmt(size * thicker)} w`);
       else ops.push('0 Tr');
       ops.push(`${matrixStr(tm)} Tm`);
       ops.push(`${pdfFont.encodeText(run.text).toString()} Tj`);

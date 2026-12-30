@@ -3,10 +3,12 @@
 // Shared objects are never mutated: modified streams and resource
 // dictionaries are cloned (copy-on-write).
 import { PDFStream, PDFDict, PDFRef } from '@cantoo/pdf-lib';
+import { inlineImageStream } from './image-stream.js';
 import { PdfName, PdfString, serializeValue, buildContentStream, formatNumber } from './content-stream.js';
 import { interpretContent } from './interpreter.js';
 import { FontInfoCache } from './font-info.js';
-import { multiply, invert, rectContainsPoint, rectContainsRect, rectsIntersect, intersectionRect } from './matrix.js';
+import { multiply, invert, rectContainsPoint, rectContainsRect, rectsIntersect, intersectionRect, transformRect } from './matrix.js';
+import { lineBounds } from './scan-ink.js';
 import { N, get, getDict, resolve, pageContentBytes, shallowCloneDict } from './pdf-objects.js';
 
 export function analyzePageContent(doc, page, { collectPaths = true } = {}) {
@@ -160,6 +162,10 @@ function rewriteModel(context, model, tree, state) {
       items.push(op);
       continue;
     }
+    if (op.op === 'Do' && !(entry.wrap && !entry.wrap.newName)) {
+      const drawn = [...model.images, ...model.forms].find((x) => x.opIndex === i);
+      if (drawn && drawn.ref) state.replaced.push(drawn.ref);
+    }
     if (entry.replace) {
       for (const it of entry.replace) items.push(it);
       continue;
@@ -233,23 +239,37 @@ function planTextRemoval(model, regions, tree, prefix = [], stats, filter) {
   }
 }
 
-function planImageRedaction(model, regions, tree, prefix, stats) {
+/**
+ * Finds the images a redaction or a changed line of scanned text lies on:
+ * those covered whole are removed, of the others some pixels have to change.
+ * moved: path -> { matrix, stream, before, after } of images that were moved
+ * or replaced, { deleted } of those that are gone (what the user sees is what
+ * is redacted, not where it was).
+ */
+function planImagePixels(context, model, regions, scans, moved, tree, prefix, stats) {
   for (const img of model.images) {
-    let covered = false;
-    let partial = false;
-    for (const r of regions) {
-      if (rectContainsRect(r, img.bbox, 0.5)) covered = true;
-      else if (rectsIntersect(r, img.bbox)) partial = true;
+    const path = [...prefix, img.opIndex];
+    const edit = moved.get(path.join('/'));
+    if (edit && edit.deleted) continue;
+    const matrix = edit && edit.matrix;
+    const image = matrix || (edit && edit.stream) || img.inline ? { ...img } : img;
+    if (matrix) {
+      image.ctm = multiply(img.ctm, matrix);
+      image.bbox = transformRect(matrix, img.bbox);
     }
-    if (covered) {
-      tree.setReplace([...prefix, img.opIndex], []);
+    if (edit && edit.stream) image.stream = edit.stream;
+    else if (img.inline) image.stream = inlineImageStream(context, model.ops[img.opIndex], model.resources);
+    const redact = regions.filter((r) => rectsIntersect(r, image.bbox));
+    if (redact.some((r) => rectContainsRect(r, image.bbox, 0.5))) {
+      tree.setReplace(path, []);
       stats.imagesRemoved++;
-    } else if (partial) {
-      stats.partialImages.push({ image: img, path: [...prefix, img.opIndex] });
+      continue;
     }
+    const scan = scans.filter((s) => rectsIntersect(lineBounds(s.line), image.bbox));
+    if (redact.length || scan.length) stats.partialImages.push({ image, path, redact, scan, before: edit ? edit.before : null, after: edit ? edit.after : null });
   }
   for (const f of model.forms) {
-    if (f.model) planImageRedaction(f.model, regions, tree, [...prefix, f.opIndex], stats);
+    if (f.model) planImagePixels(context, f.model, regions, scans, moved, tree, [...prefix, f.opIndex], stats);
   }
 }
 
@@ -321,28 +341,35 @@ function matrixToCm(m) {
  *   removeTextRegions: [[x0,y0,x1,y1], ...],
  *   redactRegions: [[x0,y0,x1,y1], ...],   // text + images + covered paths
  *   imageEdits: [{ path, action: 'delete'|'transform'|'replace', matrix?, replacementRef? }],
- *   imageReplacer: optional async (image, regionsInUserSpace) => PDFRef|null for partial redaction
+ *   scanEdits: [{ line, erase, move }],    // changed lines of scanned text (see scan-ink.js)
+ *   imageReplacer: async (image, { redact, scan }) => PDFRef|null, changes pixels of an image
+ *                  (null: nothing in it had to change; throws when it cannot)
  * }
- * Returns stats.
+ * Returns stats; stats.partialImages lists the images whose pixels had to
+ * change, `handled` when that was done; stats.replaced the pictures and forms
+ * the page no longer draws here (see dropReplaced()).
  */
 export async function applyContentEdits(doc, page, edits, model = null) {
   const context = doc.context;
-  const stats = { glyphsRemoved: 0, imagesRemoved: 0, pathsRemoved: 0, partialImages: [], formsRewritten: 0, imagesEdited: 0, artifactsRemoved: 0 };
+  const stats = { glyphsRemoved: 0, imagesRemoved: 0, pathsRemoved: 0, partialImages: [], replaced: [], formsRewritten: 0, imagesEdited: 0, artifactsRemoved: 0 };
   const removeRegions = (edits.removeTextRegions || []).filter(Boolean);
   const redactRegions = (edits.redactRegions || []).filter(Boolean);
+  const scanEdits = (edits.scanEdits || []).filter((s) => s.line && (s.erase.length || s.move.length));
   const imageEdits = edits.imageEdits || [];
   const artifacts = edits.removeArtifacts || [];
-  if (!removeRegions.length && !redactRegions.length && !imageEdits.length && !artifacts.length) return stats;
+  if (!removeRegions.length && !redactRegions.length && !scanEdits.length && !imageEdits.length && !artifacts.length) return stats;
 
   model = model || analyzePageContent(doc, page);
   const tree = new ModTree();
 
   // Image edits first (their op indices are stable within the model).
+  const moved = new Map();
   for (const ie of imageEdits) {
     const img = findImageByPath(model, ie.path);
     if (!img) continue;
     if (ie.action === 'delete') {
       tree.setReplace(ie.path, []);
+      moved.set(ie.path.join('/'), { deleted: true });
       stats.imagesEdited++;
     } else if (ie.action === 'transform' || ie.action === 'replace') {
       const T = ie.matrix || [1, 0, 0, 1, 0, 0];
@@ -357,6 +384,8 @@ export async function applyContentEdits(doc, page, edits, model = null) {
       }
       const newName = ie.action === 'replace' && ie.replacementRef && !img.inline ? { base: 'ImR', ref: ie.replacementRef } : null;
       tree.setWrap(ie.path, before, after, newName);
+      const stream = newName ? resolve(context, ie.replacementRef) : null;
+      moved.set(ie.path.join('/'), { matrix: inv ? T : null, stream: stream instanceof PDFStream ? stream : null, before, after });
       stats.imagesEdited++;
     }
   }
@@ -365,25 +394,23 @@ export async function applyContentEdits(doc, page, edits, model = null) {
   if (removeRegions.length) planTextRemoval(model, removeRegions, tree, [], stats);
   if (redactRegions.length) {
     planTextRemoval(model, redactRegions, tree, [], stats);
-    planImageRedaction(model, redactRegions, tree, [], stats);
     planPathRedaction(model, redactRegions, tree, [], stats);
-    if (stats.partialImages.length && edits.imageReplacer) {
-      for (const pi of stats.partialImages) {
-        try {
-          const ref = await edits.imageReplacer(pi.image, redactRegions);
-          if (ref) {
-            tree.setWrap(pi.path, null, null, { base: 'ImR', ref });
-            pi.handled = true;
-          }
-        } catch (e) {
-          pi.error = String(e && e.message ? e.message : e);
-        }
+  }
+  if (redactRegions.length || scanEdits.length) planImagePixels(context, model, redactRegions, scanEdits, moved, tree, [], stats);
+  if (edits.imageReplacer) {
+    for (const pi of stats.partialImages) {
+      try {
+        const ref = await edits.imageReplacer(pi.image, { redact: pi.redact, scan: pi.scan });
+        if (ref) tree.setWrap(pi.path, pi.before, pi.after, { base: 'ImR', ref });
+        pi.handled = true;
+      } catch (e) {
+        pi.error = String(e && e.message ? e.message : e);
       }
     }
   }
 
   if (!tree.size) return stats;
-  const state = { formsRewritten: 0 };
+  const state = { formsRewritten: 0, replaced: stats.replaced };
   const result = rewriteModel(context, model, tree, state);
   stats.formsRewritten = state.formsRewritten;
   const newStream = context.flateStream(result.bytes, {});
