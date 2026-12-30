@@ -1,12 +1,38 @@
 # Báo cáo kiểm thử
 
-Đợt mới nhất: 20–21/11/2026 (đợt 2 trước khi chạy thật có thu tiền); bổ sung 23/12/2026 (cài đặt như ứng dụng) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
+Đợt mới nhất: 20–21/11/2026 (đợt 2 trước khi chạy thật có thu tiền); bổ sung 23/12/2026 (cài đặt như ứng dụng) và 30/12/2026 (bản miễn phí cho GitHub Pages) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
 Các đợt trước: 19/11/2026 (đợt 1) và 12/11/2026, ở phần sau của báo cáo.
 
 ```bash
 npm test            # unit + API
 npm run test:e2e    # build rồi chạy test giao diện
 ```
+
+## Bổ sung 30/12/2026 – bản miễn phí cho GitHub Pages
+
+Thêm tính năng theo yêu cầu "đưa lên GitHub Pages". GitHub Pages chỉ phát tệp tĩnh nên không chạy được máy chủ đếm trang và thanh toán; chủ dự án chọn đưa lên một **bản miễn phí, không cho công cụ tìm kiếm lập chỉ mục**, đặt trong một repo công khai riêng chỉ chứa bản đã đóng gói (README, mục "GitHub Pages").
+
+Bản miễn phí do bước build quyết định (`npm run export:pages`), không do trang, địa chỉ hay bộ nhớ trình duyệt: chỉ gồm trình sửa, không đếm trang, không bán gói, không gọi máy chủ nào; chạy được dưới một đường dẫn con (`https://<tài khoản>.github.io/<repo>/`); cài được như ứng dụng và khi mất mạng vẫn mở, sửa và tải tệp. Bản chạy bằng máy chủ không đổi: mã của bản miễn phí không có trong `dist`, bước build từ chối ghi bản miễn phí vào `dist`, và máy chủ từ chối khởi động với một bản build miễn phí.
+
+| Bộ test | Thêm | Kiểm gì |
+|---|---|---|
+| Unit `tests/unit/billing-free.test.mjs` | 3 | Bản miễn phí: mọi lệnh xuất được cấp ngay, không trừ trang, không hộp mua, không một request; không tải tài khoản; cùng mã đó ở bản máy chủ thì hỏi máy chủ và từ chối khi mất mạng |
+| Unit `tests/unit/out-dir.test.mjs` | 4 | Thư mục nào được phép xóa để ghi bản build: trong dự án chỉ `dist` (và không bao giờ cho bản miễn phí); ngoài dự án chỉ thư mục mới, trống hoặc của lần build trước; không bao giờ là bản sao git, tệp, thư mục có tệp khác, thư mục dự án hay thư mục bao nó (kể cả qua liên kết) |
+| API `tests/server/static-export.test.mjs` | 8 | Chạy đúng lệnh ghi trong README: danh sách tệp xuất ra (không có trang quản trị, thanh toán, source map, ghi chú build), ba trang đều `noindex`, mọi địa chỉ nằm dưới đường dẫn của trang và có tệp, CSP của máy chủ nằm trong trang trước mọi script, cấu hình không có cách thanh toán nào, manifest và service worker chỉ nêu tệp của trang, tên trang được ghi an toàn, lần xuất sau thay lần trước, thư mục có tệp khác không bị đụng tới, tham số sai được nêu tên, máy chủ không khởi động với bản miễn phí |
+| Giao diện `tests/e2e/30-static-export.test.mjs` | 9 | Phát bản xuất như GitHub Pages (dưới `/pdf-app/`, không có API, ghi lại mọi request): địa chỉ trang dẫn tới trình sửa; không bộ đếm trang, không nút mua, không mục tài khoản; mở, sửa, gõ chữ, tải xuống, chuyển sang văn bản và in mà không có request nào ngoài tệp của trang; khi máy chủ tệp tắt vẫn khởi động, mở và tải xuống; Chromium đọc manifest không lỗi; hướng dẫn cài đặt nói đúng điều bản này làm được; liên kết mua gói của bản kia không mở gì; CSP trong trang chặn request, ảnh và script ra ngoài; trang 404; bản build của máy chủ không chứa mã bản miễn phí |
+
+| Giao diện `tests/e2e/23-webkit.test.mjs` | 1 | Trên WebKit (nhân của Safari): bản tĩnh dưới `/pdf-app/` khởi động, không bộ đếm trang, mở–sửa–tải xuống mà không hỏi máy chủ nào và không thiếu tệp nào, CSP ghi trong trang không chặn tệp nào của chính trang, service worker đúng phạm vi; tắt máy chủ tệp vẫn khởi động, mở và tải xuống |
+
+Kiểm thử đột biến: 15 chỗ (bước build ghi sai cờ, vẫn tính trang, vẫn tải tài khoản, worker và manifest bỏ qua đường dẫn của trang, trang không có CSP hoặc `noindex`, còn bộ đếm trang, còn mục mua trong menu, ghi chú build bị đưa lên, máy chủ chạy với bản miễn phí...), cả 15 đều làm ít nhất một test đỏ; test WebKit được thử riêng bằng một đột biến (vẫn tính trang) và cũng đỏ.
+
+Hai điều rút ra khi làm (đã ghi vào sổ tay):
+
+- Cách đầu tiên để tách hai bản (một hằng số đặt ở đầu tệp hoặc lấy từ tệp khác) không khiến bộ nén bỏ nhánh miễn phí: mã đó vẫn nằm trong bản build của máy chủ. Test soát bản build phát hiện; nay cờ được xét ngay tại chỗ dùng và `dist` không còn chữ nào của nhánh miễn phí.
+- Bản nháp đầu của test "lệnh xuất phải từ chối" đã trỏ lệnh xóa-rồi-ghi vào chính thư mục dự án và thư mục cha của nó. Bộ kiểm quyền của phiên làm việc chặn lệnh đó trước khi chạy. Đã đổi cách làm: phần quyết định nằm trong một hàm chỉ đọc, test hỏi hàm đó; test chạy lệnh thật chỉ dùng thư mục tạm. Chính test của hàm này lộ ra một lỗi nhỏ (gốc ổ đĩa `/` bị xếp sai lý do từ chối), đã sửa.
+
+Tổng sau bổ sung, chạy tại máy ngày 30/12/2026: unit 84/84, API 199/199, giao diện 249/249 (242 trên Chromium, 7 trên WebKitGTK). Lượt chạy đầy đủ bộ giao diện là 248/248, trước khi thêm test WebKit của bản tĩnh; tệp `23-webkit` sau đó chạy lại riêng, 7/7.
+
+Chưa kiểm được khi viết báo cáo này: trang thật trên `github.io` (chủ dự án phải tạo repo công khai và bật Pages trước); Safari/iPhone thật (WebKitGTK thì đã chạy); cài thật trên điện thoại.
 
 ## Bổ sung 23/12/2026 – cài đặt như ứng dụng (PWA)
 
