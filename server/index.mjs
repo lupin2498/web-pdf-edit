@@ -37,6 +37,16 @@ if (config.adminToken && config.adminToken.length < 12) {
 if (!fs.existsSync(path.join(config.distDir, 'build.json'))) {
   fail([`Chưa có bản build trong ${config.distDir}.`, 'Chạy "npm ci" rồi "npm run build" trong thư mục mã nguồn, sau đó khởi động lại.']);
 }
+// The free edition (the static export) counts no pages: the server never serves it.
+let buildNotes = null;
+try {
+  buildNotes = JSON.parse(fs.readFileSync(path.join(config.distDir, 'build.json'), 'utf8'));
+} catch {
+  buildNotes = null;
+}
+if (!buildNotes || buildNotes.free) {
+  fail([buildNotes ? `Bản build trong ${config.distDir} là bản miễn phí (bản xuất tĩnh, không tính trang), không dùng được với máy chủ.` : `Không đọc được ${path.join(config.distDir, 'build.json')}.`, 'Chạy "npm run build" trong thư mục mã nguồn để tạo lại bản build, sau đó khởi động lại.']);
+}
 
 let app;
 try {

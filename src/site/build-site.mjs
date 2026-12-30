@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ICON_PATHS } from '../renderer/js/ui/icons.js';
 import { T, TOOLS, TOOL_TEXT, PAGES, LEGAL, LANGS, toolPath, appPath } from './content.mjs';
+import { STRICT_POLICY } from '../../server/policy.mjs';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -475,7 +476,19 @@ function notFoundPage(assets) {
   return { path: '/404.html', html: page({ lang, title: `${s.title} | %%SITE_NAME%%`, description: s.text, pathname: '/404.html', alternates: [], assets, body, noindex: true, bodyClass: 'notfound-page' }), index: false };
 }
 
-function appPage(assets) {
+// What a static host cannot say in a header is said in the page: the policy
+// the server sends with the editor when no ad or analytics code is
+// configured (the server adds frame-ancestors, which has no effect in a
+// <meta>). It stands before every script and style sheet of the page.
+const STATIC_CSP = STRICT_POLICY.join('; ');
+// The free edition is for trying the editor and for its owner: search engines are asked to stay away.
+const HIDDEN = '<meta name="robots" content="noindex, nofollow" />';
+
+/**
+ * The editor page. `base` is the path of the site ("/" on its own domain);
+ * the free edition (no server) gets its policy and its "do not index" here.
+ */
+function appPage(assets, { base = '/', free = false } = {}) {
   return {
     path: '/app/',
     index: false,
@@ -485,17 +498,23 @@ function appPage(assets) {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>%%SITE_NAME%% – Trình chỉnh sửa PDF</title>
-    <meta name="description" content="Chỉnh sửa, chú thích, sắp xếp, gộp và chuyển đổi PDF ngay trên trình duyệt." />
-    <link rel="canonical" href="%%SITE_URL%%/app/" />
+    <meta name="description" content="Chỉnh sửa, chú thích, sắp xếp, gộp và chuyển đổi PDF ngay trên trình duyệt." />${
+      free
+        ? `
+    ${HIDDEN}
+    <meta http-equiv="Content-Security-Policy" content="${STATIC_CSP}" />`
+        : `
+    <link rel="canonical" href="%%SITE_URL%%/app/" />`
+    }
     <meta name="theme-color" content="#1f2a44" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="${base}favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="${base}apple-touch-icon.png" />
+    <link rel="manifest" href="${base}manifest.webmanifest" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="%%SITE_NAME%%" />
-    <script src="/${assets.theme}"></script>
-    <link rel="stylesheet" href="/${assets.appCss}" />
-    <link rel="modulepreload" href="/${assets.appJs}" />
+    <script src="${base}${assets.theme}"></script>
+    <link rel="stylesheet" href="${base}${assets.appCss}" />
+    <link rel="modulepreload" href="${base}${assets.appJs}" />
     <script type="application/json" id="pe-config">%%PUBLIC_CONFIG%%</script>
     %%HEAD_EXTRA%%
   </head>
@@ -507,7 +526,63 @@ function appPage(assets) {
     </div>
     <noscript><div class="noscript">Trình chỉnh sửa cần JavaScript. / The editor needs JavaScript.</div></noscript>
     <div id="print-container" aria-hidden="true"></div>
-    <script type="module" src="/${assets.appJs}"></script>
+    <script type="module" src="${base}${assets.appJs}"></script>
+  </body>
+</html>
+`,
+  };
+}
+
+// The two other pages of the free edition: the address of the site itself
+// leads to the editor, and an address that does not exist says so. They
+// carry their few styles themselves (the style sheet of the site is not
+// part of this edition).
+const STATIC_STYLE =
+  '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f3f4f8;color:#1f2a44}main{padding:24px;text-align:center}a{color:#2f55e0;font-weight:600}@media (prefers-color-scheme:dark){body{background:#0f1526;color:#e8ebf5}a{color:#8fa8ff}}</style>';
+
+function staticIndexPage() {
+  return {
+    path: '/',
+    index: false,
+    html: `<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>%%SITE_NAME%%</title>
+    ${HIDDEN}
+    <meta http-equiv="refresh" content="0; url=app/" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    ${STATIC_STYLE}
+  </head>
+  <body>
+    <main><a href="app/">%%SITE_NAME%% – Trình chỉnh sửa PDF</a></main>
+  </body>
+</html>
+`,
+  };
+}
+
+function staticNotFoundPage(base) {
+  return {
+    path: '/404.html',
+    index: false,
+    html: `<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Không tìm thấy trang – %%SITE_NAME%%</title>
+    ${HIDDEN}
+    <link rel="icon" href="${base}favicon.svg" type="image/svg+xml" />
+    ${STATIC_STYLE}
+  </head>
+  <body>
+    <main>
+      <h1>Không tìm thấy trang</h1>
+      <p>Page not found.</p>
+      <p><a href="${base}app/">%%SITE_NAME%% – Trình chỉnh sửa PDF</a></p>
+    </main>
   </body>
 </html>
 `,
@@ -573,30 +648,36 @@ function adminPage(assets) {
 
 // ---------------------------------------------------------------------------
 
-export async function buildSite({ root, outdir, manifest: bundles }) {
+export async function buildSite({ root, outdir, manifest: bundles, base = '/', free = false }) {
   const need = (name, kind) => {
     const v = bundles[name] && bundles[name][kind];
     if (!v) throw new Error(`Missing bundle ${name}.${kind}`);
     return v;
   };
-  const assets = {
-    js: need('site', 'js'),
-    css: need('site-styles', 'css'),
-    theme: need('theme', 'js'),
-    appJs: need('app', 'js'),
-    appCss: need('app-styles', 'css'),
-    pay: need('pay', 'js'),
-    admin: need('admin', 'js'),
-  };
   const pages = [];
-  for (const lang of LANGS) {
-    pages.push(homePage(lang, assets));
-    for (const tool of TOOLS) pages.push(toolPage(tool, lang, assets));
-    pages.push(pricingPage(lang, assets));
-    pages.push(legalPage('privacy', lang, assets));
-    pages.push(legalPage('terms', lang, assets));
+  if (free) {
+    // No server, nothing to sell: the editor, the way to it and a "not found" page.
+    const assets = { theme: need('theme', 'js'), appJs: need('app', 'js'), appCss: need('app-styles', 'css') };
+    pages.push(appPage(assets, { base, free }), staticIndexPage(), staticNotFoundPage(base));
+  } else {
+    const assets = {
+      js: need('site', 'js'),
+      css: need('site-styles', 'css'),
+      theme: need('theme', 'js'),
+      appJs: need('app', 'js'),
+      appCss: need('app-styles', 'css'),
+      pay: need('pay', 'js'),
+      admin: need('admin', 'js'),
+    };
+    for (const lang of LANGS) {
+      pages.push(homePage(lang, assets));
+      for (const tool of TOOLS) pages.push(toolPage(tool, lang, assets));
+      pages.push(pricingPage(lang, assets));
+      pages.push(legalPage('privacy', lang, assets));
+      pages.push(legalPage('terms', lang, assets));
+    }
+    pages.push(notFoundPage(assets), appPage(assets), payPage('checkout', assets), payPage('done', assets), adminPage(assets));
   }
-  pages.push(notFoundPage(assets), appPage(assets), payPage('checkout', assets), payPage('done', assets), adminPage(assets));
 
   for (const p of pages) {
     const file = p.path.endsWith('/') ? path.join(outdir, p.path, 'index.html') : path.join(outdir, p.path);

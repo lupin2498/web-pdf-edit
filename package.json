@@ -13,6 +13,7 @@
     "build": "node scripts/build.mjs",
     "build:dev": "node scripts/build.mjs --dev",
     "start": "node server/index.mjs",
+    "export:pages": "node scripts/export-static.mjs",
     "dev": "node scripts/build.mjs --dev && node server/index.mjs",
     "test": "npm run test:unit && npm run test:server",
     "test:unit": "node --test \"tests/unit/**/*.test.mjs\"",

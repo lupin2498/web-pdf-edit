@@ -74,6 +74,7 @@ export const vi = {
   'install.desktop.2': 'Bấm biểu tượng cài đặt ở cuối thanh địa chỉ, hoặc mở menu của trình duyệt và chọn mục cài đặt trang này làm ứng dụng.',
   'install.desktop.3': 'Sau khi cài, có thể mở tệp PDF bằng ứng dụng ngay từ trình quản lý tệp (mục “Mở bằng”).',
   'install.offlineNote': 'Khi mất mạng bạn vẫn mở và sửa được tệp. Tải tệp xuống cần có mạng, vì số trang được tính ở máy chủ.',
+  'install.offlineNoteFree': 'Khi mất mạng bạn vẫn mở, sửa và tải được tệp xuống: mọi việc diễn ra trên thiết bị của bạn.',
 
   'quota.free': '{n} trang miễn phí',
   'quota.freeShort': 'Miễn phí: {n}',
@@ -257,6 +258,7 @@ export const en = {
   'install.desktop.2': 'Click the install icon at the end of the address bar, or open the menu of the browser and choose to install this page as an app.',
   'install.desktop.3': 'Once installed, PDF files can be opened with the app straight from the file manager (“Open with”).',
   'install.offlineNote': 'Without a connection you can still open and edit files. Downloading needs a connection, because pages are counted by the server.',
+  'install.offlineNoteFree': 'Without a connection you can still open, edit and download files: everything happens on your device.',
 
   'quota.free': '{n} free pages',
   'quota.freeShort': 'Free: {n}',

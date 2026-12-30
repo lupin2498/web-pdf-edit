@@ -10,6 +10,20 @@
 // over before that (offline, nothing that costs pages can be exported).
 import { readConfig } from './config.js';
 
+/* global __FREE_EDITION__ */
+// The free edition: the editor on a host without a server (the static
+// export, scripts/export-static.mjs). Nothing is counted or sold there, and
+// the editor never asks a server for anything.
+//
+// `__FREE_EDITION__` is written by the build (scripts/build.mjs), not read
+// from the page: for the edition a server runs it is `false`, and the
+// minifier then leaves what is behind it out of the bundle. Nothing a
+// visitor can change (the address, storage, the configuration in the page)
+// turns it on. It is tested where it is used, in these very words: the
+// minifier removes a branch only when it sees the constant in the condition
+// itself, not when the value comes through a variable or another file
+// (tests/e2e/30-static-export.test.mjs looks for what is left).
+
 const CACHE_KEY = 'pdfedit.account';
 // Charges queued by older versions while offline; no longer used.
 const LEGACY_PENDING_KEY = 'pdfedit.pendingUsage';
@@ -84,6 +98,8 @@ class BillingClient extends EventTarget {
   }
 
   async request(path, { method = 'GET', body = null, timeout = 15000 } = {}) {
+    // The free edition has no server: nothing is ever asked.
+    if (typeof __FREE_EDITION__ === 'boolean' && __FREE_EDITION__) throw new ApiError(0, 'network', 'The free edition has no server');
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeout);
     let res;
@@ -114,6 +130,8 @@ class BillingClient extends EventTarget {
   }
 
   init() {
+    // The free edition counts nothing: there is no account to load.
+    if (typeof __FREE_EDITION__ === 'boolean' && __FREE_EDITION__) return Promise.resolve(this.account);
     if (!this.ready) {
       try {
         localStorage.removeItem(LEGACY_PENDING_KEY);
@@ -306,7 +324,9 @@ function blockedOffline(info) {
 export async function authorize(session, entries, action) {
   const keys = [...new Set(entries.map(pageKey))];
   const paid = paidKeys(session);
-  const unpaid = () => keys.filter((k) => !paid.has(k));
+  // In the free edition no page costs anything: the ticket is good at once
+  // and committing it asks nobody.
+  const unpaid = () => (typeof __FREE_EDITION__ === 'boolean' && __FREE_EDITION__ ? [] : keys.filter((k) => !paid.has(k)));
   const info = { total: keys.length, action, name: session.name };
   const ticket = {
     pages: unpaid().length,

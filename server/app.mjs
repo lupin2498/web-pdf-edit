@@ -7,6 +7,8 @@ import { openDatabase } from './db.mjs';
 import { Billing, BillingError, newAccountId } from './billing.mjs';
 import { publicConfig } from './config.mjs';
 import { createStatic, inlineJson, escapeHtml } from './static.mjs';
+import { webManifest } from './manifest.mjs';
+import { STRICT_POLICY } from './policy.mjs';
 import { packsHtml } from '../src/site/pricing-html.mjs';
 import { vietQrPayload } from './payments/vietqr.mjs';
 import { PayPal } from './payments/paypal.mjs';
@@ -39,19 +41,7 @@ function hasThirdParty(config) {
   return !!(config.ads.adsenseClient || config.ads.customHead || Object.keys(config.ads.customSlots).length || config.analytics.gaId);
 }
 
-const STRICT_CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data: blob:",
-  "worker-src 'self' blob:",
-  "connect-src 'self' data: blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'self'",
-].join('; ');
+const STRICT_CSP = [...STRICT_POLICY, "frame-ancestors 'self'"].join('; ');
 
 /** A request address for the log: restore codes and payment tokens stay out of it. */
 export function loggedUrl(url) {
@@ -512,39 +502,6 @@ export async function createApp(config, { clock = () => Date.now(), fetchImpl = 
     return lines.join('\n') + (lines.length ? '\n' : '');
   }
 
-  // The installable app (PWA) carries the configured site name. It opens the
-  // editor; the pages of the site stay inside its window (scope "/").
-  function webManifest() {
-    return {
-      // What makes two installs the same app: never change it.
-      id: '/app/',
-      name: config.siteName,
-      short_name: config.siteName.slice(0, 12),
-      description: 'Chỉnh sửa, chú thích, sắp xếp, gộp và chuyển đổi PDF. Tệp không rời khỏi thiết bị của bạn.',
-      lang: 'vi',
-      dir: 'ltr',
-      start_url: '/app/',
-      scope: '/',
-      display: 'standalone',
-      background_color: '#f3f4f8',
-      theme_color: '#151d33',
-      categories: ['productivity', 'utilities'],
-      icons: [
-        { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-        { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-        // Android cuts its own shape out of these: the background fills the
-        // square and the drawing stays inside the safe zone.
-        { src: '/icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
-        { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
-      ],
-      // "Open with" on a computer: the file goes to the window that is
-      // already open (a new tab of the editor) instead of a second window.
-      file_handlers: [{ action: '/app/', accept: { 'application/pdf': ['.pdf'] } }],
-      launch_handler: { client_mode: ['focus-existing', 'auto'] },
-    };
-  }
-
   // OFFLINE_APP=0: browsers that still have the service worker of the editor
   // fetch this one instead. It deletes what was kept and takes itself out.
   const RETIRED_SERVICE_WORKER = `// The offline copy of the editor is switched off (OFFLINE_APP=0).
@@ -631,7 +588,8 @@ self.addEventListener('activate', (event) => {
         if (healthCheck()) sendJson(res, 200, { ok: true });
         else sendJson(res, 503, { ok: false, error: 'database' });
       } else if (p === '/manifest.webmanifest') {
-        sendText(res, 200, JSON.stringify(webManifest()), 'application/manifest+json; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
+        // The installable app (PWA) carries the configured site name.
+        sendText(res, 200, JSON.stringify(webManifest({ siteName: config.siteName })), 'application/manifest+json; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
       } else if (p === SERVICE_WORKER_PATH && !config.offlineApp) {
         sendText(res, 200, RETIRED_SERVICE_WORKER, 'text/javascript; charset=utf-8', { 'Cache-Control': 'no-cache' });
       } else if (p === '/ads.txt') {

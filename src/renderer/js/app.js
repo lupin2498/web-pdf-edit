@@ -16,6 +16,9 @@ import { adSlot, configureAds, refreshAds } from '../../web/ads.js';
 import { safeFileName } from '../../web/api.js';
 import { formatMoney, packPrice } from '../../web/config.js';
 
+/* global __FREE_EDITION__ */
+// (the free edition, written by the build: see src/web/billing.js)
+
 // Tasks that act on the document a landing page handed over.
 const TOOL_ACTIONS = new Set(['edit', 'organize', 'split', 'compress', 'word', 'image', 'text', 'protect', 'sign', 'annotate', 'convert']);
 
@@ -71,7 +74,8 @@ export class App {
     if (params.has('lang') || buy || install) history.replaceState(null, '', location.pathname + (tool ? `?tool=${encodeURIComponent(tool)}` : '') + location.hash);
     await this.startWith(tool, initial || []);
     this.refreshRecent();
-    if (buy) openPaywall(null, { packId: buy });
+    // (nothing is sold in the free edition)
+    if (buy && !(typeof __FREE_EDITION__ === 'boolean' && __FREE_EDITION__)) openPaywall(null, { packId: buy });
     else if (install && installState() !== 'installed') this.installDialog();
   }
 
@@ -203,14 +207,18 @@ export class App {
     this.themeBtn = h('button', { class: 'tb-btn', 'data-tip': t('web.toggleTheme'), 'aria-label': t('web.toggleTheme'), onclick: () => this.toggleTheme() }, icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'));
     const langBtn = h('button', { class: 'tb-btn tb-lang', 'data-tip': t('web.language'), 'aria-label': t('web.language'), onclick: (e) => this.languageMenu(e.currentTarget) }, icon('globe'), h('span', null, getLanguage().toUpperCase()));
     const siteHome = `${billing.config.base}${getLanguage() === 'en' ? 'en/' : ''}`;
+    // The free edition is the editor alone: there is no site to go back to,
+    // and pages are neither counted nor sold.
+    const logo = typeof __FREE_EDITION__ === 'boolean' && __FREE_EDITION__ ? h('span', { class: 'app-logo' }, icon('logo'), h('span', null, t('app.name'))) : h('a', { class: 'app-logo', href: siteHome, title: t('web.backToSite') }, icon('logo'), h('span', null, t('app.name')));
+    const allowance = typeof __FREE_EDITION__ === 'boolean' && __FREE_EDITION__ ? [] : [this.quotaEl, this.buyBtn];
     const titlebar = h(
       'header',
       { class: 'titlebar' },
-      h('a', { class: 'app-logo', href: siteHome, title: t('web.backToSite') }, icon('logo'), h('span', null, t('app.name'))),
+      logo,
       this.tabsEl,
       h('button', { class: 'tab-new', 'data-tip': t('file.open'), 'aria-label': t('file.open'), onclick: () => this.openDialog() }, icon('plus')),
       h('div', { class: 'titlebar-spacer' }),
-      h('div', { class: 'titlebar-actions' }, this.quotaEl, this.buyBtn, langBtn, this.themeBtn),
+      h('div', { class: 'titlebar-actions' }, ...allowance, langBtn, this.themeBtn),
     );
     this.ribbonTabsEl = h('div', { class: 'ribbon-tabs' });
     this.ribbonBody = h('div', { class: 'ribbon-body' });
@@ -580,9 +588,7 @@ export class App {
       { separator: true },
       { label: t('file.close'), icon: 'close', disabled: !doc, onClick: () => this.closeTab(this.active) },
       { separator: true },
-      { label: t('account.title'), icon: 'user', onClick: () => openAccount() },
-      { label: t('quota.buy'), icon: 'sparkles', onClick: () => openPaywall() },
-      { separator: true },
+      ...(typeof __FREE_EDITION__ === 'boolean' && __FREE_EDITION__ ? [] : [{ label: t('account.title'), icon: 'user', onClick: () => openAccount() }, { label: t('quota.buy'), icon: 'sparkles', onClick: () => openPaywall() }, { separator: true }]),
       ...(installState() === 'prompt' || installState() === 'manual' ? [{ label: t('install.menu'), icon: 'devices', onClick: () => this.install() }] : []),
       { label: t('settings.title'), icon: 'settings', onClick: () => this.features.settings.open(this) },
       { label: t('about.title'), icon: 'help', onClick: () => this.features.settings.about(this) },
@@ -715,7 +721,8 @@ export class App {
         h('ol', null, [1, 2, 3].map((n) => h('li', null, t(`install.${d}.${n}`)))),
         // The app on the home screen of an iPhone does not share the cookies
         // of Safari: purchased pages come along with the restore code only.
-        d === 'ios' ? h('div', { class: 'hint' }, t('install.ios.note')) : null,
+        // (the note is about pages that were bought: nothing is sold in the free edition)
+        d === 'ios' && !(typeof __FREE_EDITION__ === 'boolean' && __FREE_EDITION__) ? h('div', { class: 'hint' }, t('install.ios.note')) : null,
       );
     const now = h('button', { class: 'btn primary', type: 'button', dataset: { action: 'install-now' } }, t('install.button'));
     const blocked = h('div', { class: 'error-text' }, t('install.inapp'));
@@ -726,7 +733,8 @@ export class App {
       blocked,
       h('div', { class: 'install-now' }, now),
       [device, ...['android', 'ios', 'desktop'].filter((d) => d !== device)].map(steps),
-      h('div', { class: 'hint' }, t('install.offlineNote')),
+      // (without a server nothing is charged, so nothing needs a connection)
+      h('div', { class: 'hint' }, t(typeof __FREE_EDITION__ === 'boolean' && __FREE_EDITION__ ? 'install.offlineNoteFree' : 'install.offlineNote')),
     );
     // The browser may hand over its install dialog while this one is open.
     const sync = () => {

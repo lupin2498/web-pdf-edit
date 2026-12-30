@@ -263,6 +263,44 @@ docker exec pdf-edit node -e "new (require('node:sqlite').DatabaseSync)('/data/p
 
 nginx hoặc Cloudflare cũng dùng được: chuyển tiếp tới cổng `PORT`, giữ nguyên header `Host`, đặt `X-Forwarded-For` và `X-Forwarded-Proto`, rồi đặt `TRUST_PROXY` bằng số proxy đứng trước máy chủ (Cloudflare: `cloudflare`). Bắt buộc HTTPS khi thu tiền. Các tệp tĩnh có hash được cache 1 năm và nén sẵn brotli/gzip.
 
+### GitHub Pages (bản miễn phí, không có máy chủ)
+
+GitHub Pages chỉ phát tệp tĩnh, không chạy được máy chủ đếm trang và thanh toán. Bản đưa lên đó vì vậy là **bản miễn phí**:
+
+- chỉ gồm trình sửa (`app/`); không có các trang giới thiệu, bảng giá, thanh toán và trang quản trị;
+- không đếm trang, không bán gói, không có tài khoản và mã khôi phục, không có quảng cáo;
+- yêu cầu công cụ tìm kiếm không lập chỉ mục;
+- vẫn xử lý mọi tệp ngay trên thiết bị, vẫn cài được như ứng dụng (PWA); khi mất mạng vẫn mở, sửa **và tải tệp xuống** được.
+
+Bản chạy bằng máy chủ (`npm run build`, `npm start`) không thay đổi: mã của bản miễn phí không có trong bản build đó, và máy chủ từ chối khởi động nếu `dist` là bản miễn phí.
+
+Tạo bản xuất (cần Node 22 và đã chạy `npm ci`). Thay `pdf-app` bằng tên repo GitHub Pages; trang sẽ ở `https://<tên tài khoản>.github.io/pdf-app/`:
+
+<!-- pages:export -->
+```bash
+npm run export:pages -- --base=/pdf-app/ --out=../pdf-app-site
+```
+
+| Tham số | Ý nghĩa |
+| --- | --- |
+| `--base` | Đường dẫn của trang, có dấu `/` ở đầu và cuối. Repo tên `pdf-app` thì là `/pdf-app/`; repo `<tên tài khoản>.github.io` hoặc tên miền riêng thì là `/`. |
+| `--out` | Thư mục ghi kết quả. Lệnh xóa sạch thư mục này trước khi ghi, nên chỉ nhận thư mục mới, thư mục trống hoặc thư mục của lần xuất trước; thư mục của dự án và bản sao git bị từ chối. |
+| `--name="Tên"` | Tên hiện trong trình sửa và tên ứng dụng khi cài (mặc định `PDF Edit`). |
+
+Đưa lên GitHub:
+
+1. Tạo một repo **công khai** (tài khoản GitHub miễn phí chỉ bật được Pages cho repo công khai). Repo đó chỉ chứa bản đã đóng gói; mã nguồn vẫn ở repo này.
+2. Chép toàn bộ nội dung thư mục xuất, kể cả tệp ẩn `.nojekyll`, vào repo đó rồi commit và push (trong đó có sẵn một `README.md` ngắn nói repo chứa gì).
+3. Trên GitHub mở **Settings → Pages**, ở **Build and deployment** chọn **Source: Deploy from a branch**, chọn nhánh vừa push và thư mục `/ (root)`, bấm **Save**. Sau một hai phút trang có ở địa chỉ nêu trên; liên kết cài đặt là `https://<tên tài khoản>.github.io/pdf-app/app/?install=1`.
+
+Cập nhật: chạy lại lệnh xuất, thay toàn bộ tệp trong repo bằng bản mới (tệp trong `assets/` đổi tên theo nội dung, bản cũ không còn dùng), commit và push. Người đã cài ứng dụng nhận bản mới khi mở lại lúc có mạng; GitHub có thể còn phát bản cũ thêm khoảng 10 phút.
+
+Giới hạn của bản này:
+
+- Đổi tên repo hoặc chuyển sang tên miền riêng thì phải xuất lại với `--base` mới.
+- Mọi trang GitHub Pages của một tài khoản chung một địa chỉ gốc (`<tên tài khoản>.github.io`), nên trình duyệt để chúng dùng chung bộ nhớ (danh sách tệp gần đây, cài đặt của trình sửa). Đừng đặt cạnh nó một trang không do bạn kiểm soát. Nếu một trang khác của bạn có service worker tự xóa mọi bộ nhớ đệm, nó xóa luôn bản trình sửa giữ để chạy khi mất mạng; mở lại trình sửa lúc có mạng là có lại.
+- Máy chủ tệp tĩnh không gửi được tiêu đề bảo mật: chính sách nội dung (CSP) được ghi ngay trong trang, còn việc chống nhúng trang vào khung của trang khác thì không có.
+
 ## Kiểm thử
 
 ```bash

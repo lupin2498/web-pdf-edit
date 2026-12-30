@@ -1,6 +1,8 @@
 // Service worker of the editor. It is served as /app/sw.js, so the only page
 // it can ever control is the editor (/app/): never the pages of the site, the
-// payment pages, the admin page or the API.
+// payment pages, the admin page or the API. (The free edition may live below
+// the root of its host, https://user.github.io/name/: every path here starts
+// from where the worker itself is, <site>app/sw.js.)
 //
 // What it does:
 //   - at install it keeps what the editor needs to start (the page, the
@@ -9,9 +11,9 @@
 //   - the page itself comes from the network first (it carries the settings
 //     of the site) and from the kept copy when the network fails, the server
 //     is down or the answer takes too long;
-//   - a file under /assets/ never changes under its name: the kept copy is
+//   - a file under assets/ never changes under its name: the kept copy is
 //     used, and what is fetched later (document fonts, pdf.js data) is kept;
-//   - everything else is left to the browser. /api/ is never answered from a
+//   - everything else is left to the browser. api/ is never answered from a
 //     cache (pages are charged by the server, see src/web/billing.js) and
 //     requests to other sites (ads, analytics, PayPal) are not touched.
 //
@@ -27,7 +29,10 @@ const PRECACHE = __SW_PRECACHE__;
 // The bundle the page of this build loads: tells a page of this build from one of another.
 const APP_JS = __SW_APP_JS__;
 
-const PAGE = '/app/';
+// The path of the site: "/" on its own domain.
+const SITE = new URL('../', self.location.href).pathname;
+const PAGE = `${SITE}app/`;
+const FILES = `${SITE}assets/`;
 const PREFIX = 'pdfedit-';
 const SHELL = `${PREFIX}shell-${BUILD}`;
 const ASSETS = `${PREFIX}assets-${BUILD}`;
@@ -123,5 +128,5 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname === PAGE) event.respondWith(editorPage(event));
     return;
   }
-  if (url.pathname.startsWith('/assets/')) event.respondWith(asset(event));
+  if (url.pathname.startsWith(FILES)) event.respondWith(asset(event));
 });

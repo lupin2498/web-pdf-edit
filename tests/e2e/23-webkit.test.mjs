@@ -12,9 +12,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { startServer, ensureFixtures, FIXTURES, OUT, ROOT } from './launch.mjs';
+import { startStaticHost } from './static-host.mjs';
 
 const has = (cmd) => {
   try {
@@ -309,5 +311,76 @@ test('WebKit: the service worker keeps the editor and starts it with the server 
     await until('return !!window.__app.activeDoc && !!document.querySelector(".doc-view:not(.hidden) .page canvas")', 60000, 'the document to be drawn without the server');
   } finally {
     await server.resume();
+  }
+});
+
+// The free edition (scripts/export-static.mjs) on a host that only serves
+// files, below a path, as GitHub Pages serves a project site. It has no test
+// handles: what happened is read from the page (the title marks a changed
+// document with a star) and from the requests the host noted.
+test('WebKit: the free edition below a path starts, downloads without asking a server, and starts with its host gone', { skip }, async () => {
+  const BASE = '/pdf-app/';
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pdfedit-pages-webkit-'));
+  const site = path.join(work, 'site');
+  const exported = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'export-static.mjs'), `--base=${BASE}`, `--out=${site}`], { encoding: 'utf8' });
+  assert.equal(exported.status, 0, exported.stderr || exported.stdout);
+  const host = await startStaticHost(site, BASE);
+  const drawn = 'return !!document.querySelector(".doc-view:not(.hidden) .page canvas")';
+  const changed = 'return /\\*/.test(document.title) && !document.querySelector(".download-btn").disabled';
+  const saved = 'return !/\\*/.test(document.title)';
+  const refusals = 'return document.querySelectorAll(".modal.offline-notice, .modal.paywall, .toast.error").length';
+  /** Turns the first page and downloads: afterwards the document is no longer marked as changed. */
+  const changeAndDownload = async () => {
+    await click('.rb-btn[data-cmd="rotR"]');
+    await until(changed, 20000, 'the change to show in the title');
+    await click('.download-btn');
+    await until(saved, 30000, 'the download to finish');
+    assert.equal(await run(refusals), 0, 'nothing was refused');
+  };
+  try {
+    await run('if (window.__app) window.__app.skipLeaveGuard = true;');
+    // The address of the site itself leads to the editor.
+    await wd('POST', `/session/${sid}/url`, { url: `${host.url}/` });
+    await until(`return location.pathname === "${BASE}app/" && !!document.querySelector(".home-card")`, 60000, 'the editor of the free edition to start');
+    await run(`
+      window.__refused = [];
+      document.addEventListener('securitypolicyviolation', (e) => window.__refused.push(e.violatedDirective + ' ' + e.blockedURI));
+    `);
+    assert.equal(await run('return document.querySelectorAll(".quota-pill, .buy-btn").length'), 0, 'no page counter and nothing to buy');
+    assert.equal(await run('return typeof window.__app'), 'undefined');
+
+    await pick('document.querySelector(".tab-new").click()', path.join(FIXTURES, 'ten-pages.pdf'));
+    await until(drawn, 60000, 'the document to be drawn');
+    await changeAndDownload();
+
+    const worker = await runAsync(`
+      const done = arguments[0];
+      navigator.serviceWorker.ready.then(async (reg) => {
+        if (!navigator.serviceWorker.controller) await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+        done({ scope: new URL(reg.scope).pathname, script: new URL(reg.active.scriptURL).pathname });
+      }, (e) => done({ error: String(e) }));`);
+    assert.deepEqual(worker, { scope: `${BASE}app/`, script: `${BASE}app/sw.js` });
+    // Nobody was asked for anything but files of the site, and none of them was missing.
+    assert.deepEqual(
+      host.requests.filter((r) => r.method !== 'GET' || /\/api\//.test(r.path) || (r.path.startsWith(BASE) && r.status >= 400)).map((r) => `${r.method} ${r.path} ${r.status}`),
+      [],
+    );
+    // The policy written into the page lets all of the editor's own files through.
+    assert.deepEqual(await run('return window.__refused'), []);
+
+    await host.pause();
+    try {
+      await wd('POST', `/session/${sid}/refresh`, {});
+      await until('return !!document.querySelector(".home-card") && !!navigator.serviceWorker.controller', 30000, 'the editor to start from the kept copy');
+      await pick('document.querySelector(".tab-new").click()', path.join(FIXTURES, 'standard.pdf'));
+      await until(drawn, 60000, 'the document to be drawn without the host');
+      // Nothing is charged here, so a download needs no connection.
+      await changeAndDownload();
+    } finally {
+      await host.resume();
+    }
+  } finally {
+    await host.close();
+    fs.rmSync(work, { recursive: true, force: true });
   }
 });

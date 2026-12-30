@@ -4,21 +4,56 @@
 //
 //   node scripts/build.mjs          production build (minified, pre-compressed)
 //   node scripts/build.mjs --dev    readable bundles with inline source maps
+//
+// The free edition, for hosting without a server (see scripts/export-static.mjs,
+// which calls this and finishes the pages):
+//
+//   node scripts/build.mjs --free --base=/name/ --out=<directory>
+//
+// --free   nothing is counted or sold: the editor never asks a server, and
+//          only the editor page is built (no site, payment or admin pages)
+// --base   path of the site below the root of its host (free edition only)
+// --out    where to write (default: dist)
 import crypto from 'node:crypto';
 import { build, transform } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { outDirProblem } from './out-dir.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const outdir = path.join(root, 'dist');
+const option = (name) => {
+  const arg = process.argv.find((a) => a.startsWith(`--${name}=`));
+  return arg ? arg.slice(name.length + 3) : null;
+};
+const outdir = option('out') ? path.resolve(option('out')) : path.join(root, 'dist');
 const dev = process.argv.includes('--dev');
+const free = process.argv.includes('--free');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const pdfjsPkg = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', 'pdfjs-dist', 'package.json'), 'utf8'));
 
-// The site is served from the root of its domain (see server/).
-const base = '/';
+// The site is served from the root of its domain (see server/). Only the
+// free edition, which has no server, may live below it (a project site of
+// GitHub Pages is https://<user>.github.io/<name>/).
+const base = option('base') || '/';
+if (!/^\/([A-Za-z0-9._~-]+\/)*$/.test(base)) throw new Error(`--base must look like /name/ (got "${base}")`);
+if (base !== '/' && !free) throw new Error('--base is for the free edition only (--free): the pages of the site and the server expect the root of the domain');
+// The directory is emptied before anything is written (scripts/out-dir.mjs
+// says what may be lost): dist/ for the build of the server, and for --out a
+// directory outside the project that is new, empty or holds an earlier build.
+const problem = outDirProblem({ root, outdir, free });
+if (problem) {
+  throw new Error(
+    {
+      dist: '--free needs --out=<directory>: dist is the build the server serves, and the free edition counts no pages (see scripts/export-static.mjs)',
+      project: `--out: ${outdir} is the project directory, in it or around it; name a directory outside the project`,
+      file: `--out: ${outdir} is not a directory`,
+      checkout: `--out: ${outdir} is a git checkout; build into an empty directory and copy the files`,
+      'other-files': `--out: ${outdir} holds files that are not an earlier build; name a new or an empty directory`,
+    }[problem],
+  );
+}
 
 // Oldest browsers the site supports. esbuild lowers syntax for them; it adds
 // no APIs (see tests/e2e/20-browser-support.test.mjs).
@@ -60,12 +95,17 @@ if (fs.existsSync(publicDir)) fs.cpSync(publicDir, outdir, { recursive: true });
 const entryPoints = {
   app: path.join(root, 'src', 'renderer', 'js', 'main.js'),
   'app-styles': path.join(root, 'src', 'web', 'editor.css'),
-  site: path.join(root, 'src', 'site', 'site.js'),
-  'site-styles': path.join(root, 'src', 'site', 'site.css'),
   // A classic script run in <head> before the first paint (no imports).
   theme: path.join(root, 'src', 'site', 'theme.js'),
-  admin: path.join(root, 'src', 'site', 'admin.js'),
-  pay: path.join(root, 'src', 'site', 'pay.js'),
+  // The free edition is the editor alone.
+  ...(free
+    ? {}
+    : {
+        site: path.join(root, 'src', 'site', 'site.js'),
+        'site-styles': path.join(root, 'src', 'site', 'site.css'),
+        admin: path.join(root, 'src', 'site', 'admin.js'),
+        pay: path.join(root, 'src', 'site', 'pay.js'),
+      }),
 };
 
 const result = await build({
@@ -89,6 +129,8 @@ const result = await build({
     'process.env.NODE_ENV': dev ? '"development"' : '"production"',
     __APP_VERSION__: JSON.stringify(pkg.version),
     __BASE__: JSON.stringify(base),
+    // false: the code of the free edition is not in the bundle at all (src/web/config.js).
+    __FREE_EDITION__: JSON.stringify(free),
     __PDFJS_BASE__: JSON.stringify(`${base}${pdfjsDir}/`),
     __PDFJS_WORKER__: JSON.stringify(workerFile),
     __FONT_BASE__: JSON.stringify(`${base}assets/fonts/`),
@@ -119,7 +161,7 @@ for (const name of Object.keys(manifest)) {
 
 // ---------------------------------------------------------------- pages
 const { buildSite } = await import('../src/site/build-site.mjs');
-const pages = await buildSite({ root, outdir, base, manifest, version: pkg.version, dev });
+const pages = await buildSite({ root, outdir, base, manifest, version: pkg.version, dev, free });
 
 // ---------------------------------------------------------------- service worker
 // The installed app starts without a connection from what its service worker
@@ -171,14 +213,15 @@ await build({
 
 fs.writeFileSync(
   path.join(outdir, 'build.json'),
-  JSON.stringify({ version: pkg.version, base, builtAt: new Date().toISOString(), manifest, pages, sw: { build: swBuild, precache } }, null, 2),
+  JSON.stringify({ version: pkg.version, base, free, builtAt: new Date().toISOString(), manifest, pages, sw: { build: swBuild, precache } }, null, 2),
 );
 
 // ---------------------------------------------------------------- pre-compression
 // Text assets are compressed once here; the server picks .br / .gz by the
 // Accept-Encoding header. HTML is compressed by the server after templating.
 let compressed = 0;
-if (!dev) {
+// (a static host compresses on its own: the copies would only take room there)
+if (!dev && !free) {
   const exts = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.webmanifest', '.txt', '.xml', '.ttf', '.wasm', '.bcmap']);
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -200,5 +243,5 @@ if (!dev) {
 }
 
 const size = (rel) => (rel && fs.existsSync(path.join(outdir, rel)) ? `${(fs.statSync(path.join(outdir, rel)).size / 1024).toFixed(0)} KB` : '-');
-console.log(`Built ${pages.length} pages in ${((Date.now() - started) / 1000).toFixed(1)}s (base ${base}${dev ? ', dev' : `, ${compressed} files pre-compressed`})`);
+console.log(`Built ${pages.length} pages in ${((Date.now() - started) / 1000).toFixed(1)}s (base ${base}${free ? ', free edition' : ''}${dev ? ', dev' : `, ${compressed} files pre-compressed`})`);
 console.log(`  editor: ${size(manifest.app?.js)} js, ${size(manifest['app-styles']?.css)} css · site: ${size(manifest.site?.js)} js, ${size(manifest['site-styles']?.css)} css`);
