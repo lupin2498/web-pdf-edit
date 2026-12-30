@@ -300,7 +300,7 @@ export const TOOL_TEXT = {
       steps: ['Chọn tệp PDF cần sửa', 'Bấm vào đoạn văn hoặc hình ảnh để sửa, thêm chữ hay ảnh mới', 'Bấm Tải xuống để nhận tệp đã sửa'],
       features: ['Sửa theo đoạn hoặc theo dòng, hỗ trợ tiếng Việt có dấu', 'Di chuyển, đổi kích thước, thay thế hoặc xóa ảnh', 'Thêm hộp văn bản, ảnh, liên kết, che trắng nội dung', 'Hoàn tác và làm lại không giới hạn'],
       faq: [
-        { q: 'Có sửa được PDF scan không?', a: 'PDF scan là ảnh chụp, không chứa chữ. Bạn vẫn có thể thêm chữ, ảnh, che trắng hoặc chú thích lên trang.' },
+        { q: 'Có sửa được PDF scan không?', a: 'Được. Trong chế độ Sửa, chữ trên trang scan được nhận dạng ngay trên máy của bạn, sau đó bấm vào từng dòng để sửa. Từ không sửa giữ nguyên nét in, từ mới dùng phông gần giống. Hãy đọc lại dòng đã sửa vì nhận dạng có thể sai một vài chữ; chữ viết tay và chữ bị con dấu che chưa đọc được tốt.' },
         { q: 'Phông chữ có bị thay đổi khi sửa?', a: 'Trình chỉnh sửa dùng lại phông chữ của tài liệu khi có thể, hoặc phông chữ tương đương có cùng kích thước ký tự.' },
       ],
     },
@@ -314,7 +314,7 @@ export const TOOL_TEXT = {
       steps: ['Choose the PDF to edit', 'Click a paragraph or an image to change it, or add new text and images', 'Click Download to get the edited file'],
       features: ['Edit by paragraph or by line, any language', 'Move, resize, replace or delete images', 'Add text boxes, images, links and whiteout', 'Unlimited undo and redo'],
       faq: [
-        { q: 'Can I edit a scanned PDF?', a: 'A scanned PDF is a picture without text. You can still add text, images, whiteout and annotations on top of it.' },
+        { q: 'Can I edit a scanned PDF?', a: 'Yes. In Edit mode the text of a scanned page is recognised on your own device, and you click a line to change it. Words you leave alone keep their printed ink, new words are written in a similar font. Read the lines you change once more: recognition can get a letter wrong, and handwriting or text under a stamp is not read well.' },
         { q: 'Will my fonts change?', a: "The editor reuses the document's own fonts when possible, or an equivalent font with the same character widths." },
       ],
     },

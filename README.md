@@ -8,6 +8,7 @@ Tệp PDF được xử lý hoàn toàn trên máy người dùng (không tải 
 
 **Trình chỉnh sửa** (`/app/`, giống bản Windows)
 - Sửa trực tiếp văn bản (giữ phông, cỡ chữ, màu, tiếng Việt) và hình ảnh có sẵn; thêm chữ, ảnh, liên kết, che trắng, cắt trang.
+- **Sửa chữ trên PDF scan** (ảnh chụp văn bản): chữ được nhận dạng ngay trên máy, bấm vào từng dòng để sửa; từ không sửa giữ nguyên nét in, từ mới viết bằng phông, cỡ và màu gần giống. Dùng được với bảng và biểu mẫu có dòng chấm (xem [Sửa chữ trên bản scan](#sửa-chữ-trên-bản-scan)).
 - Chú thích: tô sáng, gạch chân/ngang, ghi chú, bút vẽ, hình khối, con dấu, chữ ký (vẽ, gõ bằng phông viết tay, ảnh).
 - Trang: sắp xếp kéo thả, xoay, xóa, chèn, nhân bản, trích xuất, tách tệp (tải về dạng ZIP).
 - Gộp nhiều PDF và ảnh; tạo PDF trống hoặc từ ảnh.
@@ -90,6 +91,22 @@ Tạo ứng dụng REST trên developer.paypal.com, đặt `PAYPAL_CLIENT_ID`, `
 - **Mạng khác**: `ADS_HTML_<VỊ_TRÍ>` chứa mã HTML của đơn vị quảng cáo, `ADS_CUSTOM_HEAD` cho mã đặt trong `<head>`, `ADS_TXT` cho dòng ads.txt bổ sung.
 - **Quảng cáo nội bộ** (`ADS_HOUSE=1`): khi chưa có quảng cáo mạng, một số vị trí giới thiệu gói trang.
 - Khi có mã quảng cáo/analytics bên thứ ba, chính sách bảo mật nội dung (CSP) được nới để các mã đó chạy; nếu không, trang dùng CSP chặt (chỉ mã của chính trang).
+
+## Sửa chữ trên bản scan
+
+Trang scan là một tấm ảnh, bên trong không có chữ. Trong chế độ **Sửa**, trình chỉnh sửa tự nhận ra trang như vậy và làm ba việc, tất cả ngay trên máy người dùng:
+
+1. **Nhận dạng chữ** bằng Tesseract (WebAssembly, dữ liệu tiếng Việt, đọc được cả chữ Latinh và số). Lần đầu tải thêm khoảng 1,3–1,7 MB; mỗi trang mất vài giây. Đường kẻ bảng và dòng chấm được gỡ khỏi ảnh trước khi đọc.
+2. **Đoán phông, cỡ, độ đậm, màu mực** của từng dòng để chữ mới giống chữ cũ.
+3. Khi người dùng sửa một dòng: **chỉ những từ đã sửa** bị xóa khỏi ảnh và viết lại thành chữ thật; các từ khác giữ nguyên nét in, được dời dọc theo dòng nếu cần.
+
+Giới hạn nên biết:
+- Nhận dạng có thể sai một vài chữ: hãy đọc lại dòng đã sửa, nhất là khi đổi phông hay cỡ (lúc đó cả dòng được viết lại theo chữ đã nhận dạng).
+- Chữ không tự tràn xuống dòng dưới: dòng dài hơn chỗ trống thì người dùng được báo.
+- Chữ viết tay, chữ bị con dấu đè lên và trang nằm ngang chưa đọc tốt (trang nằm ngang: xoay lại rồi sửa).
+- Phông mới là phông gần giống (Liberation Serif/Sans/Mono), không phải đúng phông của bản gốc.
+
+Bộ nhận dạng và giấy phép của nó: `src/assets/ocr/README.md`.
 
 ## Cài đặt như ứng dụng (PWA)
 
@@ -343,4 +360,4 @@ Test giao diện chạy không có service worker (`launchApp` chặn nó, vì t
 
 ## Giấy phép
 
-MIT. Thành phần bên thứ ba: pdf.js (Apache-2.0), pdf-lib/@cantoo (MIT), fontkit (MIT), fflate (MIT), qrcode-generator (MIT), phông Liberation, Be Vietnam Pro và Dancing Script (SIL OFL 1.1).
+MIT. Thành phần bên thứ ba: pdf.js (Apache-2.0), pdf-lib/@cantoo (MIT), fontkit (MIT), fflate (MIT), qrcode-generator (MIT), Tesseract và dữ liệu tiếng Việt của nó (Apache-2.0), phông Liberation, Be Vietnam Pro và Dancing Script (SIL OFL 1.1).

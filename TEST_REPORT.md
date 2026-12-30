@@ -1,12 +1,90 @@
 # Báo cáo kiểm thử
 
-Đợt mới nhất: 20–21/11/2026 (đợt 2 trước khi chạy thật có thu tiền); bổ sung 23/12/2026 (cài đặt như ứng dụng) và 30/12/2026 (bản miễn phí cho GitHub Pages) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
+Đợt mới nhất: 20–21/11/2026 (đợt 2 trước khi chạy thật có thu tiền); bổ sung 23/12/2026 (cài đặt như ứng dụng) và 30/12/2026 (bản miễn phí cho GitHub Pages; sửa chữ trên bản scan) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
 Các đợt trước: 19/11/2026 (đợt 1) và 12/11/2026, ở phần sau của báo cáo.
 
 ```bash
 npm test            # unit + API
 npm run test:e2e    # build rồi chạy test giao diện
 ```
+
+## Bổ sung 30/12/2026 – sửa chữ trên bản scan
+
+Theo yêu cầu của chủ dự án: trước đó chỉ sửa được PDF có chữ thật (xuất từ Word...), chưa sửa được chữ trong văn bản scan. Nay trong chế độ **Sửa**, trang scan được nhận dạng ngay trên máy người dùng; bấm vào một dòng để gõ lại. Cách hoạt động và giới hạn cho người dùng: README, mục "Sửa chữ trên bản scan".
+
+### Cách đã chọn, và những cách đã loại
+
+| Cách | Kết luận |
+|---|---|
+| **Tesseract (WebAssembly) chạy trong trình duyệt + chỉ thay những từ đã sửa** | **Chọn.** Giấy phép Apache 2.0, có dữ liệu tiếng Việt, tệp không rời máy, không tốn tiền theo trang |
+| PaddleOCR (mô hình Latinh) | Loại: bảng chữ của mô hình thiếu khoảng 90 chữ tiếng Việt có dấu |
+| Bản Tesseract tinh chỉnh riêng cho tiếng Việt | Loại: giấy phép cấm dùng cho mục đích thương mại |
+| scribe.js-ocr | Loại: giấy phép AGPL, buộc công khai mã của cả trang |
+| VietOCR (chuyển sang ONNX) | Chưa thử: mô hình lớn, phải tải nhiều; là hướng xem tiếp nếu cần đọc chữ khó hơn |
+| Dịch vụ OCR trên mạng | Loại: phải gửi tài liệu của khách ra ngoài, trái lời hứa "tệp không rời máy", và tốn tiền theo trang |
+| Phủ ô trắng rồi gõ đè cả dòng | Loại: chữ cũ vẫn nằm trong tệp, cả dòng đổi nét chữ |
+
+### Kết quả đo (văn bản hành chính thật, quét 200 dpi, trang đầu)
+
+| Văn bản | Đúng ký tự | Đúng từ |
+|---|---|---|
+| Nghị quyết của HĐND tỉnh (đen trắng) | 98,4 % | 93,2 % |
+| Công điện của Thủ tướng | 98,3 % | 92,9 % |
+| Thông tư của Bộ Tài chính | 99,3 % | 96,9 % |
+| Trang mẫu của bộ test | 99,5–99,7 % | – |
+
+- Nghĩa là mỗi trang (350–480 từ) còn sai khoảng 15–35 từ. Vì vậy chỉ những từ người dùng sửa mới được viết lại, các từ khác giữ nguyên nét in cũ: từ đọc sai mà không ai động tới thì vẫn đúng trên giấy.
+- Thời gian đọc một trang: 2,4–3,3 giây (4,8 giây trên trình duyệt không có SIMD); mỗi lần sửa một dòng: 0,6–1,7 giây. Đo trên máy cloud 4 nhân, điện thoại sẽ chậm hơn.
+- Tải lần đầu: khoảng 1,3–1,7 MB, một lần. Tệp kết quả lớn thêm khoảng 25–50 KB cho vài chỗ sửa (phông của chữ mới).
+- Đoán phông (12 kiểu phông đi kèm, dòng đứng một mình trên trang, 1.152 dòng): sai 6.
+- Bảng biểu và biểu mẫu thật có dòng chấm: đã sửa thử, xuất, vẽ lại bằng poppler và xem bằng mắt; đường kẻ và dòng chấm còn nguyên.
+
+### Lỗi có từ trước, tìm thấy và sửa trong lúc làm
+
+Các lỗi này có trong bản đang chạy trên GitHub Pages cho tới khi `docs/` được xuất lại.
+
+| # | Mức độ | Lỗi (người dùng thấy gì) | Test hồi quy | Commit |
+|---|---|---|---|---|
+| SC1 | Nghiêm trọng | "Biên tập" (xóa vĩnh viễn) trên trang scan nén CCITT, JBIG2, JPEG 2000 hoặc JPEG nén thêm chỉ vẽ ô đen: điểm ảnh bên dưới còn nguyên trong tệp giao ra. Nay mọi loại ảnh đều bị xóa thật; ảnh không giải mã được thì từ chối xuất | e2e 31 | 609b7e8 |
+| SC2 | Nghiêm trọng | Ảnh gốc và chữ gốc (trong form của trang) còn nằm trong tệp như dữ liệu không dùng tới, sau khi đã biên tập, xóa hoặc thay ảnh | unit `redact-leftovers` | 609b7e8 |
+| SC3 | Nghiêm trọng | "Tìm và biên tập" đo bề rộng chữ theo số ký tự nên lệch hai, ba chữ ở dòng dài: chữ cuối của một cái tên còn đọc được | unit `search`, e2e 33 | d4d3212 |
+| SC4 | Cao | Liên kết, ghi chú (cả ghi chú ẩn và câu trả lời), trường biểu mẫu, chữ và ảnh người dùng thêm, nằm dưới vùng biên tập, vẫn còn trong tệp | unit `redact-leftovers`, e2e 33 | d4d3212 |
+| SC5 | Cao | Chữ thay thế của PDF có gắn thẻ (ActualText, Alt) vẫn ghi nội dung đã biên tập hoặc đã sửa | unit `redact-leftovers` | fe340d2 |
+| SC6 | Cao | Trang đã xóa, hoặc không được tách ra, vẫn nằm trọn trong tệp khi còn liên kết, mục lục hay thẻ trỏ tới nó | unit `deleted-pages` | fe340d2 |
+| SC7 | Cao | Biên tập trên một ảnh đã được dời chỗ thì xóa ở vị trí cũ của ảnh | e2e 31 | 609b7e8 |
+| SC8 | Cao | Khi đang gõ, bấm vào ô chữ để đặt con trỏ thì ô đóng lại; bấm đúp không chọn được từ | e2e 32 | ea8e773 |
+| SC9 | Cao | Đang mở một dòng chữ mà ảnh vẫn được chọn: phím Delete xóa ảnh, trên trang scan là cả trang | e2e 34 | ea8e773 |
+| SC10 | Cao | Trên điện thoại, kéo ảnh bị trình duyệt chuyển thành cuộn trang thì lần chạm sau kéo tiếp, có thể dời cả ảnh của trang scan | e2e 27, 34 | a57f414 |
+| SC11 | Trung bình | Trên điện thoại, ở chế độ Sửa, vuốt bắt đầu từ một dòng chữ thì mở dòng đó thay vì cuộn | e2e 12, 34 | a57f414 |
+| SC12 | Trung bình | Trang đã vẽ trước khi bật chế độ Sửa thì không sửa được khi cuộn quay lại | e2e 32 | ea8e773 |
+| SC13 | Trung bình | Thẻ "Chỉnh sửa" đang sáng nhưng tài liệu vừa mở, hoặc vừa chuyển tới, không ở chế độ Sửa: bấm vào chữ không có gì xảy ra | e2e 34 | a57f414 |
+| SC14 | Trung bình | Chữ đã sửa phải bấm đúp mới mở lại được; chữ thêm trên trang scan không mở được trong chế độ Sửa | e2e 25, 34 | a57f414 |
+| SC15 | Trung bình | Tìm kiếm không thấy chữ trong ô chữ người dùng đã thêm | unit `search`, e2e 33 | d4d3212 |
+| SC16 | Thấp | Ctrl và +, −, 0 khi đang gõ phóng to cả trình duyệt thay vì trang tài liệu | e2e 34 | bfdeaab |
+
+### Test mới
+
+| Bộ test | Thêm | Kiểm gì |
+|---|---|---|
+| Unit `scan-rules`, `scan-read`, `scan-lines`, `scan-text`, `scan-ink` | 51 | Gỡ đường kẻ và dòng chấm trước khi đọc, đọc lại từng ô, đoán phông–cỡ–độ đậm, xếp lại dòng sau khi sửa, xóa và dời nét mực đúng từng điểm ảnh. Trang được vẽ trong test, bộ nhận dạng giả mắc đúng các lỗi của bộ thật |
+| Unit `redact-leftovers`, `deleted-pages`, `search` | 32 | Không còn gì của nội dung đã biên tập, trang đã xóa, ảnh đã thay trong tệp giao ra |
+| Giao diện `31-redact-pictures`, `33-search-and-redact` | 9 | Biên tập trên mọi loại ảnh; tìm một cái tên rồi biên tập cùng mọi thứ nằm trên nó |
+| Giao diện `32-scan-edit`, `34-scan-forms` | 20 | Bộ nhận dạng thật: sửa từ, đổi kiểu chữ, xóa dòng, hoàn tác, trang nằm ngang, bảng, dòng chấm, bản scan có lớp chữ ẩn, mất mạng, điện thoại; tệp tải về được đọc lại bằng poppler |
+| Giao diện `12`, `25`, `27` | 3 | Ngón tay, ô chữ và kéo ảnh trong chế độ Sửa |
+| Giao diện `23-webkit` | 1 | Trên WebKit (nhân của Safari): đọc trang scan, gõ đè một từ, tệp tải về có từ mới |
+
+Kiểm thử đột biến cho phần nhận dạng và sửa: 13 chỗ; lượt đầu lọt 6, đã siết test, lượt cuối đều bị bắt.
+
+Tổng sau bổ sung, chạy tại máy ngày 30/12/2026: unit 169/169, API 199/199, giao diện 282/282 (274 trên Chromium, 8 trên WebKitGTK; lượt chạy đầy đủ là 280/280, trước khi thêm hai test cuối, chạy riêng).
+
+### Giới hạn và phần chưa kiểm được
+
+- Chữ bị con dấu đè, chữ viết tay: đọc kém. Trang nằm ngang phải xoay lại trước.
+- Chữ không tự tràn xuống dòng dưới; chữ dài hơn ô của bảng thì đè qua đường kẻ, người dùng được báo.
+- Đổi phông, cỡ hay màu thì cả dòng được viết lại theo chữ đã nhận dạng: phải đọc lại dòng đó.
+- Phông mới là phông gần giống (Liberation Serif/Sans/Mono).
+- Đầu trang, chân trang và hình mờ do chính người dùng thêm trong phiên không bị vùng biên tập cắt.
+- Chưa thử trên điện thoại thật và Safari thật (thời gian đọc trang, bộ nhớ).
 
 ## Bổ sung 30/12/2026 – bản miễn phí cho GitHub Pages
 
