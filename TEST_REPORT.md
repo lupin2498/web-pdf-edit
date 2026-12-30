@@ -61,6 +61,8 @@ Các lỗi này có trong bản đang chạy trên GitHub Pages cho tới khi `d
 | SC13 | Trung bình | Thẻ "Chỉnh sửa" đang sáng nhưng tài liệu vừa mở, hoặc vừa chuyển tới, không ở chế độ Sửa: bấm vào chữ không có gì xảy ra | e2e 34 | a57f414 |
 | SC14 | Trung bình | Chữ đã sửa phải bấm đúp mới mở lại được; chữ thêm trên trang scan không mở được trong chế độ Sửa | e2e 25, 34 | a57f414 |
 | SC15 | Trung bình | Tìm kiếm không thấy chữ trong ô chữ người dùng đã thêm | unit `search`, e2e 33 | d4d3212 |
+| SC18 | Trung bình | Bản trên GitHub Pages: trong khoảng 10 phút sau khi trang được cập nhật, ứng dụng đã cài có thể khởi động bằng trang cũ trong bộ nhớ đệm trong khi tệp của bản cũ đã bị xóa | unit `sw`, e2e 30 | 3496258 |
+| SC19 | Thấp | `OFFLINE_APP=0` gỡ được phần chạy khi mất mạng nhưng để lại khoảng 4 MB tệp đã giữ trong trình duyệt của khách | e2e 29 | 3496258 |
 | SC16 | Thấp | Ctrl và +, −, 0 khi đang gõ phóng to cả trình duyệt thay vì trang tài liệu | e2e 34 | bfdeaab |
 
 ### Test mới
@@ -72,12 +74,12 @@ Các lỗi này có trong bản đang chạy trên GitHub Pages cho tới khi `d
 | Giao diện `31-redact-pictures`, `33-search-and-redact` | 9 | Biên tập trên mọi loại ảnh; tìm một cái tên rồi biên tập cùng mọi thứ nằm trên nó |
 | Giao diện `32-scan-edit`, `34-scan-forms` | 20 | Bộ nhận dạng thật: sửa từ, đổi kiểu chữ, xóa dòng, hoàn tác, trang nằm ngang, bảng, dòng chấm, bản scan có lớp chữ ẩn, mất mạng, điện thoại; tệp tải về được đọc lại bằng poppler |
 | Giao diện `12`, `25`, `27` | 3 | Ngón tay, ô chữ và kéo ảnh trong chế độ Sửa |
-| Unit `sw`, giao diện `30-static-export` | 2 | Bản tĩnh đã cài: sửa chữ trên trang scan, rồi làm lại khi máy chủ đã tắt và bộ nhớ đệm của trình duyệt đã xóa. Các test mất mạng có sẵn (29, 30, 23) nay cũng xóa bộ nhớ đệm hoặc kiểm tệp được giữ |
+| Unit `sw`, giao diện `30-static-export` | 3 | Bản tĩnh đã cài: sửa chữ trên trang scan, rồi làm lại khi máy chủ đã tắt và bộ nhớ đệm của trình duyệt đã xóa; cập nhật từ bản này sang bản khác. Các test mất mạng có sẵn (29, 30, 23) nay cũng xóa bộ nhớ đệm hoặc kiểm tệp được giữ |
 | Giao diện `23-webkit` | 1 | Trên WebKit (nhân của Safari): đọc trang scan, gõ đè một từ, tệp tải về có từ mới |
 
 Kiểm thử đột biến cho phần nhận dạng và sửa: 13 chỗ; lượt đầu lọt 6, đã siết test, lượt cuối đều bị bắt.
 
-Tổng sau bổ sung, chạy tại máy ngày 30/12/2026: unit 170/170, API 199/199, giao diện 283/283 (275 trên Chromium, 8 trên WebKitGTK).
+Tổng sau bổ sung, chạy tại máy ngày 30/12/2026: unit 170/170, API 199/199, giao diện 284/284 (276 trên Chromium, 8 trên WebKitGTK).
 
 ### Giới hạn và phần chưa kiểm được
 

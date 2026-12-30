@@ -317,7 +317,7 @@ Nếu muốn giữ mã nguồn riêng tư, đặt trang ở một repo khác:
 2. Chép toàn bộ nội dung thư mục xuất, kể cả tệp ẩn `.nojekyll`, vào repo đó rồi commit và push (trong đó có sẵn một `README.md` ngắn nói repo chứa gì).
 3. Trên GitHub mở **Settings → Pages**, ở **Build and deployment** chọn **Source: Deploy from a branch**, chọn nhánh vừa push và thư mục `/ (root)`, bấm **Save**. Sau một hai phút trang có ở địa chỉ nêu trên; liên kết cài đặt là `https://<tên tài khoản>.github.io/pdf-app/app/?install=1`.
 
-Cập nhật: chạy lại lệnh xuất, thay toàn bộ tệp trong repo bằng bản mới (tệp trong `assets/` đổi tên theo nội dung, bản cũ không còn dùng), commit và push. Người đã cài ứng dụng nhận bản mới khi mở lại lúc có mạng; GitHub có thể còn phát bản cũ thêm khoảng 10 phút.
+Cập nhật: chạy lại lệnh xuất, thay toàn bộ tệp trong repo bằng bản mới (tệp trong `assets/` đổi tên theo nội dung, bản cũ không còn dùng), commit và push. Người đã cài ứng dụng nhận bản mới khi mở lại lúc có mạng (đang mở nhiều cửa sổ thì sau khi đóng hết); GitHub có thể còn phát bản cũ thêm khoảng 10 phút.
 
 Giới hạn của bản này:
 
