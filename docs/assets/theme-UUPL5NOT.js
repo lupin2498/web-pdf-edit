@@ -1,0 +1,1 @@
+(function(){var e=document.documentElement;e.classList.add("js");var t="";try{t=(JSON.parse(localStorage.getItem("pdfedit.settings")||"{}")||{}).theme||""}catch{t=""}t!=="dark"&&t!=="light"&&(t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"),e.setAttribute("data-theme",t)})();

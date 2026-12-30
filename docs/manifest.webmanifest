@@ -1,0 +1,65 @@
+{
+  "id": "/web-pdf-edit/app/",
+  "name": "PDF Edit",
+  "short_name": "PDF Edit",
+  "description": "Chỉnh sửa, chú thích, sắp xếp, gộp và chuyển đổi PDF. Tệp không rời khỏi thiết bị của bạn.",
+  "lang": "vi",
+  "dir": "ltr",
+  "start_url": "/web-pdf-edit/app/",
+  "scope": "/web-pdf-edit/",
+  "display": "standalone",
+  "background_color": "#f3f4f8",
+  "theme_color": "#151d33",
+  "categories": [
+    "productivity",
+    "utilities"
+  ],
+  "icons": [
+    {
+      "src": "/web-pdf-edit/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/web-pdf-edit/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/web-pdf-edit/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/web-pdf-edit/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/web-pdf-edit/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/web-pdf-edit/app/",
+      "accept": {
+        "application/pdf": [
+          ".pdf"
+        ]
+      }
+    }
+  ],
+  "launch_handler": {
+    "client_mode": [
+      "focus-existing",
+      "auto"
+    ]
+  }
+}

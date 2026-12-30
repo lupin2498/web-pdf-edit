@@ -32,7 +32,9 @@ Hai điều rút ra khi làm (đã ghi vào sổ tay):
 
 Tổng sau bổ sung, chạy tại máy ngày 30/12/2026: unit 84/84, API 199/199, giao diện 249/249 (242 trên Chromium, 7 trên WebKitGTK). Lượt chạy đầy đủ bộ giao diện là 248/248, trước khi thêm test WebKit của bản tĩnh; tệp `23-webkit` sau đó chạy lại riêng, 7/7.
 
-Chưa kiểm được khi viết báo cáo này: trang thật trên `github.io` (chủ dự án phải tạo repo công khai và bật Pages trước); Safari/iPhone thật (WebKitGTK thì đã chạy); cài thật trên điện thoại.
+Sau đó chủ dự án chuyển chính repo này sang công khai, nên bản xuất được đặt ở `docs/` (đường dẫn `/web-pdf-edit/`) thay cho một repo riêng; thêm 2 test unit (`tests/unit/pages-docs.test.mjs`) kiểm thư mục đó là một bản xuất trọn vẹn, đúng địa chỉ. Trước khi phát, đã soát toàn bộ lịch sử git: không có khóa thật, tệp bí mật hay email cá nhân.
+
+Chưa kiểm được khi viết báo cáo này: trang thật trên `github.io` (chủ dự án phải bật Pages trước); Safari/iPhone thật (WebKitGTK thì đã chạy); cài thật trên điện thoại.
 
 ## Bổ sung 23/12/2026 – cài đặt như ứng dụng (PWA)
 

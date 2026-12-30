@@ -4,5 +4,6 @@ data
 .env
 .git
 tests/output
+docs
 tests/fixtures/generated
 *.log

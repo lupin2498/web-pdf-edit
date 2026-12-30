@@ -1,0 +1,3 @@
+# docs/ holds the built free edition that GitHub Pages serves: byte for byte
+# as exported, and folded in diffs.
+docs/** -text linguist-generated

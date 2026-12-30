@@ -287,7 +287,14 @@ npm run export:pages -- --base=/pdf-app/ --out=../pdf-app-site
 | `--out` | Thư mục ghi kết quả. Lệnh xóa sạch thư mục này trước khi ghi, nên chỉ nhận thư mục mới, thư mục trống hoặc thư mục của lần xuất trước; thư mục của dự án và bản sao git bị từ chối. |
 | `--name="Tên"` | Tên hiện trong trình sửa và tên ứng dụng khi cài (mặc định `PDF Edit`). |
 
-Đưa lên GitHub:
+Trang của chính repo này nằm trong thư mục `docs/` (đường dẫn `/web-pdf-edit/`), và GitHub Pages phát thư mục đó: **Settings → Pages → Source: Deploy from a branch**, chọn nhánh đang dùng và thư mục **`/docs`**, bấm **Save**. Sửa mã không tự đổi trang đã đưa lên; muốn cập nhật thì xuất lại rồi thay cả thư mục, sau đó commit và push:
+
+```bash
+npm run export:pages -- --base=/web-pdf-edit/ --out=../pages-site
+rm -rf docs && cp -a ../pages-site docs
+```
+
+Nếu muốn giữ mã nguồn riêng tư, đặt trang ở một repo khác:
 
 1. Tạo một repo **công khai** (tài khoản GitHub miễn phí chỉ bật được Pages cho repo công khai). Repo đó chỉ chứa bản đã đóng gói; mã nguồn vẫn ở repo này.
 2. Chép toàn bộ nội dung thư mục xuất, kể cả tệp ẩn `.nojekyll`, vào repo đó rồi commit và push (trong đó có sẵn một `README.md` ngắn nói repo chứa gì).
