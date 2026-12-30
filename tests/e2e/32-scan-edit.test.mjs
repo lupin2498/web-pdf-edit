@@ -6,13 +6,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { PDFDocument, PDFName, PDFRawStream, StandardFonts, degrees } from '@cantoo/pdf-lib';
-import { launchApp, closeBrowser, openDoc, appErrors, clearToasts, devices, downloadCount, waitNewDownload, ACTIVE, ROOT, OUT } from './launch.mjs';
+import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
+import { launchApp, closeBrowser, openDoc, appErrors, clearToasts, devices, ACTIVE, OUT } from './launch.mjs';
+import { scan, startEdit, linesShown, lines, placeOf, press, editor, openAt, atRest, pressBeside, download, middleOf, greyOf, undoSteps, pageEntry, added, text, picture, drawn, inkIn, PX, compose } from './scan-pages.mjs';
 import { hasPoppler } from '../unit/helpers.mjs';
 
-const SCANS = path.join(ROOT, 'tests', 'fixtures');
-const scan = (name) => path.join(SCANS, `scan-${name}.pdf`);
 const skip = !hasPoppler() && 'poppler not installed';
 let ctx;
 before(async () => {
@@ -23,191 +21,6 @@ after(async () => {
   await ctx?.close();
   await closeBrowser();
 });
-
-// ------------------------------------------------------------------ helpers
-
-/** Turns Edit mode on with its button and waits until page `i` was read. */
-async function startEdit(page, i = 0) {
-  await page.click('.ribbon-tab[data-rtab="edit"]');
-  await linesShown(page, i);
-}
-
-const linesShown = (page, i = 0) =>
-  page.waitForFunction(
-    (k) => {
-      const d = window.__app.activeDoc;
-      const pv = d.viewer.pageViews.get(d.session.state.pages[k].uid);
-      return !!pv && !!pv.editLayer.querySelector('.scan-block');
-    },
-    i,
-    { timeout: 60000 },
-  );
-
-/** The lines of a page as the editor offers them. */
-const lines = (page, i = 0) =>
-  page.evaluate((k) => {
-    const d = window.__app.activeDoc;
-    const pv = d.viewer.pageViews.get(d.session.state.pages[k].uid);
-    return pv.scan.lines.map((l) => ({ id: l.id, text: l.text, changed: !!l.record, em: l.line.em, align: l.line.align, rot: l.line.rot, font: l.line.font, words: l.line.words.map(({ t, bold, italic }) => ({ t, bold, italic })) }));
-  }, i);
-
-/** Where a word of a line (by default its middle) is in the window. */
-async function placeOf(page, find, word, i = 0) {
-  const at = await page.evaluate(
-    ([k, text, w]) => {
-      const d = window.__app.activeDoc;
-      const pv = d.viewer.pageViews.get(d.session.state.pages[k].uid);
-      const l = pv.scan.lines.find((x) => x.text.includes(text));
-      if (!l) return null;
-      const { rot, base, slope, em, left, right, words } = l.line;
-      const hit = w && words.find((x) => x.t === w);
-      const u = hit ? (hit.u0 + hit.u1) / 2 : (left + right) / 2;
-      const v = base + slope * u + em * 0.3;
-      const [x, y] = { 0: [u, v], 90: [-v, u], 180: [-u, -v], 270: [v, -u] }[rot];
-      pv.editLayer.querySelector(`[data-line="${l.id}"]`).scrollIntoView({ block: 'nearest' });
-      const [px, py] = pv.getViewport().convertToViewportPoint(x, y);
-      const r = pv.el.getBoundingClientRect();
-      return [r.left + px, r.top + py];
-    },
-    [i, find, word],
-  );
-  assert.ok(at, `no line with "${find}": ${(await lines(page, i)).map((l) => l.text).join(' | ')}`);
-  return at;
-}
-
-/** Presses like a hand (70 ms). */
-async function press(page, [x, y], clickCount = 1) {
-  await page.mouse.move(x, y);
-  await page.mouse.down({ clickCount });
-  await page.waitForTimeout(70);
-  await page.mouse.up({ clickCount });
-}
-
-const editor = (page) => page.locator(`${ACTIVE} .text-editor.scan-line:not(.scan-cover)`);
-
-/**
- * Opens a line and selects one of its words with a double click where the
- * paper has it. is: what stands there now, where the word was changed.
- */
-async function openAt(page, find, word, { i = 0, is = word } = {}) {
-  const at = await placeOf(page, find, word, i);
-  await press(page, at);
-  await editor(page).waitFor({ timeout: 5000 });
-  if (word) {
-    await page.waitForTimeout(450);
-    await press(page, at, 1);
-    await press(page, at, 2);
-    assert.equal((await page.evaluate(() => getSelection().toString())).trim(), is, 'the word stands in the text box where it stands on the paper');
-  }
-  return at;
-}
-
-/** Waits until nothing is open, measured or drawn any more. */
-async function atRest(page) {
-  await page.waitForFunction(() => !document.querySelector('.text-editor'), null, { timeout: 15000 });
-  await page.evaluate(() => window.__app.activeDoc.session.settled());
-  await page.waitForFunction(
-    () => {
-      const { viewer } = window.__app.activeDoc;
-      return !viewer.rendering && !viewer.renderQueue.size;
-    },
-    null,
-    { timeout: 15000 },
-  );
-}
-
-/** A press on the page where nothing is. */
-async function pressBeside(page) {
-  const b = await page.locator(`${ACTIVE} .page`).first().boundingBox();
-  await press(page, [b.x + b.width - 6, b.y + 6]);
-  await atRest(page);
-}
-
-async function download(page) {
-  const name = await page.evaluate(() => window.__app.activeDoc.session.name);
-  const had = downloadCount(ctx, name);
-  await page.keyboard.press('Control+s');
-  const file = await waitNewDownload(ctx, name, had, 60000);
-  const copy = path.join(OUT, `edited-${had}-${name}`);
-  fs.copyFileSync(file, copy);
-  return copy;
-}
-
-async function middleOf(page, selector) {
-  const b = await page.locator(selector).first().boundingBox();
-  assert.ok(b, `${selector} is on the screen`);
-  return [b.x + b.width / 2, b.y + b.height / 2];
-}
-
-/** A screenshot as grey values. */
-async function greyOf(page, png) {
-  const { width, height, data } = await page.evaluate(async (b64) => {
-    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
-    const c = document.createElement('canvas');
-    [c.width, c.height] = [img.width, img.height];
-    const g = c.getContext('2d');
-    g.drawImage(img, 0, 0);
-    const d = g.getImageData(0, 0, c.width, c.height).data;
-    const out = [];
-    for (let i = 0; i < d.length; i += 4) out.push((d[i] * 77 + d[i + 1] * 151 + d[i + 2] * 28) >> 8);
-    return { width: c.width, height: c.height, data: out };
-  }, png.toString('base64'));
-  return { width, height, at: (x, y) => data[y * width + x] };
-}
-
-const undoSteps = (page) => page.evaluate(() => window.__app.activeDoc.session.undoStack.length);
-const pageEntry = (page, i = 0) => page.evaluate((k) => JSON.parse(JSON.stringify(window.__app.activeDoc.session.state.pages[k])), i);
-const added = (entry) => (entry.objects || []).filter((o) => o.fromScan).map((o) => o.text).join(' ');
-const text = (file, page = 1) => execFileSync('pdftotext', ['-f', String(page), '-l', String(page), '-layout', file, '-'], { encoding: 'utf8' });
-
-/** The picture of a page (poppler), as grey values. */
-function picture(file, page = 1) {
-  const dir = fs.mkdtempSync(path.join(OUT, 'picture-'));
-  try {
-    execFileSync('pdfimages', ['-f', String(page), '-l', String(page), file, path.join(dir, 'p')]);
-    const names = fs.readdirSync(dir).sort();
-    assert.equal(names.length, 1, 'one picture on the page');
-    return netpbm(fs.readFileSync(path.join(dir, names[0])));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-/** A page drawn by poppler, as grey values. */
-const drawn = (file, dpi, page = 1) => netpbm(execFileSync('pdftoppm', ['-r', String(dpi), '-f', String(page), '-l', String(page), file], { maxBuffer: 1 << 28 }));
-
-function netpbm(raw) {
-  const [head, kind, w, h] = /^(P[456])\s+(\d+)\s+(\d+)\s(?:255\s)?/.exec(raw.subarray(0, 40).toString('latin1'));
-  const [width, height, o] = [Number(w), Number(h), head.length];
-  const row = (width + 7) >> 3;
-  const at = {
-    P4: (x, y) => (raw[o + y * row + (x >> 3)] & (128 >> (x & 7)) ? 0 : 255),
-    P5: (x, y) => raw[o + y * width + x],
-    P6: (x, y) => (raw[o + (y * width + x) * 3] * 77 + raw[o + (y * width + x) * 3 + 1] * 151 + raw[o + (y * width + x) * 3 + 2] * 28) >> 8,
-  }[kind];
-  return { width, height, at };
-}
-
-/** Extent of what is dark in an area ([x0, y0, x1, y1]): { left, top, right, bottom, ink } or null. */
-function inkIn(pic, [x0, y0, x1, y1], dark = 128) {
-  const r = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity, ink: 0 };
-  for (let y = Math.max(0, Math.round(y0)); y < Math.min(pic.height, y1); y++) {
-    for (let x = Math.max(0, Math.round(x0)); x < Math.min(pic.width, x1); x++) {
-      const v = pic.at(x, y);
-      r.ink += (255 - v) / 255;
-      if (v >= dark) continue;
-      r.left = Math.min(r.left, x);
-      r.right = Math.max(r.right, x);
-      r.top = Math.min(r.top, y);
-      r.bottom = Math.max(r.bottom, y);
-    }
-  }
-  return r.right >= r.left ? r : null;
-}
-
-const PX = 200 / 72; // pixels of the scans per point
-
-// ------------------------------------------------------------------ tests
 
 test('a word of a scanned line is typed over: it leaves the picture, the other words keep their ink', { skip }, async () => {
   const { page } = ctx;
@@ -231,7 +44,7 @@ test('a word of a scanned line is typed over: it leaves the picture, the other w
   assert.equal(added(entry), '25');
   assert.deepEqual((await lines(page)).filter((l) => l.changed).map((l) => l.text), ['Hà Nội, ngày 25 tháng 3 năm 2024']);
 
-  const file = await download(page);
+  const file = await download(ctx, page);
   assert.match(text(file), /\b25\b/, 'the new word is real text');
   const [was, is] = [picture(scan('bw')), picture(file)];
   assert.deepEqual([is.width, is.height], [was.width, was.height]);
@@ -329,35 +142,13 @@ test('the style of a line is changed in the panel, and a line is deleted', { ski
   entry = await pageEntry(page);
   assert.equal(added(entry), 'QUYẾT ĐỊNH MỚI');
   assert.equal(entry.removals[1].erase.length, 12);
-  const file = await download(page);
+  const file = await download(ctx, page);
   const said = text(file).replace(/\s+/g, ' ');
   assert.match(said, /QUYẾT ĐỊNH MỚI/);
   // Nothing dark is left where the deleted line was (120 to 142 pt from the top).
   assert.equal(inkIn(picture(file), [60 * PX, 126 * PX, 330 * PX, 143 * PX], 128), null);
   assert.deepEqual(appErrors(ctx.logs), []);
 });
-
-/**
- * A document of scanned pages: [{ from, turned, rotate, draw }]. turned: the
- * paper lay that way in the scanner (degrees); rotate: how the file says the
- * page is to be shown.
- */
-async function compose(name, pages) {
-  const doc = await PDFDocument.create();
-  for (const { from, turned = 0, rotate = 0, draw } of pages) {
-    const [form] = await doc.embedPdf(fs.readFileSync(scan(from)));
-    const [w, h] = [form.width, form.height];
-    const side = turned % 180 !== 0;
-    const p = doc.addPage(side ? [h, w] : [w, h]);
-    const [x, y] = { 0: [0, 0], 90: [h, 0], 180: [w, h], 270: [0, w] }[turned];
-    p.drawPage(form, { x, y, rotate: degrees(turned) });
-    if (rotate) p.setRotation(degrees(rotate));
-    if (draw) await draw(p, doc);
-  }
-  const file = path.join(OUT, name);
-  fs.writeFileSync(file, await doc.save());
-  return file;
-}
 
 test('pages that lay on their side in the scanner are edited like upright ones', { skip }, async () => {
   const { page } = ctx;
@@ -380,7 +171,7 @@ test('pages that lay on their side in the scanner are edited like upright ones',
     await atRest(page);
     assert.equal(added(await pageEntry(page, i)), '25');
   }
-  const out = await download(page);
+  const out = await download(ctx, page);
   const upright = drawn(out, 200, 1);
   const was = drawn(file, 200, 1);
   const line = [250 * PX, 66 * PX, 445 * PX, 86 * PX];
@@ -421,7 +212,7 @@ test('what the screen shows is what the file holds', { skip }, async () => {
     const png = await page.screenshot({ clip: { x: b.x + x0 * s, y: b.y + y0 * s, width: (x1 - x0) * s, height: (y1 - y0) * s } });
     shots[what] = await greyOf(page, png);
   }
-  const file = await download(page);
+  const file = await download(ctx, page);
   const paper = drawn(file, 72 * s);
   for (const [what, area] of Object.entries(areas)) {
     const [x0, y0, x1, y1] = area.map((v) => v * s);
@@ -441,7 +232,7 @@ test('after the download the lines can be edited again, next to what was written
   await openAt(page, 'ngày 12', '12');
   await page.keyboard.type('25');
   await pressBeside(page);
-  await download(page);
+  await download(ctx, page);
   await page.waitForFunction(() => {
     const d = window.__app.activeDoc;
     const pv = d.viewer.pageViews.get(d.session.state.pages[0].uid);
@@ -454,7 +245,7 @@ test('after the download the lines can be edited again, next to what was written
   await openAt(page, 'tháng 3 năm', '2024');
   await page.keyboard.type('2025');
   await pressBeside(page);
-  const file = await download(page);
+  const file = await download(ctx, page);
   const said = text(file).replace(/\s+/g, ' ');
   assert.match(said, /25/);
   assert.match(said, /2025/);

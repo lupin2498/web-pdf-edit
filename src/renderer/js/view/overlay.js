@@ -759,9 +759,10 @@ export class Overlay {
     pv.objectsLayer.appendChild(editor);
     editor.addEventListener('keydown', (e) => {
       // Keys stay in the text box, except the shortcuts of the app for the
-      // file (download, print, open): left to the browser, Ctrl+S offered
-      // to save the web page and Ctrl+P printed the screen.
-      if (!((e.ctrlKey || e.metaKey) && ['s', 'p', 'o'].includes(e.key.toLowerCase()))) e.stopPropagation();
+      // file (download, print, open) and for the zoom: left to the browser,
+      // Ctrl+S offered to save the web page, Ctrl+P printed the screen and
+      // Ctrl++ made the whole app larger, not the page.
+      if (!((e.ctrlKey || e.metaKey) && ['s', 'p', 'o', '=', '+', '-', '0'].includes(e.key.toLowerCase()))) e.stopPropagation();
       if (!composing(e) && (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey)))) {
         e.preventDefault();
         this.commitEditing();

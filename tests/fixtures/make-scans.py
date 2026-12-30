@@ -2,19 +2,22 @@
 """Draws the scanned test page and stores it the ways scanners do.
 
     python3 tests/fixtures/make-scans.py        (Pillow; jbig2enc's `jbig2`)
+    python3 tests/fixtures/make-scans.py form   (only the form; Pillow)
 
-The page is made up: no real document, person or number. The files are
+The pages are made up: no real document, person or number. The files are
 committed (tests/fixtures/scan-*.pdf), the tests do not run this script.
 
 scan-bw.pdf      black and white, CCITT group 4 (/ImageMask false)
 scan-color.pdf   tinted paper and a red stamp, a JPEG inside Flate
 scan-jbig2.pdf   black and white, JBIG2
 scan-jpx.pdf     JPEG 2000
+scan-form.pdf    a form with dotted lines and a table of single digits, CCITT
 """
 import io
 import random
 import struct
 import subprocess
+import sys
 import tempfile
 import zlib
 from pathlib import Path
@@ -25,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 FONTS = HERE.parent.parent / 'src' / 'assets' / 'fonts'
 DPI = 200
 W_PT, H_PT = 480, 372
+FORM_H = 206
 S = 3  # drawn larger, then shrunk: soft edges as from a scanner
 
 
@@ -80,10 +84,43 @@ def draw_page():
     return img
 
 
-def scanned(ink):
+def draw_form():
+    img = Image.new('L', (round(px(W_PT)), round(px(FORM_H))), 0)
+    d = ImageDraw.Draw(img)
+
+    def text(x, y, s, style='Regular', size=12, anchor='ls'):
+        d.text((px(x), px(y)), s, font=font(style, size), fill=255, anchor=anchor)
+
+    def field(x0, x1, y, label):
+        """A label and dots up to x1."""
+        f = font('Regular', 12)
+        text(x0, y, label)
+        x, dot = px(x0) + f.getlength(label + ' '), f.getlength('.')
+        text(x / px(1), y, '.' * int((px(x1) - x) / dot))
+
+    text(240, 34, 'GIẤY ĐỀ NGHỊ CẤP VẬT TƯ', 'Bold', 14, 'ms')
+    field(40, 440, 64, 'Họ và tên:')
+    field(40, 230, 84, 'Ngày sinh:')
+    field(236, 440, 84, 'Đơn vị:')
+    field(40, 440, 104, 'Lý do:')
+    xs, ys = [40, 80, 290, 440], [122, 144, 166, 188]
+    for y in ys:
+        d.line([(px(xs[0]), px(y)), (px(xs[-1]), px(y))], fill=255, width=round(px(0.5)))
+    for x in xs:
+        d.line([(px(x), px(ys[0])), (px(x), px(ys[-1]))], fill=255, width=round(px(0.5)))
+    for x, s in ((60, 'STT'), (185, 'Tên vật tư'), (365, 'Số lượng')):
+        text(x, 137, s, 'Bold', 12, 'ms')
+    for y, row in ((159, ('1', 'Giấy in khổ nhỏ', '5')), (181, ('2', 'Bút bi màu xanh', '8'))):
+        text(60, y, row[0], anchor='ms')
+        text(88, y, row[1])
+        text(365, y, row[2], anchor='ms')
+    return img
+
+
+def scanned(ink, height=H_PT):
     """Turned by a quarter of a degree, shrunk to 200 dpi, a little blurred."""
     ink = ink.rotate(0.25, Image.BICUBIC)
-    ink = ink.resize((round(W_PT * DPI / 72), round(H_PT * DPI / 72)), Image.LANCZOS)
+    ink = ink.resize((round(W_PT * DPI / 72), round(height * DPI / 72)), Image.LANCZOS)
     return ink.filter(ImageFilter.GaussianBlur(0.6))
 
 
@@ -93,13 +130,13 @@ def noise(size, spread, seed):
     return Image.frombytes('L', size, data).filter(ImageFilter.GaussianBlur(0.7))
 
 
-def pdf(path, image_dict, data, extra=''):
+def pdf(path, image_dict, data, height=H_PT):
     objs = [
         b'<< /Type /Catalog /Pages 2 0 R >>',
         b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-        f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {W_PT} {H_PT}] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>'.encode(),
+        f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {W_PT} {height}] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>'.encode(),
     ]
-    content = f'q {W_PT} 0 0 {H_PT} 0 0 cm /Im0 Do Q'.encode()
+    content = f'q {W_PT} 0 0 {height} 0 0 cm /Im0 Do Q'.encode()
     objs.append(b'<< /Length %d >>\nstream\n' % len(content) + content + b'\nendstream')
     objs.append(f'<< /Type /XObject /Subtype /Image {image_dict} /Length {len(data)} >>\nstream\n'.encode() + data + b'\nendstream')
     out = io.BytesIO()
@@ -130,16 +167,24 @@ def group4(img):
     return raw, tif.tag_v2[262]
 
 
-def main():
-    ink = scanned(draw_page())
+def black_and_white(path, ink, height=H_PT):
     w, h = ink.size
-    size = f'/Width {w} /Height {h}'
-    # Black and white.
     grain = noise(ink.size, 26, 7)
     bw = ImageChops.add(ink, grain, 1, -128).point(lambda v: 0 if v > 118 else 255).convert('1', dither=Image.NONE)
     raw, photometric = group4(bw)
     black = 'true' if photometric == 1 else 'false'
-    pdf(HERE / 'scan-bw.pdf', f'{size} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns {w} /Rows {h} /BlackIs1 {black} >>', raw)
+    pdf(path, f'/Width {w} /Height {h} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns {w} /Rows {h} /BlackIs1 {black} >>', raw, height)
+    return bw
+
+
+def main():
+    black_and_white(HERE / 'scan-form.pdf', scanned(draw_form(), FORM_H), FORM_H)
+    if sys.argv[1:] == ['form']:
+        return
+    ink = scanned(draw_page())
+    w, h = ink.size
+    size = f'/Width {w} /Height {h}'
+    bw = black_and_white(HERE / 'scan-bw.pdf', ink)
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / 'page.pbm'
         bw.save(p)
