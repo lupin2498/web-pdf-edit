@@ -135,6 +135,9 @@ export function layoutEdit(line, text, ink, { whole = false, shown = {} } = {}) 
 
   // 1. The new words fit where the old ones were: nothing else moves.
   const inPlace = () => {
+    // (words that went at an end of the line leave no hole there)
+    if (items[0].word > 0 && line.align !== 'right') return false;
+    if (items[items.length - 1].word < n - 1 && line.align !== 'left') return false;
     for (let k = 0; k < items.length; ) {
       const prev = items[k - 1];
       if (items[k].word !== undefined) {
