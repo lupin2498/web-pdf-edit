@@ -275,6 +275,17 @@ export async function waitNewDownload(ctx, name, before, timeout = 30000) {
 }
 
 /** Pages shown in the header (free + purchased). */
+/**
+ * Empties the browser's own cache. The installed app must start from what its
+ * service worker keeps: GitHub Pages lets a browser use its copies for ten
+ * minutes only, and a test that runs in seconds would never notice.
+ */
+export async function forgetCache(ctx) {
+  const cdp = await ctx.context.newCDPSession(ctx.page);
+  await cdp.send('Network.clearBrowserCache');
+  await cdp.detach();
+}
+
 export const quota = (page) => page.$eval('.quota-pill', (e) => Number(e.dataset.available));
 
 /** Sends a SePay webhook (bank transfer notification) to the server. */

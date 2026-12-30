@@ -128,7 +128,7 @@ test('every script served to browsers is at the syntax level of the build target
   assert.ok(fs.existsSync(path.join(DIST, 'build.json')), 'run "npm run build" first');
   const scripts = files(DIST, /\.(js|mjs)$/);
   assert.ok(scripts.length >= 8, `scripts found: ${scripts.length}`);
-  assert.ok(scripts.some((f) => /pdf\.worker-[0-9a-f]{8}\.mjs$/.test(f)), 'the pdf.js worker is one of them');
+  for (const name of [/worker\/pdf-[0-9a-f]{8}\.mjs$/, /worker\/ocr-[0-9a-f]{8}\.js$/, /core-simd\.js$/]) assert.ok(scripts.some((f) => name.test(f)), `${name} is one of them`);
   const newer = [];
   for (const file of scripts) {
     const code = fs.readFileSync(file, 'utf8');
@@ -183,8 +183,9 @@ const LIBRARIES_REVIEWED = {
 
 test('newer APIs inside the bundled libraries are all on the reviewed list', () => {
   const build = JSON.parse(fs.readFileSync(path.join(DIST, 'build.json'), 'utf8'));
-  const bundles = [path.join(DIST, build.manifest.app.js), ...files(DIST, /^pdf\.worker-[0-9a-f]{8}\.mjs$/)];
-  assert.equal(bundles.length, 2);
+  // The editor, the worker of pdf.js, the worker of the text recogniser and its engine (two builds).
+  const bundles = [path.join(DIST, build.manifest.app.js), ...files(path.join(DIST, 'app', 'worker'), /\.m?js$/), ...files(DIST, /^core(-simd)?\.js$/)];
+  assert.equal(bundles.length, 5);
   const unknown = [];
   for (const file of bundles) {
     for (const [feature, lacks, sample] of beyondTargets(fs.readFileSync(file, 'utf8'), JS)) {
@@ -231,33 +232,36 @@ test('CSS features newer than the targets are all on the reviewed list', () => {
 
 test('a file served as "never changes" that the build makes itself carries its content in its name', async () => {
   // The server tells browsers to keep /assets/pdfjs-<version>/ for a year
-  // without asking again. Its files are copied from the pdf.js release,
-  // except the worker, which the build lowers for old browsers: a worker
-  // that changes under the same address would stay stale in every browser
-  // that had already fetched it (and old iPhones would keep the one they
-  // cannot run).
+  // without asking again. Its files are copied from the pdf.js release as
+  // they are. The workers are made by the build, lowered for old browsers: a
+  // worker that changes under the same address would stay stale in every
+  // browser that had already fetched it (and old iPhones would keep the one
+  // they cannot run).
   const dirs = fs.readdirSync(path.join(DIST, 'assets')).filter((d) => /^pdfjs-[\d.]+$/.test(d));
   assert.equal(dirs.length, 1, dirs.join(', '));
   const dir = path.join(DIST, 'assets', dirs[0]);
-  const workers = fs.readdirSync(dir).filter((f) => /^pdf\.worker.*\.mjs$/.test(f));
-  assert.equal(workers.length, 1, workers.join(', '));
-  const crypto = await import('node:crypto');
-  const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, workers[0]))).digest('hex').slice(0, 8);
-  assert.equal(workers[0], `pdf.worker-${hash}.mjs`);
-  // The editor asks for exactly that file.
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => /\.m?js$/.test(f)), []);
   const editor = files(path.join(DIST, 'assets'), /^app-[A-Z0-9]{8}\.js$/);
   assert.equal(editor.length, 1);
   const code = fs.readFileSync(editor[0], 'utf8');
-  assert.ok(code.includes(workers[0]), 'the editor bundle names the worker file');
+  const crypto = await import('node:crypto');
+  const workers = fs.readdirSync(path.join(DIST, 'app', 'worker')).filter((f) => !/\.(br|gz)$/.test(f)).sort();
+  assert.deepEqual(workers.map((f) => f.replace(/[0-9a-f]{8}/, '#')), ['ocr-#.js', 'pdf-#.mjs']);
+  for (const f of workers) {
+    const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(DIST, 'app', 'worker', f))).digest('hex').slice(0, 8);
+    assert.ok(f.includes(`-${hash}.`), f);
+    // The editor asks for exactly that file.
+    assert.ok(code.includes(`/app/worker/${f}`), `the editor bundle names ${f}`);
+  }
   // The files of the text recogniser keep their names; their directory is
   // named after the content of all of them.
   const read = fs.readdirSync(path.join(DIST, 'assets')).filter((d) => /^ocr-/.test(d));
   assert.equal(read.length, 1, read.join(', '));
   const ocr = path.join(DIST, 'assets', read[0]);
   const all = crypto.createHash('sha256');
-  for (const f of ['worker.js', 'vie.traineddata', 'core.js', 'core.wasm', 'core-simd.js', 'core-simd.wasm', 'LICENSE.txt']) all.update(f).update(fs.readFileSync(path.join(ocr, f)));
+  for (const f of ['vie.traineddata', 'core.js', 'core.wasm', 'core-simd.js', 'core-simd.wasm', 'LICENSE.txt']) all.update(f).update(fs.readFileSync(path.join(ocr, f)));
   assert.equal(read[0], `ocr-${all.digest('hex').slice(0, 8)}`);
-  assert.equal(fs.readdirSync(ocr).filter((f) => !/\.(br|gz)$/.test(f)).length, 7);
+  assert.equal(fs.readdirSync(ocr).filter((f) => !/\.(br|gz)$/.test(f)).length, 6);
   assert.ok(code.includes(`assets/${read[0]}/`), 'the editor bundle names the directory');
   // The other scripts that are cached for good are named by esbuild after their content.
   for (const f of files(path.join(DIST, 'assets'), /\.(js|mjs)$/).filter((x) => !x.startsWith(dir) && !x.startsWith(ocr))) assert.match(path.basename(f), /-[A-Z0-9]{8}\.m?js$/, rel(f));

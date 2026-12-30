@@ -248,6 +248,11 @@ describe('assets', () => {
     const plain = await srv.raw({ path: '/assets/app-ABCD2345.js' });
     assert.equal(plain.headers['content-encoding'], undefined);
     assert.match(plain.body.toString(), /^console\.log/);
+    // The scripts of the workers live below the editor page (scripts/build.mjs) and are named after their content too.
+    const worker = await srv.raw({ path: '/app/worker/pdf-0123abcd.mjs' });
+    assert.equal(worker.status, 200);
+    assert.equal(worker.headers['content-type'], 'text/javascript; charset=utf-8');
+    assert.equal(worker.headers['cache-control'], 'public, max-age=31536000, immutable');
     assert.equal(Number(plain.headers['content-length']), plain.body.length);
     // Each encoding has its own validator.
     assert.notEqual(br.headers.etag, plain.headers.etag);

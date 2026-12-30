@@ -43,10 +43,10 @@ function cacheControl(urlPath) {
   // A service worker that the browser keeps from its own cache would hold
   // every visitor on an old build.
   if (urlPath.endsWith('.html') || urlPath.endsWith('/sw.js')) return 'no-cache';
-  // Content-hashed bundles, versioned pdf.js runtime files and the files of
-  // the text recogniser (their directory is named after their content) never
-  // change.
-  if (/^\/assets\/[^/]+-[A-Z0-9]{8}\.[a-z0-9]+$/.test(urlPath) || /^\/assets\/(pdfjs-[\d.]+|ocr-[0-9a-f]{8})\//.test(urlPath)) return `public, max-age=${YEAR}, immutable`;
+  // Content-hashed bundles and workers, versioned pdf.js runtime files and the
+  // files of the text recogniser (their directory is named after their
+  // content) never change.
+  if (/^\/(assets\/[^/]+-[A-Z0-9]{8}|app\/worker\/[a-z]+-[0-9a-f]{8})\.[a-z0-9]+$/.test(urlPath) || /^\/assets\/(pdfjs-[\d.]+|ocr-[0-9a-f]{8})\//.test(urlPath)) return `public, max-age=${YEAR}, immutable`;
   if (urlPath.startsWith('/assets/')) return 'public, max-age=2592000';
   return 'public, max-age=3600';
 }

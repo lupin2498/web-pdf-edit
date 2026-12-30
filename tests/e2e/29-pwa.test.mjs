@@ -9,7 +9,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { launchApp, startServer, closeBrowser, ensureFixtures, devices, FIXTURES, ROOT, ACTIVE, waitDownload, waitToast, quota, account, appErrors } from './launch.mjs';
+import { launchApp, startServer, closeBrowser, ensureFixtures, devices, FIXTURES, ROOT, ACTIVE, waitDownload, waitToast, quota, account, forgetCache, appErrors } from './launch.mjs';
 
 const WITH_WORKER = { serviceWorkers: 'allow' };
 const BUILD = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'build.json'), 'utf8'));
@@ -166,6 +166,7 @@ test('the editor starts and opens a file with the server gone; a download waits 
     assert.equal(await quota(page), 100);
 
     await server.pause();
+    await forgetCache(ctx);
     await reload(page);
     assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true);
     assert.equal(await quota(page), 100, 'the balance of the last visit is shown');
@@ -177,6 +178,8 @@ test('the editor starts and opens a file with the server gone; a download waits 
     await chooser.setFiles(path.join(FIXTURES, 'ten-pages.pdf'));
     await page.waitForSelector(`${ACTIVE} .page canvas`, { timeout: 30000 });
     assert.equal(await page.evaluate(() => window.__app.activeDoc.session.state.pages.length), 10);
+    // (pdf.js would do without its worker, on the page itself: slowly, and scanned pictures would be missing)
+    assert.match(page.workers().map((w) => new URL(w.url()).pathname).join(' '), /^\/app\/worker\/pdf-[0-9a-f]{8}\.mjs$/);
     await page.evaluate(() => {
       const d = window.__app.activeDoc;
       d.session.rotatePages([d.session.state.pages[0].uid], 90);
@@ -200,8 +203,8 @@ test('the editor starts and opens a file with the server gone; a download waits 
     assert.equal((await account(page)).available, 90);
     assert.equal(ctx.downloads.length, 1);
 
-    // Still nothing but the page and files under /assets/ in the worker's caches.
-    for (const paths of Object.values(await kept(page))) for (const p of paths) assert.match(p, /^\/(app\/$|assets\/)/);
+    // Still nothing but the page, its workers and files under /assets/ in the caches.
+    for (const paths of Object.values(await kept(page))) for (const p of paths) assert.match(p, /^\/(app\/$|app\/worker\/|assets\/)/);
     // Failed requests to the server while it was gone are the only errors.
     assert.deepEqual(appErrors(ctx.logs).filter((l) => !/ERR_CONNECTION_REFUSED|Failed to fetch|net::ERR/.test(l)), []);
   } finally {

@@ -6,13 +6,17 @@
 //
 // What it does:
 //   - at install it keeps what the editor needs to start (the page, the
-//     bundles, the interface fonts, the pdf.js worker), so the installed app
-//     opens without a connection;
+//     bundles, the interface fonts, the pdf.js worker and its decoders), so
+//     the installed app opens without a connection;
 //   - the page itself comes from the network first (it carries the settings
 //     of the site) and from the kept copy when the network fails, the server
 //     is down or the answer takes too long;
 //   - a file under assets/ never changes under its name: the kept copy is
-//     used, and what is fetched later (document fonts, pdf.js data) is kept;
+//     used, and what is fetched later (document fonts, pdf.js data, the text
+//     recogniser) is kept. The same goes for the scripts of the workers under
+//     app/worker/; they are there, below the page, because a worker belongs to
+//     the service worker its own address belongs to: only then what the
+//     worker fetches comes through here;
 //   - everything else is left to the browser. api/ is never answered from a
 //     cache (pages are charged by the server, see src/web/billing.js) and
 //     requests to other sites (ads, analytics, PayPal) are not touched.
@@ -32,7 +36,7 @@ const APP_JS = __SW_APP_JS__;
 // The path of the site: "/" on its own domain.
 const SITE = new URL('../', self.location.href).pathname;
 const PAGE = `${SITE}app/`;
-const FILES = `${SITE}assets/`;
+const FILES = [`${SITE}assets/`, `${PAGE}worker/`];
 const PREFIX = 'pdfedit-';
 const SHELL = `${PREFIX}shell-${BUILD}`;
 const ASSETS = `${PREFIX}assets-${BUILD}`;
@@ -128,5 +132,5 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname === PAGE) event.respondWith(editorPage(event));
     return;
   }
-  if (url.pathname.startsWith(FILES)) event.respondWith(asset(event));
+  if (FILES.some((dir) => url.pathname.startsWith(dir))) event.respondWith(asset(event));
 });

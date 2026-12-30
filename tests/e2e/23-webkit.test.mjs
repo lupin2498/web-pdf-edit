@@ -345,6 +345,28 @@ test('WebKit: the service worker keeps the editor and starts it with the server 
   // The tests above made the editor load files it had not kept at install (fonts, pdf.js data): kept since, for this build.
   assert.ok(worker.caches.includes(shell));
   for (const name of worker.caches) assert.ok(name.endsWith(`-${build.sw.build}`), name);
+  // What the workers fetch themselves is kept as well: here the text recogniser.
+  const readScan = async () => {
+    await run('document.querySelector(".tab-home").click()');
+    await pick('document.querySelector(".home-card[data-action=\\"open\\"]").click()', path.join(ROOT, 'tests', 'fixtures', 'scan-bw.pdf'));
+    await until('return !!window.__app.activeDoc && window.__app.activeDoc.session.name === "scan-bw.pdf"', 60000, 'the scan to open');
+    await until(
+      `const c = document.querySelector('.doc-view:not(.hidden) .page canvas');
+       if (!c) return false;
+       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+       let dark = 0;
+       for (let i = 0; i < d.length; i += 4) if (d[i] < 128 && d[i + 3] > 0) dark++;
+       return dark > 5000;`,
+      30000,
+      'the picture of the scanned page',
+    );
+    await click('.ribbon-tab[data-rtab="edit"]');
+    await until('return !!document.querySelector(".doc-view:not(.hidden) .edit-layer .scan-block")', 90000, 'the scanned page to be read');
+    await click('.ribbon-tab[data-rtab="home"]');
+  };
+  await readScan();
+  const later = await runAsync('const done = arguments[1]; caches.open(arguments[0]).then((c) => c.keys()).then((k) => done(k.map((r) => new URL(r.url).pathname)));', [`pdfedit-assets-${build.sw.build}`]);
+  for (const file of [/^\/app\/worker\/ocr-/, /^\/assets\/ocr-.*\.traineddata$/, /^\/assets\/ocr-.*\.wasm$/]) assert.ok(later.some((p) => file.test(p)), `${file} is kept: ${later.join(', ')}`);
 
   await server.pause();
   try {
@@ -357,6 +379,7 @@ test('WebKit: the service worker keeps the editor and starts it with the server 
     // A file from the computer opens: the pdf.js worker is among the kept files.
     await pick('document.querySelector(".home-card[data-action=\\"open\\"]").click()', path.join(FIXTURES, 'standard.pdf'));
     await until('return !!window.__app.activeDoc && !!document.querySelector(".doc-view:not(.hidden) .page canvas")', 60000, 'the document to be drawn without the server');
+    await readScan();
   } finally {
     await server.resume();
   }

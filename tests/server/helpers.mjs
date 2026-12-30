@@ -27,6 +27,8 @@ export function fakeDist({ with404 = true } = {}) {
   fs.writeFileSync(path.join(dir, 'assets', 'app-ABCD2345.js'), js);
   fs.writeFileSync(path.join(dir, 'assets', 'app-ABCD2345.js.gz'), 'gzip-bytes');
   fs.writeFileSync(path.join(dir, 'assets', 'app-ABCD2345.js.br'), 'br-bytes');
+  fs.mkdirSync(path.join(dir, 'app', 'worker'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'app', 'worker', 'pdf-0123abcd.mjs'), 'export {};');
   fs.writeFileSync(path.join(dir, 'assets', 'plain.txt'), 'plain');
   fs.writeFileSync(
     path.join(dir, 'build.json'),

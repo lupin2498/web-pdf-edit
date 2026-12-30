@@ -12,9 +12,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { launchApp, closeBrowser, ensureFixtures, devices, FIXTURES, ROOT, ACTIVE, waitDownload, appErrors } from './launch.mjs';
+import { launchApp, closeBrowser, ensureFixtures, devices, FIXTURES, ROOT, ACTIVE, waitDownload, waitNewDownload, downloadCount, forgetCache, appErrors } from './launch.mjs';
 import { startStaticHost } from './static-host.mjs';
 import { vi } from '../../src/web/locales.js';
 
@@ -159,6 +159,7 @@ test('installed: the editor starts, opens and downloads with the host gone', asy
     assert.ok(worker.kept.length > 20 && worker.kept.every((p) => p.startsWith(BASE)), `what is kept belongs to this site: ${worker.kept.slice(0, 3).join(', ')}...`);
 
     await host.pause();
+    await forgetCache(ctx);
     try {
       await page.reload({ waitUntil: 'load' });
       await editorReady(page);
@@ -173,6 +174,69 @@ test('installed: the editor starts, opens and downloads with the host gone', asy
       await host.resume();
     }
     // (the worker tries the host first for the page; the browser notes that this failed)
+    assert.deepEqual(
+      appErrors(ctx.logs).filter((l) => !/ERR_CONNECTION_REFUSED/.test(l)),
+      [],
+    );
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('installed: the text of a scanned page is changed, and once the recogniser was used also with the host gone', async (t) => {
+  try {
+    execFileSync('pdftotext', ['-v'], { stdio: 'ignore' });
+  } catch {
+    return t.skip('pdftotext (poppler-utils) is not installed');
+  }
+  host.requests.length = 0;
+  const ctx = await launchApp({ server: host, context: WITH_WORKER });
+  const { page } = ctx;
+  const scanned = path.join(ROOT, 'tests', 'fixtures', 'scan-bw.pdf');
+  // The heading of the page is typed over; returns what the file says then.
+  const change = async (to) => {
+    const had = downloadCount(ctx, 'scan-bw.pdf');
+    await openFile(page, scanned);
+    await page.click('.ribbon-tab[data-rtab="edit"]');
+    const lines = page.locator(`${ACTIVE} .edit-layer .scan-block`);
+    await lines.first().waitFor({ timeout: 60000 });
+    let found = false;
+    for (const box of await Promise.all((await lines.all()).map((l) => l.boundingBox()))) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(70);
+      await page.mouse.up();
+      const text = page.locator(`${ACTIVE} .text-editor.scan-line:not(.scan-cover)`);
+      await text.waitFor({ timeout: 5000 });
+      found = (await text.textContent()).trim() === 'QUYẾT ĐỊNH';
+      if (found) await page.keyboard.press('Control+a');
+      if (found) await page.keyboard.type(to);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector(`${ACTIVE} .text-editor`, { state: 'detached' });
+      if (found) break;
+    }
+    assert.ok(found, 'the heading was read');
+    await page.click('.download-btn');
+    const file = await waitNewDownload(ctx, 'scan-bw.pdf', had);
+    return execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' }).trim();
+  };
+  try {
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+    });
+    assert.equal(await change('THÔNG BÁO'), 'THÔNG BÁO');
+    assert.ok(host.requests.some((r) => /\/assets\/ocr-.+\.traineddata/.test(r.path) && r.status === 200), 'the recogniser came from the site');
+    assert.deepEqual(strayRequests(), []);
+    await host.pause();
+    await forgetCache(ctx);
+    try {
+      await page.reload({ waitUntil: 'load' });
+      await editorReady(page);
+      assert.equal(await change('CÔNG VĂN'), 'CÔNG VĂN');
+    } finally {
+      await host.resume();
+    }
     assert.deepEqual(
       appErrors(ctx.logs).filter((l) => !/ERR_CONNECTION_REFUSED/.test(l)),
       [],

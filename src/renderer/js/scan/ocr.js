@@ -3,9 +3,9 @@
 // when a scanned page is read for the first time, nothing before that; the
 // pictures never leave the computer.
 
-// The directory of its files, set by the build (scripts/build.mjs).
+// Its script and the directory of its files, set by the build (scripts/build.mjs).
 const FILES = {
-  worker: `${__OCR_BASE__}worker.js`,
+  worker: __OCR_WORKER__,
   data: `${__OCR_BASE__}vie.traineddata`,
   plain: { core: `${__OCR_BASE__}core.js`, wasm: `${__OCR_BASE__}core.wasm` },
   simd: { core: `${__OCR_BASE__}core-simd.js`, wasm: `${__OCR_BASE__}core-simd.wasm` },

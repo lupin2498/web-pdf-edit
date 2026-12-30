@@ -27,12 +27,13 @@ async function workerOf(build, precache, appJs) {
 const page = (appJs, note = '') => `<!doctype html><script type="module" src="${appJs}"></script>${note}`;
 
 // Build A of the site, and build B that replaces it.
-const A = { build: 'aaaa', appJs: '/assets/app-AAAAAAAA.js', precache: ['/assets/app-AAAAAAAA.js', '/assets/app-styles-AAAAAAAA.css', '/assets/pdfjs-1.0/pdf.worker-11111111.mjs'] };
-const B = { build: 'bbbb', appJs: '/assets/app-BBBBBBBB.js', precache: ['/assets/app-BBBBBBBB.js', '/assets/app-styles-AAAAAAAA.css', '/assets/pdfjs-1.0/pdf.worker-11111111.mjs'] };
+const A = { build: 'aaaa', appJs: '/assets/app-AAAAAAAA.js', precache: ['/assets/app-AAAAAAAA.js', '/assets/app-styles-AAAAAAAA.css', '/app/worker/pdf-11111111.mjs', '/assets/pdfjs-1.0/wasm/jbig2.wasm'] };
+const B = { build: 'bbbb', appJs: '/assets/app-BBBBBBBB.js', precache: ['/assets/app-BBBBBBBB.js', '/assets/app-styles-AAAAAAAA.css', '/app/worker/pdf-11111111.mjs', '/assets/pdfjs-1.0/wasm/jbig2.wasm'] };
 const siteOf = (b) => ({
   '/app/': page(b.appJs),
   ...Object.fromEntries(b.precache.map((p) => [p, `content of ${p}`])),
   '/assets/fonts/LiberationSans-Regular.ttf': 'font bytes',
+  '/app/worker/ocr-22222222.js': 'the text recogniser',
   '/api/me': '{"account":{"available":5}}',
   '/': 'home page',
 });
@@ -72,7 +73,7 @@ test('install fails as a whole when a file is missing or the page belongs to ano
   await assert.rejects(offline.lifecycle('install'));
 });
 
-test('the worker answers only the editor page and files under /assets/', async () => {
+test('the worker answers only the editor page, its workers and files under /assets/', async () => {
   const env = await installed();
   const left = [
     ['/api/me', {}],
@@ -85,6 +86,8 @@ test('the worker answers only the editor page and files under /assets/', async (
     ['/manifest.webmanifest', {}],
     ['/__fixtures/tests/a.pdf', {}],
     ['/favicon.svg', {}],
+    ['/app/sw.js', {}],
+    ['/app/worker', {}],
     // A part of a file is not the file.
     [A.precache[0], { headers: { Range: 'bytes=0-99' } }],
     // Ads, analytics, PayPal: other sites are not touched.
@@ -94,7 +97,21 @@ test('the worker answers only the editor page and files under /assets/', async (
   for (const [p, options] of left) assert.equal(await env.request(p, options), null, `${options.method || 'GET'} ${p} is left to the browser`);
   assert.deepEqual(env.fetched, [], 'and the worker fetched nothing for them');
   // Nothing of the API is ever in a cache.
-  for (const paths of Object.values(env.cachePaths())) for (const p of paths) assert.match(p, /^\/(app\/$|assets\/)/);
+  for (const paths of Object.values(env.cachePaths())) for (const p of paths) assert.match(p, /^\/(app\/$|app\/worker\/|assets\/)/);
+});
+
+test('the script of a worker is answered from what was kept, and kept when it is first used', async () => {
+  const env = await installed();
+  let res = await env.request('/app/worker/pdf-11111111.mjs', { destination: 'worker' });
+  assert.equal(await res.text(), 'content of /app/worker/pdf-11111111.mjs');
+  assert.deepEqual(env.fetched, [], 'not fetched again');
+  const reader = '/app/worker/ocr-22222222.js';
+  res = await env.request(reader, { destination: 'worker' });
+  assert.equal(await res.text(), 'the text recogniser');
+  assert.deepEqual(env.fetched, [reader]);
+  env.online = false;
+  res = await env.request(reader, { destination: 'worker' });
+  assert.equal(await res.text(), 'the text recogniser');
 });
 
 test('the page comes from the network, and from the kept copy when the network or the server is gone', async () => {

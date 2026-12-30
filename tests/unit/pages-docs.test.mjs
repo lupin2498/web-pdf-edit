@@ -27,7 +27,7 @@ test('docs/ is one whole export of the free edition for the address of this repo
   assert.equal(manifest.start_url, `${BASE}app/`);
   for (const { src } of manifest.icons) assert.ok(src.startsWith(BASE) && exists(src), `icon: ${src}`);
 
-  const kept = [...new Set(read('app/sw.js').match(/assets\/[A-Za-z0-9._/-]+\.[a-z0-9]+/g))];
+  const kept = [...new Set(read('app/sw.js').match(/(?:assets|app\/worker)\/[A-Za-z0-9._/-]+\.[a-z0-9]+/g))];
   assert.ok(kept.length > 5, 'the worker lists the files the editor starts with');
   for (const file of kept) assert.ok(fs.existsSync(path.join(DOCS, file)), `kept by the worker: ${file}`);
   const bundles = fs.readdirSync(path.join(DOCS, 'assets')).filter((n) => /^app-[^/]+\.js$/.test(n));

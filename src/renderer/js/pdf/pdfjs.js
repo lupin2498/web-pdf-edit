@@ -5,8 +5,7 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 // Set by the build (scripts/build.mjs).
 const BASE = new URL(__PDFJS_BASE__, document.baseURI).href;
-// The name of the worker file carries a hash of its content.
-pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + __PDFJS_WORKER__;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(__PDFJS_WORKER__, document.baseURI).href;
 
 export { pdfjsLib };
 

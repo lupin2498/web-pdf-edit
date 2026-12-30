@@ -67,7 +67,7 @@ after(() => {
 
 test('what is written: the editor, the way to it, a "not found" page and the installable app, nothing else', () => {
   assert.deepEqual(fs.readdirSync(site).sort(), ['.nojekyll', '404.html', 'README.md', 'app', 'apple-touch-icon.png', 'assets', 'favicon.ico', 'favicon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'index.html', 'manifest.webmanifest']);
-  assert.deepEqual(fs.readdirSync(path.join(site, 'app')).sort(), ['index.html', 'sw.js']);
+  assert.deepEqual(fs.readdirSync(path.join(site, 'app')).sort(), ['index.html', 'sw.js', 'worker']);
   const files = walk(site);
   // Nothing that only a server can use, and nothing that shows the source.
   assert.deepEqual(
@@ -132,7 +132,7 @@ test('the manifest and the service worker name files of this site only', () => {
   assert.ok(served(manifest.file_handlers[0].action));
   // What the worker fetches when it is installed.
   const worker = read('app', 'sw.js');
-  const kept = [...worker.matchAll(/"(\/[^"\s]+\.(?:js|mjs|css|woff2))"/g)].map((m) => m[1]);
+  const kept = [...worker.matchAll(/"(\/[^"\s]+\.(?:js|mjs|css|woff2|wasm))"/g)].map((m) => m[1]);
   assert.ok(kept.length >= 20, `the worker lists what the editor starts with (${kept.length})`);
   for (const address of kept) assert.ok(served(address), `${address} has a file`);
   // It finds the site from its own address, not from a path written into it.

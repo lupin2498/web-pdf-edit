@@ -76,12 +76,21 @@ fs.mkdirSync(path.join(outdir, pdfjsDir), { recursive: true });
 // editor.
 const workerSource = fs.readFileSync(path.join(pdfjsRoot, 'legacy', 'build', 'pdf.worker.min.mjs'), 'utf8');
 const worker = await transform(workerSource, { target: TARGETS, format: 'esm', minify: !dev, legalComments: 'none' });
-// Everything in this directory is served as "never changes" for a year. The
-// other files are copied from the pdf.js release as they are; the worker is
-// made here and depends on the build too, so its name carries its content:
-// a browser that kept an older one fetches the new one.
-const workerFile = `pdf.worker-${crypto.createHash('sha256').update(worker.code).digest('hex').slice(0, 8)}.mjs`;
-fs.writeFileSync(path.join(outdir, pdfjsDir, workerFile), worker.code);
+// The scripts that run as workers live below the page of the editor: a
+// service worker looks after a worker by the address of its script, like after
+// a page. With the scripts under /assets/ whatever they fetched themselves
+// (decoders of scanned pictures, fonts, the text recogniser) was never kept,
+// and without a connection a scanned page was blank. They are served as
+// "never changes" for a year, so their names carry their content.
+const workerDir = 'app/worker';
+fs.mkdirSync(path.join(outdir, workerDir), { recursive: true });
+const writeWorker = (name, ext, code) => {
+  const file = `${workerDir}/${name}-${crypto.createHash('sha256').update(code).digest('hex').slice(0, 8)}.${ext}`;
+  fs.writeFileSync(path.join(outdir, file), code);
+  return file;
+};
+const pdfWorker = writeWorker('pdf', 'mjs', worker.code);
+// (copied from the pdf.js release as they are)
 for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
   const src = path.join(pdfjsRoot, dir);
   if (fs.existsSync(src)) fs.cpSync(src, path.join(outdir, pdfjsDir, dir), { recursive: true });
@@ -105,7 +114,8 @@ const ocrWorker = await build({
   legalComments: 'none',
   logLevel: 'warning',
 });
-const ocrFiles = { 'worker.js': Buffer.from(ocrWorker.outputFiles[0].contents), 'vie.traineddata': fs.readFileSync(path.join(root, 'src', 'assets', 'ocr', 'vie.traineddata')) };
+const ocrWorkerFile = writeWorker('ocr', 'js', Buffer.from(ocrWorker.outputFiles[0].contents));
+const ocrFiles = { 'vie.traineddata': fs.readFileSync(path.join(root, 'src', 'assets', 'ocr', 'vie.traineddata')) };
 for (const [name, core] of Object.entries({ core: 'tesseract-core-lstm', 'core-simd': 'tesseract-core-simd-lstm' })) {
   // A classic script that leaves the global TesseractCore behind: no
   // `format`, so that esbuild keeps that name.
@@ -170,11 +180,12 @@ const result = await build({
     // false: the code of the free edition is not in the bundle at all (src/web/config.js).
     __FREE_EDITION__: JSON.stringify(free),
     __PDFJS_BASE__: JSON.stringify(`${base}${pdfjsDir}/`),
-    __PDFJS_WORKER__: JSON.stringify(workerFile),
+    __PDFJS_WORKER__: JSON.stringify(`${base}${pdfWorker}`),
     __FONT_BASE__: JSON.stringify(`${base}assets/fonts/`),
     // (strings only: esbuild makes a module of an object, and theme.js, a
     // classic script, would import it)
     __OCR_BASE__: JSON.stringify(ocrUrl('')),
+    __OCR_WORKER__: JSON.stringify(`${base}${ocrWorkerFile}`),
   },
   platform: 'browser',
   mainFields: ['browser', 'module', 'main'],
@@ -207,8 +218,9 @@ const pages = await buildSite({ root, outdir, base, manifest, version: pkg.versi
 // ---------------------------------------------------------------- service worker
 // The installed app starts without a connection from what its service worker
 // keeps at install: the editor page, the scripts it loads (also the ones it
-// loads later), its style sheet with the interface fonts, and the pdf.js
-// worker. Everything else under /assets/ is kept when it is first used.
+// loads later), its style sheet with the interface fonts, the pdf.js worker,
+// and the decoders of the pictures scanners make (without them such a page is
+// blank). Everything else under /assets/ is kept when it is first used.
 const relOut = (file) => path.relative(outdir, path.join(root, file)).split(path.sep).join('/');
 const outputOf = new Map(Object.entries(result.metafile.outputs).map(([file, info]) => [relOut(file), info]));
 const shell = new Set();
@@ -224,7 +236,8 @@ for (const m of fs.readFileSync(path.join(outdir, manifest['app-styles'].css), '
   if (!m[1].startsWith(base)) throw new Error(`Service worker: font ${m[1]} is not under ${base}`);
   shell.add(m[1].slice(base.length));
 }
-shell.add(`${pdfjsDir}/${workerFile}`);
+shell.add(pdfWorker);
+for (const decoder of ['jbig2', 'openjpeg', 'qcms_bg']) shell.add(`${pdfjsDir}/wasm/${decoder}.wasm`);
 for (const rel of shell) if (!fs.existsSync(path.join(outdir, rel))) throw new Error(`Service worker: ${rel} is not in the build`);
 const precache = [...shell].sort().map((rel) => `${base}${rel}`);
 // The name of the caches: another build, another name (the files carry their
