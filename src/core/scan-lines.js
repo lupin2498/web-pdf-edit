@@ -451,6 +451,9 @@ const tall = (t) => /[0-9A-ZĐbdfhkl]/.test(t) && !/[\u0300-\u0323gjpqyQ,;()[\]{
 const inkOf = (face, em, gain) => Math.max(0.3, 1 + gain / (face.stroke * em));
 const gainOf = (face) => (face.ink - 1) * face.stroke * face.em;
 
+// Most scans come out a little darker than the paper was printed (points).
+const USUAL_GAIN = 0.08;
+
 // Bold or not, for all lines of a page together: the widths of the words
 // speak for one of the two faces, and so does the amount of ink once it is
 // known how dark the page came out. Returns that gain.
@@ -466,7 +469,13 @@ function boldLines(lines) {
       const weight = Math.min(8, Math.abs(e)) * Math.min(30, l.faces[0].letters * 10);
       if (Math.abs(e) > (round ? 1.5 : 3)) pairs.push([gainOf(l.faces[e > 0 ? 1 : 0]), weight]);
     }
-    gain = pairs.length ? weightedMedian(pairs) : gain === null ? weightedMedian(known.map((l) => [gainOf(l.faces[0]), l.faces[0].letters])) : gain;
+    if (pairs.length) gain = weightedMedian(pairs);
+    else if (gain === null) {
+      // No line tells by its widths (one line on a page, a typewriter): the
+      // letters are of the face for which the page came out as pages do.
+      const [regular, bold] = [0, 1].map((k) => weightedMedian(known.map((l) => [gainOf(l.faces[k]), l.faces[k].letters])));
+      gain = regular !== null && Math.abs(bold - USUAL_GAIN) < Math.abs(regular - USUAL_GAIN) ? bold : regular;
+    }
     if (gain === null) break;
     for (const l of known) {
       const off = (face) => Math.min(3, Math.abs(Math.log(face.ink / inkOf(face, face.em, gain))) / 0.08) ** 2 / 2;
