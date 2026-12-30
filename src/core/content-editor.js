@@ -4,12 +4,13 @@
 // dictionaries are cloned (copy-on-write).
 import { PDFStream, PDFDict, PDFRef } from '@cantoo/pdf-lib';
 import { inlineImageStream } from './image-stream.js';
-import { PdfName, PdfString, serializeValue, buildContentStream, formatNumber } from './content-stream.js';
+import { PdfDictValue, PdfName, PdfString, serializeValue, buildContentStream, formatNumber } from './content-stream.js';
 import { interpretContent } from './interpreter.js';
 import { FontInfoCache } from './font-info.js';
 import { multiply, invert, rectContainsPoint, rectContainsRect, rectsIntersect, intersectionRect, transformRect } from './matrix.js';
 import { lineBounds } from './scan-ink.js';
-import { N, get, getDict, resolve, pageContentBytes, shallowCloneDict } from './pdf-objects.js';
+import { N, get, getDict, getNumber, resolve, pageContentBytes, shallowCloneDict } from './pdf-objects.js';
+import { STAND_INS, dropStandIns } from './structure.js';
 
 export function analyzePageContent(doc, page, { collectPaths = true } = {}) {
   const context = doc.context;
@@ -143,6 +144,45 @@ function findForm(model, opIndex) {
   return model.forms.find((f) => f.opIndex === opIndex);
 }
 
+/**
+ * Text that stands for a piece of the content (/Span <</ActualText ...>> BDC
+ * ... EMC, written by Word and LibreOffice, and by Acrobat for scans it has
+ * read) tells what was there after the content was changed: it is what
+ * programs copy, search and read aloud. It goes with the first change within
+ * the piece. changed: gets what dropStandIns() needs to do the same for the
+ * structure of the document.
+ */
+function planStandIns(context, model, tree, owner, changed) {
+  // (a picture that was only moved is the same picture)
+  const ops = [...tree.map].filter(([, entry]) => !entry.wrap || entry.wrap.newName).map(([index]) => index);
+  if (!ops.length) return;
+  ops.sort((a, b) => a - b);
+  for (const index of ops) {
+    const drawn = [...model.images, ...model.forms].find((x) => x.opIndex === index);
+    if (drawn && drawn.stream) changed.push({ owner: drawn.stream.dict });
+    const sub = tree.map.get(index).form;
+    if (sub && drawn && drawn.model) planStandIns(context, drawn.model, sub, drawn.stream.dict, changed);
+  }
+  const ids = [];
+  const properties = getDict(context, model.resources, 'Properties');
+  for (const m of model.marked) {
+    const first = ops.find((index) => index > m.startOp);
+    if (first === undefined || first >= m.endOp) continue;
+    const [tag, props] = model.ops[m.startOp].args;
+    if (props instanceof PdfName) {
+      const listed = getDict(context, properties, props.name);
+      if (!listed || m.tag === 'OC') continue;
+      for (const key of STAND_INS) listed.delete(key);
+      ids.push(getNumber(context, listed, 'MCID'));
+    } else if (props instanceof PdfDictValue) {
+      ids.push(props.get('MCID'));
+      const rest = new Map([...props.map].filter(([key]) => !STAND_INS.includes(N(key))));
+      if (rest.size < props.map.size && !tree.map.has(m.startOp)) tree.map.set(m.startOp, { replace: [`${serializeValue(tag)} ${serializeValue(new PdfDictValue(rest))} BDC`] });
+    }
+  }
+  changed.push({ owner, ids: ids.filter((id) => typeof id === 'number') });
+}
+
 function rewriteModel(context, model, tree, state) {
   let resources = model.resources;
   let xobj = null;
@@ -200,6 +240,7 @@ function rewriteModel(context, model, tree, state) {
       for (const [k, v] of Object.entries(dictObj)) newStream.dict.set(N(k), v);
       if (sub.resources) newStream.dict.set(N('Resources'), sub.resources);
       const newRef = context.register(newStream);
+      if (form.ref) state.renewed.set(form.ref.tag, newRef);
       const dict = ensureXObjectDict();
       const key = uniqueKey(dict, `${form.name}e`);
       dict.set(N(key), newRef);
@@ -347,11 +388,12 @@ function matrixToCm(m) {
  * }
  * Returns stats; stats.partialImages lists the images whose pixels had to
  * change, `handled` when that was done; stats.replaced the pictures and forms
- * the page no longer draws here (see dropReplaced()).
+ * the page no longer draws here, stats.renewed the forms drawn in place of
+ * some of them (see dropReplaced()).
  */
 export async function applyContentEdits(doc, page, edits, model = null) {
   const context = doc.context;
-  const stats = { glyphsRemoved: 0, imagesRemoved: 0, pathsRemoved: 0, partialImages: [], replaced: [], formsRewritten: 0, imagesEdited: 0, artifactsRemoved: 0 };
+  const stats = { glyphsRemoved: 0, imagesRemoved: 0, pathsRemoved: 0, partialImages: [], replaced: [], renewed: new Map(), formsRewritten: 0, imagesEdited: 0, artifactsRemoved: 0 };
   const removeRegions = (edits.removeTextRegions || []).filter(Boolean);
   const redactRegions = (edits.redactRegions || []).filter(Boolean);
   const scanEdits = (edits.scanEdits || []).filter((s) => s.line && (s.erase.length || s.move.length || (s.cut || []).length));
@@ -410,7 +452,10 @@ export async function applyContentEdits(doc, page, edits, model = null) {
   }
 
   if (!tree.size) return stats;
-  const state = { formsRewritten: 0, replaced: stats.replaced };
+  const changed = [];
+  planStandIns(context, model, tree, page.node, changed);
+  dropStandIns(doc, changed);
+  const state = { formsRewritten: 0, replaced: stats.replaced, renewed: stats.renewed };
   const result = rewriteModel(context, model, tree, state);
   stats.formsRewritten = state.formsRewritten;
   const newStream = context.flateStream(result.bytes, {});

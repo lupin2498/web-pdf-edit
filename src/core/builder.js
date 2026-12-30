@@ -30,7 +30,7 @@ import { applyContentEdits } from './content-editor.js';
 import { createAnnotation, addAnnotationToPage, isAnnotationObject, pdfText, pdfDate } from './annotations.js';
 import { privatePageResources, ResourceCollector, textBlockOps, imageOps, boxOps } from './graphics.js';
 import { DocFontEmbedder, DEFAULT_FAMILY } from './fonts.js';
-import { collectGarbage, dropReplaced } from './pdf-gc.js';
+import { collectGarbage, copyPages, dropPages, dropReplaced, resourcesOf, xobjectsOf } from './pdf-gc.js';
 import { writeOutline, pruneOutline, readOutline } from './outline.js';
 import { MARK_TYPES, markOps } from './page-marks.js';
 
@@ -209,8 +209,8 @@ function rebuildPageTree(doc, pages) {
 }
 
 // Registers widgets of copied pages in the AcroForm and removes fields whose
-// widgets are no longer on any output page.
-function mergeFormFields(doc, pages) {
+// widgets are no longer on any output page; gone: gets their tags.
+function mergeFormFields(doc, pages, gone) {
   const context = doc.context;
   const widgetTags = new Set();
   const roots = new Map();
@@ -233,17 +233,19 @@ function mergeFormFields(doc, pages) {
     const d = resolve(context, ref);
     if (!(d instanceof PDFDict) || depth > 32) return false;
     const kids = getArray(context, d, 'Kids');
-    if (!kids) {
-      if (isWidget(d)) return ref instanceof PDFRef && widgetTags.has(ref.tag);
-      return true;
+    if (!kids && !isWidget(d)) return true;
+    let stays = ref instanceof PDFRef && widgetTags.has(ref.tag);
+    if (kids) {
+      const keep = context.obj([]);
+      for (let i = 0; i < kids.size(); i++) {
+        const kr = kids.get(i);
+        if (prune(kr, depth + 1)) keep.push(kr);
+      }
+      d.set(N('Kids'), keep);
+      stays = keep.size() > 0 || (stays && isWidget(d));
     }
-    const keep = context.obj([]);
-    for (let i = 0; i < kids.size(); i++) {
-      const kr = kids.get(i);
-      if (prune(kr, depth + 1)) keep.push(kr);
-    }
-    d.set(N('Kids'), keep);
-    return keep.size() > 0 || (isWidget(d) && ref instanceof PDFRef && widgetTags.has(ref.tag));
+    if (!stays && ref instanceof PDFRef) gone.add(ref.tag);
+    return stays;
   };
   const out = context.obj([]);
   const names = new Map();
@@ -273,6 +275,16 @@ function mergeFormFields(doc, pages) {
     }
     if (!form.get(N('DA'))) form.set(N('DA'), PDFString.of('/Helv 0 Tf 0 g'));
   }
+}
+
+// A form may be in the file a second time in a format of its own (XFA), with
+// everything that was filled in; programs that know it show that one and not
+// the pages. Once pages, values or content were changed it tells the old ones.
+function dropXfa(doc, changed) {
+  const form = getAcroForm(doc);
+  if (!changed || !form || !form.has(N('XFA'))) return;
+  form.delete(N('XFA'));
+  doc.catalog.delete(N('NeedsRendering'));
 }
 
 const GEOMETRY_KEYS = ['QuadPoints', 'Vertices', 'L', 'CL'];
@@ -581,6 +593,11 @@ export async function buildPdf(opts) {
   const basePages = base.getPages();
   const finalPages = new Array(entries.length);
   const usedBase = new Set();
+  // Tags of what is not in the document any more, and pictures and forms that
+  // may not be drawn any more: see dropPages() and dropReplaced().
+  const gone = new Set();
+  const replaced = [];
+  const renewed = new Map();
   const copyRequests = new Map();
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
@@ -604,14 +621,18 @@ export async function buildPdf(opts) {
       finalPages[i] = p;
     }
   }
+  const deleted = new Map();
+  basePages.forEach((p, i) => usedBase.has(i) || xobjectsOf(base.context, resourcesOf(base.context, p.node), deleted));
+  replaced.push(...deleted.values());
   for (const [srcId, reqs] of copyRequests) {
     const srcDoc = await loadSource(srcId);
     const count = srcDoc.getPageCount();
     for (const r of reqs) if (r.index >= count) throw new Error(`Page ${r.index + 1} not found`);
-    const copied = await base.copyPages(srcDoc, reqs.map((r) => r.index));
+    const copied = await copyPages(base, srcDoc, reqs.map((r) => r.index), gone);
     reqs.forEach((r, k) => {
-      finalPages[r.i] = copied[k];
+      finalPages[r.i] = copied.pages[k];
     });
+    replaced.push(...copied.leftovers);
   }
 
   ensureUniqueAnnotations(base, finalPages);
@@ -649,7 +670,6 @@ export async function buildPdf(opts) {
 
   const entrySource = entries.map((e) => (e.src ? e.src.doc : null));
   const total = entries.length || 1;
-  const replaced = [];
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     const page = finalPages[i];
@@ -666,6 +686,7 @@ export async function buildPdf(opts) {
         const stats = await applyContentEdits(base, page, { ...edits, imageReplacer: opts.imageReplacer ? (img, change) => opts.imageReplacer(base, img, change) : null });
         problem = contentProblem(stats);
         replaced.push(...stats.replaced);
+        for (const [tag, ref] of stats.renewed) renewed.set(tag, ref);
       } catch (err) {
         const detail = err && err.message ? err.message : String(err);
         if (edits.redactRegions.length) problem = { code: 'redactPage', detail };
@@ -734,7 +755,7 @@ export async function buildPdf(opts) {
   await applyFormValues(base, finalPages, entrySource, opts.formValues, registry, warnings);
   stripTags(base.context, finalPages);
   rebuildPageTree(base, finalPages);
-  mergeFormFields(base, finalPages);
+  mergeFormFields(base, finalPages, gone);
 
   // Bookmarks.
   if (opts.outline !== undefined) {
@@ -754,6 +775,9 @@ export async function buildPdf(opts) {
     }
   }
 
+  const pagesGone = dropPages(base, finalPages, gone);
+  dropXfa(base, pagesGone || entries.some((e) => (e.removals || []).some((r) => r.kind === 'redact')) || Object.keys((opts.formValues || {})[baseId] || {}).length > 0);
+
   // Metadata.
   const meta = opts.meta || {};
   if (meta.title !== undefined) base.setTitle(meta.title || '');
@@ -767,7 +791,7 @@ export async function buildPdf(opts) {
     base.setCreationDate(new Date());
   }
 
-  dropReplaced(base, replaced);
+  dropReplaced(base, replaced, renewed);
   collectGarbage(base);
 
   const sec = opts.security;
@@ -812,7 +836,8 @@ export async function buildPagePreview({ sourceBytes, password, pageIndex, entry
   }
   const out = await PDFDocument.create({ updateMetadata: false });
   tagAnnotations(src, [pageIndex]);
-  const [page] = await out.copyPages(src, [pageIndex]);
+  const { pages } = await copyPages(out, src, [pageIndex], new Set());
+  const [page] = pages;
   out.addPage(page);
   const edits = contentEditsOf(entry);
   for (const ie of entry.imageEdits || []) {
