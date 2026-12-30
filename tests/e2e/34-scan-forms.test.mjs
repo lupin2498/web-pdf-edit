@@ -174,6 +174,27 @@ test('with the Edit tab shown, a document that is opened or brought to the front
   assert.deepEqual(appErrors(ctx.logs), []);
 });
 
+test('a text that opens lets go of the selected picture: Delete does not take the page away', { skip }, async () => {
+  const { page } = ctx;
+  await openDoc(page, await compose('delete.pdf', [{ from: 'form' }]));
+  await startEdit(page);
+  const selected = page.locator(`${ACTIVE} .edit-image.selected`);
+  const b = await page.locator(`${ACTIVE} .page`).first().boundingBox();
+  await press(page, [b.x + b.width - 8, b.y + 8]);
+  await selected.waitFor();
+  const [line] = await lines(page);
+  await press(page, await placeOf(page, line.text));
+  await editor(page).waitFor();
+  assert.equal(await selected.count(), 0, 'the picture of the page');
+  await page.keyboard.press('Escape');
+  await atRest(page);
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(150);
+  assert.deepEqual((await pageEntry(page)).removals || [], []);
+  assert.equal(await page.locator(`${ACTIVE} .edit-image`).count(), 1);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
 test('zooming keeps the line that is typed in, another tool stores it', { skip }, async () => {
   const { page } = ctx;
   await openDoc(page, await compose('zoomed.pdf', [{ from: 'bw' }]));
