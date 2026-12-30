@@ -6,7 +6,11 @@ import { allImages } from '../../../core/interpreter.js';
 import { rectToRectMatrix, transformRect, multiply } from '../../../core/matrix.js';
 import { getShaper, registry, loadSystemFonts } from '../pdf/fonts.js';
 import { needsPreview } from '../doc/session.js';
-import { t } from '../i18n.js';
+import { ScanPages, scanKey } from '../scan/scan-page.js';
+import { linesOf, lineRect, draftOf, sameLine } from '../scan/scan-edit.js';
+import { icon } from '../ui/icons.js';
+import { toast } from '../ui/dialogs.js';
+import { t, errorMessage } from '../i18n.js';
 
 function previewKeyOf(entry) {
   return JSON.stringify([entry.removals, entry.imageEdits]);
@@ -19,6 +23,21 @@ export class EditMode {
     this.lineMode = false;
     this.cache = new Map(); // pageUid -> {key, blocks, images}
     this.selectedImage = null; // {pageUid, path}
+    // Scanned pages: their text is recognised when they are looked at in
+    // Edit mode, and their lines are edited like text.
+    this.scans = new ScanPages(docView.session, {
+      changed: (uid) => this.refresh(new Set([uid])),
+      progress: (uid, page) => this.showProgress(uid, page),
+      wanted: (uid, key) => {
+        const pv = this.viewer.pageViews.get(uid);
+        const entry = this.session.page(uid);
+        return this.active && !!pv && pv.visible && !!entry && scanKey(entry) === key;
+      },
+    });
+    this.asked = new Set(); // pages that are read because the user asked for it
+    this.noted = new Set(); // pages whose "no text found" was closed
+    this.told = false; // the user was told what can be done with the lines
+    this.press = 0; // counts presses on lines: only the last one opens its line
   }
 
   get session() {
@@ -33,9 +52,15 @@ export class EditMode {
     this.active = on;
     if (!on) this.selectedImage = null;
     for (const pv of this.viewer.pageViews.values()) {
+      pv.editDrawn = false;
       if (on && pv.visible) this.renderPage(pv);
       else clear(pv.editLayer);
     }
+  }
+
+  /** A page that was drawn before came into view again: what can be edited on it may be missing or out of date. */
+  pageShown(pv) {
+    if (this.active && !pv.editDrawn) this.renderPage(pv);
   }
 
   setLineMode(on) {
@@ -48,17 +73,43 @@ export class EditMode {
     if (!this.active) return;
     for (const pv of this.viewer.pageViews.values()) {
       if (uids && !uids.has(pv.entry.uid)) continue;
+      pv.editDrawn = false;
       if (pv.visible) this.renderPage(pv);
     }
   }
 
+  /**
+   * The lines of a scanned page, or null for a page that is none. Reading
+   * starts by itself; `state` says how far it is.
+   */
+  async scanData(entry) {
+    if (this.session.restricted || (!this.asked.has(entry.uid) && !(await this.scans.isScan(entry)))) return null;
+    const page = this.scans.get(entry) || (this.active ? this.scans.read(entry) : null);
+    if (!page) return null;
+    return { ...page, lines: linesOf(entry, page.lines).map((l, i) => ({ ...l, id: `scan${i}` })) };
+  }
+
   async pageData(pv) {
     const entry = this.session.page(pv.entry.uid) || pv.entry;
+    const data = await this.contentData(entry);
+    const scan = entry.src ? await this.scanData(entry) : null;
+    if (!scan) return { ...data, scan: null };
+    // (the text a scanner put under the picture of the page is not seen)
+    const blocks = data.blocks.filter((b) => !b.covered);
+    return { ...data, blocks, scan: { ...scan, others: blocks.length > 0 } };
+  }
+
+  async contentData(entry) {
     const key = JSON.stringify([previewKeyOf(entry), this.lineMode, entry.src]);
     const cached = this.cache.get(entry.uid);
-    if (cached && cached.key === key) return cached;
-    const result = { key, blocks: [], images: [] };
-    this.cache.set(entry.uid, result);
+    if (cached && cached.key === key) return cached.promise;
+    const promise = this.readContent(entry);
+    this.cache.set(entry.uid, { key, promise });
+    return promise;
+  }
+
+  async readContent(entry) {
+    const result = { blocks: [], images: [] };
     if (!entry.src) return result;
     try {
       const [textContent, analysis] = await Promise.all([this.session.getTextContent(entry), this.session.analyze(entry)]);
@@ -81,6 +132,7 @@ export class EditMode {
   async renderPage(pv) {
     if (!this.active) return;
     const token = (pv.editToken = (pv.editToken || 0) + 1);
+    pv.editDrawn = true;
     const data = await this.pageData(pv);
     if (token !== pv.editToken || !this.active) return;
     const layer = pv.editLayer;
@@ -109,16 +161,123 @@ export class EditMode {
         }),
       );
     }
+    pv.scan = data.scan;
+    if (data.scan) {
+      const [x0, y0, x1, y1] = pv.geometry.view;
+      for (const l of data.scan.lines) {
+        const rect = lineRect(l.line);
+        // (cut off the page)
+        if (rect[2] <= x0 || rect[0] >= x1 || (rect[1] + rect[3]) / 2 <= y0 || (rect[1] + rect[3]) / 2 >= y1) continue;
+        const vr = viewRect(vp, rect);
+        layer.appendChild(
+          h('div', {
+            class: `edit-block scan-block ${l.record ? 'changed' : ''}`,
+            dataset: { line: l.id },
+            title: l.text.slice(0, 120),
+            style: { left: `${vr.left}px`, top: `${vr.top}px`, width: `${vr.width}px`, height: `${vr.height}px` },
+          }),
+        );
+      }
+      const chip = this.scanChip(pv, data.scan);
+      if (chip) layer.appendChild(chip);
+      if (data.scan.state === 'done' && data.scan.lines.length && !this.told) {
+        this.told = true;
+        toast(t('scan.ready'), { timeout: 7000 });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ scanned pages
+
+  /** What stands at the top of a scanned page: how far reading is, or what went wrong. */
+  scanChip(pv, scan) {
+    const uid = pv.entry.uid;
+    const redraw = () => this.refresh(new Set([uid]));
+    // (data-state, no class names: `busy` is the dialog that covers the app)
+    const chip = (...content) => h('div', { class: 'scan-chip', dataset: { state: scan.state }, role: 'status' }, ...content);
+    if (scan.state === 'waiting' || scan.state === 'reading') {
+      return chip(h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { class: 'scan-progress' }, this.progressText(scan)));
+    }
+    if (scan.state === 'failed') {
+      const retry = () => {
+        this.scans.read(this.session.page(uid));
+        redraw();
+      };
+      return chip(h('span', null, errorMessage(scan.error)), h('button', { class: 'btn small', onclick: retry }, t('common.retry')));
+    }
+    // (a page that also has real text may be a picture without any)
+    if (scan.lines.length || scan.others || this.noted.has(uid)) return null;
+    const close = () => {
+      this.noted.add(uid);
+      redraw();
+    };
+    return chip(h('span', null, t('scan.nothingFound')), h('button', { class: 'icon-btn', 'aria-label': t('common.close'), onclick: close }, icon('close')));
+  }
+
+  progressText(page) {
+    return page.state === 'reading' && page.progress > 0 ? t('scan.reading', { percent: Math.round(page.progress * 100) }) : t('scan.starting');
+  }
+
+  showProgress(uid, page) {
+    const pv = this.viewer.pageViews.get(uid);
+    const el = pv && pv.editLayer.querySelector('.scan-progress');
+    if (el) el.textContent = this.progressText(page);
+  }
+
+  /** Whether the selected picture is on a page whose pictures were not read. */
+  canRead() {
+    const pv = this.selectedImage && this.viewer.pageViews.get(this.selectedImage.pageUid);
+    return !!pv && !pv.scan && !this.session.restricted;
+  }
+
+  /** Reads the text in the pictures of a page that is no scan as a whole. */
+  readPictures(uid) {
+    this.asked.add(uid);
+    this.selectedImage = null;
+    this.docView.selectionChanged();
+    this.refresh(new Set([uid]));
+  }
+
+  /** Opens a line of a scanned page for typing. `id`: the line that was pressed, as it is drawn. */
+  async editLine(pv, id, e) {
+    const pageUid = pv.entry.uid;
+    const pressed = pv.scan && pv.scan.lines.find((l) => l.id === id);
+    if (!pressed) return;
+    const press = ++this.press;
+    // The line that was open before may still be on its way into the
+    // document (its words are measured with their font): the page is another
+    // one afterwards, and so are the numbers of its lines.
+    for (let round = 0; round < 3; round++) {
+      await this.session.settled();
+      const entry = this.session.page(pageUid);
+      const scan = entry && (await this.scanData(entry));
+      const line = scan && scan.lines.find((l) => sameLine(l.line, pressed.line));
+      if (!line) return;
+      const draft = await draftOf(line, entry);
+      const view = this.viewer.pageViews.get(pageUid);
+      if (!this.active || press !== this.press || !view) return;
+      if (this.session.page(pageUid) !== entry) continue;
+      this.session.setDraft(pageUid, draft);
+      Object.assign(this.session.draft, { before: draft, line });
+      this.docView.overlay.startEditing(view, draft, e);
+      return;
+    }
   }
 
   async pointerDown(e, pv) {
-    const blockEl = e.target.closest('.edit-block');
+    const lineEl = e.target.closest('.scan-block');
+    const blockEl = lineEl ? null : e.target.closest('.edit-block');
     const imgEl = e.target.closest('.edit-image');
     if (e.target.closest('.handle')) return;
     if (this.docView.isReadOnly()) {
-      if (blockEl || imgEl) this.docView.warnReadOnly();
+      if (lineEl || blockEl || imgEl) this.docView.warnReadOnly();
       return;
     }
+    if (lineEl || blockEl) e.preventDefault();
+    // A press that is kept from the browser takes the focus from nothing: the
+    // box that is open is closed here. (For a block that comes with opening it.)
+    if (!blockEl) this.docView.overlay.commitEditing();
+    if (lineEl) return this.editLine(pv, lineEl.dataset.line, e);
     const data = await this.pageData(pv);
     if (imgEl) {
       e.preventDefault();
@@ -126,9 +285,13 @@ export class EditMode {
       const img = data.images.find((i) => JSON.stringify(i.path) === JSON.stringify(path));
       if (!img) return;
       this.docView.overlay.clearSelection();
+      const was = this.selectedImage;
       this.selectedImage = { pageUid: pv.entry.uid, path };
       this.renderPage(pv);
       this.docView.selectionChanged();
+      // The picture of a scanned page lies behind its lines: whoever misses a
+      // line must not push the whole page aside. It moves once it is selected.
+      if (data.scan && !(was && was.pageUid === pv.entry.uid && JSON.stringify(was.path) === JSON.stringify(path))) return;
       this.startImageDrag(e, pv, img, 'move');
       return;
     }
@@ -278,6 +441,13 @@ export class EditMode {
       p.imageEdits = (p.imageEdits || []).filter((x) => JSON.stringify(x.path) !== key);
       p.imageEdits.push({ path, ...edit });
     });
+  }
+
+  deselectImage() {
+    if (!this.selectedImage) return;
+    const { pageUid } = this.selectedImage;
+    this.selectedImage = null;
+    this.refresh(new Set([pageUid]));
   }
 
   deleteSelectedImage() {

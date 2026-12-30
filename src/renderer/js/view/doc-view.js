@@ -7,6 +7,7 @@ import { Viewer, ZOOM_STEPS } from './viewer.js';
 import { Overlay, objectBounds, translateObject } from './overlay.js';
 import { ToolController, MARKUP_TOOLS } from './tools.js';
 import { EditMode } from './edit-mode.js';
+import { changedLine, storeLine } from '../scan/scan-edit.js';
 import { PropertiesPanel, toolStyle } from './props.js';
 import { PageGrid } from './page-grid.js';
 import { ThumbnailService } from './thumbnails.js';
@@ -15,7 +16,8 @@ import { viewRect } from './viewport.js';
 import { getShaper } from '../pdf/fonts.js';
 import { layoutTextBox, frameForRect, rectFromLocal } from '../../../core/text-layout.js';
 import { searchDocument } from '../doc/search.js';
-import { prepareImageFile, decodeImageXObject, imageDataToBytes, jpegAsStored } from '../doc/image-tools.js';
+import { prepareImageFile, imageDataToBytes, jpegAsStored } from '../doc/image-tools.js';
+import { decodeImage } from '../doc/image-xobject.js';
 import { settings } from '../settings.js';
 import { t, errorMessage, hasKey } from '../i18n.js';
 import { getCurrentStamp } from '../features/signature.js';
@@ -235,6 +237,15 @@ export class DocView {
   bindSession() {
     this.session.addEventListener('change', (e) => this.onSessionChange(e.detail));
     this.session.addEventListener('dirty', () => this.app.updateTabs());
+    this.session.addEventListener('draft', () => this.props.update());
+    this.session.addEventListener('saved', () => this.editMode.scans.clear());
+    // An edit of the page that cannot be carried out (an export would refuse
+    // it): the user hears of it at once, not when the file is needed.
+    this.session.addEventListener('problem', ({ detail }) => {
+      console.warn(detail.code, detail.detail);
+      const page = this.session.state.pages.findIndex((p) => p.uid === detail.uid) + 1;
+      if (page) toast(errorMessage(Object.assign(new Error(detail.detail), { code: detail.code, params: { page } })), { type: 'error', timeout: 12000 });
+    });
     this.session.addEventListener('restrictions', () => {
       this.updateBanner();
       this.app.updateRibbonState();
@@ -301,6 +312,7 @@ export class DocView {
       if (this.editMode.active) this.editMode.renderPage(pv);
       this.renderSearchHits(pv);
     });
+    this.viewer.addEventListener('pageshown', (e) => this.editMode.pageShown(e.detail.pageView));
     this.viewerEl.addEventListener('scroll', () => {
       if (this.notePopup) this.closeNotePopup();
     });
@@ -403,6 +415,10 @@ export class DocView {
   }
 
   selectionChanged() {
+    // One thing is selected at a time. An object or a text that was opened
+    // takes over from a picture of the page: "Delete" meant the picture still
+    // (on a scan that is the whole page).
+    if (this.overlay.selection) this.editMode.deselectImage();
     this.props.update();
     this.app.updateRibbonState();
     if (this.activePanel === 'comments') this.comments.render();
@@ -510,6 +526,32 @@ export class DocView {
     if (uncovered.length) toast(t('text.uncovered', { chars: uncovered.slice(0, 12).join(' ') }), { type: 'error', timeout: 12000 });
   }
 
+  /**
+   * A line of a scanned page was typed over: the words that were changed
+   * leave the picture and are written anew. One step to undo, none when
+   * nothing was changed. `uncover` takes away what stands over the line.
+   */
+  async finishLineEdit({ pageUid, object, before, line }, text, uncover) {
+    this.overlay.selection = null;
+    this.props.update();
+    let stored = false;
+    try {
+      const change = await changedLine(line, before, object, text);
+      if (!change) return;
+      stored = this.session.updatePage(pageUid, 'editText', (p) => storeLine(p, line.record, change));
+      if (change.uncovered.length) toast(t('text.uncovered', { chars: change.uncovered.slice(0, 12).join(' ') }), { type: 'error', timeout: 12000 });
+      else if (change.overflow > line.line.em * 0.3) toast(t('scan.overflow'), { timeout: 9000 });
+    } catch (e) {
+      // Without its font the new text cannot be measured, and the words next
+      // to it would not know where to go: the line stays as it was.
+      console.warn('the line was not changed', e);
+      toast(t('scan.fontUnavailable', { text: text.trim().slice(0, 200) }), { type: 'error', timeout: 20000 });
+    } finally {
+      // (after a change the page is drawn anew, which takes the cover away)
+      if (!stored) uncover();
+    }
+  }
+
   async commitTextResize(obj, patch) {
     const next = { ...obj, ...patch };
     const rect = await this.fitTextRect(next, next.text || '');
@@ -549,6 +591,12 @@ export class DocView {
     const sel = this.overlay.selection;
     if (this.editMode.active && this.editMode.selectedImage) return this.editMode.deleteSelectedImage();
     if (!sel) return false;
+    if (this.session.draft && this.session.draft.object.id === sel.id) {
+      // The line that is open for typing: it is emptied.
+      this.overlay.editing.el.textContent = '';
+      this.overlay.commitEditing();
+      return true;
+    }
     if (sel.kind === 'object') {
       this.overlay.selection = null;
       this.session.removeObjects([sel.id]);
@@ -994,9 +1042,9 @@ export class DocView {
     if (!img.image.stream) return toast(t('edit.extractUnsupported'), { type: 'error' });
     try {
       const doc = await this.session.getLibDoc(this.session.page(data.pv.entry.uid).src.doc);
-      const { imageData, jpeg } = await decodeImageXObject(doc.context, img.image.stream);
+      const { imageData, jpeg } = await decodeImage(doc.context, img.image.stream);
       const ext = jpeg ? 'jpg' : 'png';
-      const bytes = jpeg ? jpegAsStored(img.image.stream.contents) : await imageDataToBytes(imageData, 'image/png');
+      const bytes = jpeg ? jpegAsStored(jpeg) : await imageDataToBytes(imageData, 'image/png');
       const p = await window.api.dialog.save({ defaultPath: `${stripExt(this.session.name)}_image.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
       if (!p) return;
       await window.api.file.write(p, bytes);

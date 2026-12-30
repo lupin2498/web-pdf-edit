@@ -1006,10 +1006,7 @@ export class App {
       this.renderRibbon();
       if (current) toast(t('file.saved', { name: basename(path), size: formatBytes(res.size) }), { type: 'success' });
       else toast(t('file.savedEarlier', { name: basename(path), size: formatBytes(res.size) }), { type: 'success', timeout: 9000 });
-      if (res.warnings && res.warnings.length) {
-        console.warn('save warnings', res.warnings);
-        if (res.warnings.some((w) => w.startsWith('redact-partial-image'))) toast(t('redact.partialImageWarning'), { type: 'error', timeout: 7000 });
-      }
+      if (res.warnings && res.warnings.length) console.warn('save warnings', res.warnings);
       return true;
     } catch (e) {
       console.error(e);

@@ -91,6 +91,7 @@ export class PropertiesPanel {
     this.title.textContent = t('props.title');
     const hint = editMode.active ? t('props.editHint') : t('props.emptyHint');
     this.body.appendChild(h('div', { class: 'props-empty' }, hint));
+    if (editMode.active) this.body.appendChild(h('div', { class: 'props-empty' }, t('scan.panelHint')));
     if (editMode.active) {
       this.body.appendChild(propRow(t('edit.mode'), segmented({ options: [{ value: false, label: t('edit.paragraph') }, { value: true, label: t('edit.line') }], value: editMode.lineMode, onChange: (v) => editMode.setLineMode(v) })));
     }
@@ -112,7 +113,8 @@ export class PropertiesPanel {
   // ------------------------------------------------------------------ objects
 
   renderObject(obj) {
-    this.title.textContent = t(`obj.${obj.type}`) || t('props.title');
+    const line = !!this.session.draft && this.session.draft.object.id === obj.id;
+    this.title.textContent = line ? t('scan.line') : t(`obj.${obj.type}`) || t('props.title');
     const apply = (patch, live) => {
       if (live) return;
       const current = this.docView.overlay.selectedObject();
@@ -121,7 +123,12 @@ export class PropertiesPanel {
       const updated = this.docView.overlay.selectedObject();
       if (updated) this.docView.overlay.applyEditorStyle(updated);
     };
-    this.buildControls(obj.type, obj, apply, { obj });
+    this.buildControls(obj.type, obj, apply, { obj, line });
+    if (line) {
+      this.body.appendChild(h('div', { class: 'props-empty' }, t('scan.lineHint')));
+      this.body.appendChild(h('button', { class: 'btn small danger', onclick: () => this.docView.deleteSelection() }, icon('trash'), t('scan.deleteLine')));
+      return;
+    }
     if (ANNOT_WITH_CONTENTS.has(obj.type) && obj.type !== 'freetext') {
       const ta = h('textarea', { class: 'input', rows: 4, placeholder: t('props.commentPlaceholder') }, obj.contents || '');
       ta.addEventListener('keydown', keepPlainKeys);
@@ -174,7 +181,8 @@ export class PropertiesPanel {
     this.body.appendChild(propRow(kind === 'url' ? t('link.url') : t('link.page'), kind === 'url' ? urlInput : pageInput));
   }
 
-  buildControls(type, style, apply, { obj = null, isTool = false } = {}) {
+  // line: a line of a scanned page. It stays where the paper has it.
+  buildControls(type, style, apply, { obj = null, isTool = false, line = false } = {}) {
     const B = this.body;
     const isText = type === 'text' || type === 'addText' || type === 'freetext';
     if (isText) {
@@ -200,6 +208,7 @@ export class PropertiesPanel {
       );
       B.appendChild(propRow(t('props.size'), sizeRow));
       B.appendChild(propRow(t('props.textColor'), colorSwatches({ value: style.color || [0, 0, 0], onChange: (c, live) => apply({ color: c }, live) })));
+      if (line) return;
       B.appendChild(
         propRow(
           t('props.align'),
@@ -281,6 +290,7 @@ export class PropertiesPanel {
     this.body.appendChild(h('div', { class: 'props-empty' }, t('edit.imageHint')));
     this.body.appendChild(h('button', { class: 'btn', onclick: () => dv.replaceSelectedContentImage() }, icon('replace'), t('edit.replaceImage')));
     this.body.appendChild(h('button', { class: 'btn', onclick: () => dv.extractSelectedContentImage() }, icon('download'), t('edit.extractImage')));
+    if (dv.editMode.canRead()) this.body.appendChild(h('button', { class: 'btn', onclick: () => dv.editMode.readPictures(dv.editMode.selectedImage.pageUid) }, icon('ocr'), t('scan.readPicture')));
     this.body.appendChild(h('button', { class: 'btn danger', onclick: () => dv.editMode.deleteSelectedImage() }, icon('trash'), t('common.delete')));
   }
 }

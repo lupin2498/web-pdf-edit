@@ -147,6 +147,7 @@ export class PageView {
     const key = this.renderKey();
     if (this.renderedKey === key && this.canvasWrap.firstChild) {
       this.viewer.overlay.renderPage(this);
+      this.viewer.emit('pageshown', { pageView: this });
       return;
     }
     const token = ++this.renderToken;

@@ -249,6 +249,16 @@ test('a file served as "never changes" that the build makes itself carries its c
   assert.equal(editor.length, 1);
   const code = fs.readFileSync(editor[0], 'utf8');
   assert.ok(code.includes(workers[0]), 'the editor bundle names the worker file');
+  // The files of the text recogniser keep their names; their directory is
+  // named after the content of all of them.
+  const read = fs.readdirSync(path.join(DIST, 'assets')).filter((d) => /^ocr-/.test(d));
+  assert.equal(read.length, 1, read.join(', '));
+  const ocr = path.join(DIST, 'assets', read[0]);
+  const all = crypto.createHash('sha256');
+  for (const f of ['worker.js', 'vie.traineddata', 'core.js', 'core.wasm', 'core-simd.js', 'core-simd.wasm', 'LICENSE.txt']) all.update(f).update(fs.readFileSync(path.join(ocr, f)));
+  assert.equal(read[0], `ocr-${all.digest('hex').slice(0, 8)}`);
+  assert.equal(fs.readdirSync(ocr).filter((f) => !/\.(br|gz)$/.test(f)).length, 7);
+  assert.ok(code.includes(`assets/${read[0]}/`), 'the editor bundle names the directory');
   // The other scripts that are cached for good are named by esbuild after their content.
-  for (const f of files(path.join(DIST, 'assets'), /\.(js|mjs)$/).filter((x) => !x.startsWith(dir))) assert.match(path.basename(f), /-[A-Z0-9]{8}\.m?js$/, rel(f));
+  for (const f of files(path.join(DIST, 'assets'), /\.(js|mjs)$/).filter((x) => !x.startsWith(dir) && !x.startsWith(ocr))) assert.match(path.basename(f), /-[A-Z0-9]{8}\.m?js$/, rel(f));
 });

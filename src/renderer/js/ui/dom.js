@@ -76,8 +76,17 @@ export function on(el, type, fn, opts) {
   return () => el.removeEventListener(type, fn, opts);
 }
 
-// keydown handler for text fields inside the document view: plain keys stay
-// in the field, Ctrl/Cmd shortcuts (save, open, print...) reach the app.
+/** The place in a text that is under a point of the window: { node, offset } or null. */
+export function caretAt(x, y) {
+  if (document.caretPositionFromPoint) {
+    const p = document.caretPositionFromPoint(x, y);
+    return p && p.offsetNode ? { node: p.offsetNode, offset: p.offset } : null;
+  }
+  // (Chrome before 128, Safari before 18.4)
+  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+  return r ? { node: r.startContainer, offset: r.startOffset } : null;
+}
+
 /**
  * A key pressed while an input method (the Vietnamese Telex of macOS, the
  * keyboards of Chinese, Japanese, Korean...) is composing a word: Enter
@@ -87,6 +96,8 @@ export function composing(e) {
   return !!e && (e.isComposing || e.keyCode === 229);
 }
 
+// keydown handler for text fields inside the document view: plain keys stay
+// in the field, Ctrl/Cmd shortcuts (save, open, print...) reach the app.
 export function keepPlainKeys(e) {
   if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
 }

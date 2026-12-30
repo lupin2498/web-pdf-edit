@@ -1,5 +1,5 @@
 // Interactive tools: drawing, markup, text, images, links, redaction, crop.
-import { h, svgEl, cssColor, uid } from '../ui/dom.js';
+import { h, svgEl, cssColor, uid, caretAt } from '../ui/dom.js';
 import { viewRect, userRect } from './viewport.js';
 import { snapAngle, smoothSvgPath, objectBounds } from './overlay.js';
 import { CSS_UNITS } from '../pdf/pdfjs.js';
@@ -76,6 +76,8 @@ export class ToolController {
   onContextMenu(e) {
     const pv = this.pageViewFromEvent(e);
     if (!pv) return;
+    // (in an open text box the browser's own menu: cut, copy, paste, spelling)
+    if (e.target.closest('.text-editor')) return;
     // On the box around what is selected, the menu is the one of that object
     // (the box opens it itself where the object is dragged by). The menu of
     // the page must not take its place: "Delete page" then stood where
@@ -611,17 +613,9 @@ export class ToolController {
 
 /** The place in the text of a page that is under a point of the screen (null beside the text). */
 function textPositionAt(x, y) {
-  let node = null;
-  let offset = 0;
-  if (document.caretPositionFromPoint) {
-    const p = document.caretPositionFromPoint(x, y);
-    if (p) [node, offset] = [p.offsetNode, p.offset];
-  } else if (document.caretRangeFromPoint) {
-    const r = document.caretRangeFromPoint(x, y);
-    if (r) [node, offset] = [r.startContainer, r.startOffset];
-  }
-  const el = node && (node.nodeType === 1 ? node : node.parentElement);
-  return el && el.closest('.textLayer') ? { node, offset } : null;
+  const at = caretAt(x, y);
+  const el = at && (at.node.nodeType === 1 ? at.node : at.node.parentElement);
+  return el && el.closest('.textLayer') ? at : null;
 }
 
 function distToSegment(p, a, b) {

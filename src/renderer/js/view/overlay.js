@@ -1,6 +1,6 @@
 // Renders editor objects on top of pages and handles selection, moving,
 // resizing and in-place text editing.
-import { h, clear, svgEl, cssColor, clamp, composing } from '../ui/dom.js';
+import { h, clear, svgEl, cssColor, clamp, composing, caretAt } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { CSS_UNITS } from '../pdf/pdfjs.js';
 import { viewRect, userRect } from './viewport.js';
@@ -114,10 +114,12 @@ export class Overlay {
     const keepEditor = editor && editor.parentNode === layer ? editor : null;
     for (const child of [...layer.children]) if (child !== keepEditor) child.remove();
     if (editor && !keepEditor) layer.appendChild(editor);
+    layer.classList.toggle('typing', !!editor);
     if (!pv.geometry) return;
     const vp = pv.getViewport();
+    const draft = this.session.draft && this.session.draft.pageUid === entry.uid ? this.session.draft.object : null;
     if (keepEditor) {
-      const edited = (entry.objects || []).find((o) => o.id === this.editing.id);
+      const edited = draft && draft.id === this.editing.id ? draft : (entry.objects || []).find((o) => o.id === this.editing.id);
       if (edited) this.placeEditor(pv, edited, keepEditor);
     }
     const token = (pv.overlayToken = (pv.overlayToken || 0) + 1);
@@ -154,7 +156,7 @@ export class Overlay {
       if (obj) {
         const o = this.temp.get(obj.id) ? { ...obj, ...this.temp.get(obj.id) } : obj;
         this.drawSelection(pv, objectBounds(o), { kind: 'object', obj: o });
-      } else this.selection = null;
+      } else if (!draft || draft.id !== this.selection.id) this.selection = null;
     }
   }
 
@@ -333,9 +335,11 @@ export class Overlay {
         const name = cssNameFor(run.face.descriptor);
         const el = svgEl('text', { x, y: line.baseline, 'font-family': `"${name}"`, 'font-size': size, fill: color });
         el.setAttribute('xml:space', 'preserve');
-        if (run.face.synthBold || shaper.synthBold) {
+        const thicker = (run.face.synthBold || shaper.synthBold ? 0.035 : 0) + (obj.weight || 0);
+        if (thicker) {
           el.setAttribute('stroke', color);
-          el.setAttribute('stroke-width', size * 0.035);
+          el.setAttribute('stroke-width', size * thicker);
+          if (obj.weight) el.setAttribute('stroke-linejoin', 'round');
         }
         if (run.face.synthItalic || shaper.synthItalic) el.setAttribute('transform', `translate(${x} ${line.baseline}) skewX(-11.9) translate(${-x} ${-line.baseline})`);
         el.textContent = run.text;
@@ -487,9 +491,8 @@ export class Overlay {
 
   selectedObject() {
     if (!this.selection || this.selection.kind !== 'object') return null;
-    const page = this.session.page(this.selection.pageUid);
-    if (!page) return null;
-    return (page.objects || []).find((o) => o.id === this.selection.id) || null;
+    const found = this.session.findObject(this.selection.id);
+    return found && found.page && found.page.uid === this.selection.pageUid ? found.object : null;
   }
 
   drawSelection(pv, bounds, { kind, obj = null, annot = null }) {
@@ -712,12 +715,18 @@ export class Overlay {
       dataset: { editing: obj.id },
     });
     const font = obj.font || {};
+    let caret = null; // where the press put the caret
     getShaper(font, obj.text || '').then((shaper) => {
       const name = cssNameFor(shaper.descriptor);
       const fallbackNames = shaper.faces.slice(1).map((fc) => `"${cssNameFor(fc.descriptor)}"`);
       editor.style.fontFamily = [`"${name}"`, ...fallbackNames, 'sans-serif'].join(', ');
       if (shaper.synthBold) editor.style.fontWeight = '700';
       if (shaper.synthItalic) editor.style.fontStyle = 'italic';
+      // Set in its own font the text stands somewhere else than a moment ago:
+      // the caret goes to where the press was, unless it was moved since.
+      const sel = window.getSelection();
+      const open = this.editing && this.editing.el === editor && editor.textContent === this.editing.original;
+      if (caret && open && sel.isCollapsed && sel.anchorNode === caret[0] && sel.anchorOffset === caret[1]) placeCaret(editor, clickEvent);
     }).catch(() => {
       // (no font without a connection: the box types in a font of the browser)
       editor.style.fontFamily = 'sans-serif';
@@ -732,6 +741,15 @@ export class Overlay {
       background: obj.type === 'freetext' && obj.fill ? cssColor(obj.fill) : obj.fromBlock ? '#ffffff' : 'rgba(255,255,255,0.0)',
       zIndex: 7,
     });
+    if (obj.paper) {
+      // Over a line of a scanned page: on paper of its colour, a little
+      // larger than the text, so that nothing of the line looks out.
+      editor.classList.add('scan-line');
+      editor.style.background = cssColor(obj.paper);
+      editor.style.boxShadow = `0 0 0 0.16em ${cssColor(obj.paper)}`;
+      if (obj.wordSpacing) editor.style.wordSpacing = `${obj.wordSpacing}em`;
+      if (obj.weight) editor.style.webkitTextStroke = `${obj.weight}em`;
+    }
     this.placeEditor(pv, obj, editor);
     editor.textContent = obj.text || '';
     this.editing = { id: obj.id, el: editor, pageUid: pv.entry.uid, original: obj.text || '' };
@@ -767,6 +785,8 @@ export class Overlay {
     });
     editor.focus();
     placeCaret(editor, clickEvent);
+    const sel = window.getSelection();
+    if (clickEvent && sel.rangeCount) caret = [sel.anchorNode, sel.anchorOffset];
     this.docView.selectionChanged();
   }
 
@@ -808,22 +828,63 @@ export class Overlay {
     });
   }
 
+  /** The text box is not open any more. Returns what it was (`this.editing`). */
+  endEditing() {
+    const was = this.editing;
+    this.editing = null;
+    this.hidden.delete(was.id);
+    const pv = this.viewer.pageViews.get(was.pageUid);
+    if (pv) pv.objectsLayer.classList.remove('typing');
+    return was;
+  }
+
   commitEditing() {
     if (!this.editing) return;
-    const { id, el, pageUid } = this.editing;
+    const { id, el, pageUid, original } = this.endEditing();
     let text = el.innerText.replace(/\r/g, '');
-    if (text.endsWith('\n') && !this.editing.original.endsWith('\n')) text = text.replace(/\n$/, '');
-    this.editing = null;
-    this.hidden.delete(id);
+    if (text.endsWith('\n') && !original.endsWith('\n')) text = text.replace(/\n$/, '');
+    const { draft } = this.session;
+    if (draft && draft.object.id === id) {
+      this.session.setDraft(null);
+      this.session.track(this.docView.finishLineEdit(draft, text, this.coverWith(pageUid, el)));
+      return;
+    }
     el.remove();
-    this.docView.session.track(this.docView.finishTextEdit(pageUid, id, text));
+    this.session.track(this.docView.finishTextEdit(pageUid, id, text));
+  }
+
+  /**
+   * Leaves a text box standing as a picture of itself until the page below
+   * it was drawn anew: a changed line of a scan takes a moment, and the old
+   * words must not come back for that long. Returns what takes it away.
+   */
+  coverWith(pageUid, el) {
+    const pv = this.viewer.pageViews.get(pageUid);
+    el.remove();
+    if (!pv) return () => {};
+    el.removeAttribute('contenteditable');
+    el.setAttribute('aria-hidden', 'true');
+    el.classList.add('scan-cover');
+    pv.el.appendChild(el);
+    const { scale } = this.viewer;
+    let timer = null;
+    const drawn = ({ detail }) => {
+      if (detail.pageView === pv || this.viewer.scale !== scale) gone();
+    };
+    const gone = () => {
+      clearTimeout(timer);
+      this.viewer.removeEventListener('pagerendered', drawn);
+      el.remove();
+    };
+    this.viewer.addEventListener('pagerendered', drawn);
+    timer = setTimeout(gone, 10000);
+    return gone;
   }
 
   cancelEditing() {
     if (!this.editing) return;
-    const { id, el, pageUid } = this.editing;
-    this.editing = null;
-    this.hidden.delete(id);
+    const { id, el, pageUid } = this.endEditing();
+    if (this.session.draft && this.session.draft.object.id === id) this.session.setDraft(null);
     el.remove();
     this.refreshPages([pageUid]);
   }
@@ -833,16 +894,15 @@ function mulM(a, b) {
   return [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
 }
 
+/** Puts the caret where a text was pressed, or at its end. */
 function placeCaret(el, e) {
   const sel = window.getSelection();
   let range = null;
-  if (e && document.caretPositionFromPoint) {
-    const pos = document.caretPositionFromPoint(e.clientX, e.clientY);
-    if (pos && el.contains(pos.offsetNode)) {
-      range = document.createRange();
-      range.setStart(pos.offsetNode, pos.offset);
-      range.collapse(true);
-    }
+  const at = e && caretAt(e.clientX, e.clientY);
+  if (at && el.contains(at.node)) {
+    range = document.createRange();
+    range.setStart(at.node, at.offset);
+    range.collapse(true);
   }
   if (!range) {
     range = document.createRange();

@@ -939,9 +939,17 @@ textarea,
   z-index: 3;
   pointer-events: none;
 }
+/* An open text box is above what can be edited around it (.edit-layer), and
+   only the box: a press on an object goes on to the text below it. */
+.objects-layer.typing {
+  z-index: 5;
+}
 .obj {
   position: absolute;
   pointer-events: auto;
+}
+.edit-mode .objects-layer.typing .obj {
+  pointer-events: none;
 }
 .obj.pass {
   pointer-events: none;
@@ -1014,8 +1022,13 @@ textarea,
   outline: 1px dashed var(--selection);
 }
 
+/* The layer it is in lets the mouse through; the open box must not: a press
+   in it sets the caret, a double click selects a word. */
 .text-editor {
   position: absolute;
+  pointer-events: auto;
+  -webkit-user-select: text;
+  user-select: text;
   outline: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1121,6 +1134,52 @@ textarea,
 .edit-block:hover {
   border-color: var(--accent);
   background: rgba(47, 107, 255, 0.05);
+}
+/* lines of a scanned page */
+.edit-mode .scan-block {
+  border-color: rgba(22, 150, 96, 0.4);
+}
+.edit-mode .scan-block.changed {
+  border-color: rgba(47, 107, 255, 0.55);
+}
+.edit-mode .scan-block:hover {
+  border-color: rgb(22, 150, 96);
+  background: rgba(22, 150, 96, 0.07);
+}
+.text-editor.scan-line {
+  outline: 1px solid var(--accent);
+  outline-offset: 0.16em;
+}
+.text-editor.scan-cover {
+  outline: none;
+  pointer-events: none;
+}
+.scan-chip {
+  position: sticky;
+  top: 12px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 12px auto 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: default;
+}
+/* what lies under a notice that only tells how far it is can still be clicked */
+.scan-chip button {
+  pointer-events: auto;
+}
+.scan-chip[data-state='failed'] {
+  border-color: var(--danger);
 }
 .edit-image {
   position: absolute;

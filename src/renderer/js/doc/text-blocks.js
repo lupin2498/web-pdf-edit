@@ -1,5 +1,5 @@
 // Groups pdf.js text items into editable lines and paragraphs (Edit mode).
-import { allTextRuns, allPaths } from '../../../core/interpreter.js';
+import { allTextRuns, allPaths, allImages } from '../../../core/interpreter.js';
 
 const ORIENTATIONS = [0, 90, 180, 270];
 
@@ -69,7 +69,8 @@ export function buildTextBlocks(textContent, { mode = 'paragraph', analysis = nu
     items.push({ str: it.str, o, size, u, v, w: it.width || 0, asc, desc, fontName: it.fontName, hasEOL: it.hasEOL, mirrored: a * d - b * c < 0 });
   }
   const blocks = [];
-  const runs = analysis ? allTextRuns(analysis).map((r) => r.run) : null;
+  const placed = analysis ? allTextRuns(analysis) : null;
+  const runs = placed && placed.map((r) => r.run);
   const segments = analysis ? allPaths(analysis).flatMap((p) => p.pathItem.segments || []) : [];
   for (const o of ORIENTATIONS) {
     const group = items.filter((it) => it.o === o && !it.mirrored);
@@ -83,6 +84,7 @@ export function buildTextBlocks(textContent, { mode = 'paragraph', analysis = nu
   }
   // Attach style information from the content analysis.
   if (runs) attachStyles(blocks, runs);
+  if (placed) markCovered(blocks, placed, allImages(analysis));
   blocks.forEach((b, i) => (b.id = `blk${i}`));
   return blocks;
 }
@@ -253,6 +255,30 @@ function dominantFontName(line) {
   let best = null;
   for (const [name, n] of counts) if (!best || n > best[1]) best = [name, n];
   return best ? best[0] : undefined;
+}
+
+// Whether something with path a is drawn after something with path b.
+function drawnAfter(a, b) {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return a.length > b.length;
+}
+
+/**
+ * Text below a picture that was drawn over it is marked `covered`: some
+ * scanners put the text they recognised under the picture of the page.
+ * (A picture may be clipped to a smaller area than it is known here: only
+ * for a page that is a scan does the mark mean that nothing is seen.)
+ */
+function markCovered(blocks, placed, images) {
+  const covers = images.filter(({ image }) => image.opaque && (Math.abs(image.ctm[1]) + Math.abs(image.ctm[2]) < 1e-3 || Math.abs(image.ctm[0]) + Math.abs(image.ctm[3]) < 1e-3));
+  if (!covers.length) return;
+  for (const b of blocks) {
+    const [x, y] = [(b.rect[0] + b.rect[2]) / 2, (b.rect[1] + b.rect[3]) / 2];
+    const over = covers.filter(({ image: { bbox } }) => bbox[0] <= x && bbox[2] >= x && bbox[1] <= y && bbox[3] >= y);
+    if (!over.length) continue;
+    const own = placed.filter(({ run }) => run.glyphs.some((g) => g.cx >= b.rect[0] && g.cx <= b.rect[2] && g.cy >= b.rect[1] && g.cy <= b.rect[3]));
+    b.covered = own.length > 0 && own.every((r) => over.some((c) => drawnAfter(c.path, r.path)));
+  }
 }
 
 function attachStyles(blocks, runs) {

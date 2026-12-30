@@ -19,6 +19,7 @@ import { build, transform } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { outDirProblem } from './out-dir.mjs';
 
@@ -86,6 +87,43 @@ for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
   if (fs.existsSync(src)) fs.cpSync(src, path.join(outdir, pdfjsDir, dir), { recursive: true });
 }
 
+// ---------------------------------------------------------------- text recogniser
+// Reads the text of scanned pages (src/renderer/js/scan/). Its files are
+// fetched when a scanned page is edited for the first time and kept by the
+// service worker from then on; they are not part of what the editor needs to
+// start. The engine comes in two builds: the faster one needs WebAssembly
+// with SIMD, which Safari has only since 16.4. The trained data is described
+// in src/assets/ocr/README.md.
+const ocrRoot = path.join(root, 'node_modules', 'tesseract.js-core');
+const ocrWorker = await build({
+  entryPoints: [path.join(root, 'src', 'renderer', 'js', 'scan', 'ocr-worker.js')],
+  bundle: true,
+  write: false,
+  format: 'iife',
+  target: TARGETS,
+  minify: !dev,
+  legalComments: 'none',
+  logLevel: 'warning',
+});
+const ocrFiles = { 'worker.js': Buffer.from(ocrWorker.outputFiles[0].contents), 'vie.traineddata': fs.readFileSync(path.join(root, 'src', 'assets', 'ocr', 'vie.traineddata')) };
+for (const [name, core] of Object.entries({ core: 'tesseract-core-lstm', 'core-simd': 'tesseract-core-simd-lstm' })) {
+  // A classic script that leaves the global TesseractCore behind: no
+  // `format`, so that esbuild keeps that name.
+  const glue = await transform(fs.readFileSync(path.join(ocrRoot, `${core}.js`), 'utf8'), { target: TARGETS, minify: !dev, legalComments: 'none' });
+  ocrFiles[`${name}.js`] = Buffer.from(glue.code);
+  ocrFiles[`${name}.wasm`] = fs.readFileSync(path.join(ocrRoot, `${core}.wasm`));
+}
+// (Apache-2.0, for the engine and for the trained data)
+ocrFiles['LICENSE.txt'] = fs.readFileSync(path.join(ocrRoot, 'LICENSE'));
+// Served as "never changes", like the pdf.js files: the directory is named
+// after the content of all of them.
+const ocrHash = crypto.createHash('sha256');
+for (const [name, data] of Object.entries(ocrFiles)) ocrHash.update(name).update(data);
+const ocrDir = `assets/ocr-${ocrHash.digest('hex').slice(0, 8)}`;
+fs.mkdirSync(path.join(outdir, ocrDir), { recursive: true });
+for (const [name, data] of Object.entries(ocrFiles)) fs.writeFileSync(path.join(outdir, ocrDir, name), data);
+const ocrUrl = (name) => `${base}${ocrDir}/${name}`;
+
 // ---------------------------------------------------------------- static assets
 fs.cpSync(path.join(root, 'src', 'assets', 'fonts'), path.join(outdir, 'assets', 'fonts'), { recursive: true });
 const publicDir = path.join(root, 'src', 'public');
@@ -134,6 +172,9 @@ const result = await build({
     __PDFJS_BASE__: JSON.stringify(`${base}${pdfjsDir}/`),
     __PDFJS_WORKER__: JSON.stringify(workerFile),
     __FONT_BASE__: JSON.stringify(`${base}assets/fonts/`),
+    // (strings only: esbuild makes a module of an object, and theme.js, a
+    // classic script, would import it)
+    __OCR_BASE__: JSON.stringify(ocrUrl('')),
   },
   platform: 'browser',
   mainFields: ['browser', 'module', 'main'],
@@ -222,24 +263,31 @@ fs.writeFileSync(
 let compressed = 0;
 // (a static host compresses on its own: the copies would only take room there)
 if (!dev && !free) {
-  const exts = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.webmanifest', '.txt', '.xml', '.ttf', '.wasm', '.bcmap']);
+  const exts = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.webmanifest', '.txt', '.xml', '.ttf', '.wasm', '.bcmap', '.traineddata']);
+  const files = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
-      else if (exts.has(path.extname(e.name)) && e.name !== 'build.json') {
-        const data = fs.readFileSync(p);
-        if (data.length < 1024) continue;
-        const br = zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } });
-        if (br.length < data.length * 0.92) {
-          fs.writeFileSync(`${p}.br`, br);
-          fs.writeFileSync(`${p}.gz`, zlib.gzipSync(data, { level: 9 }));
-          compressed++;
-        }
-      }
+      else if (exts.has(path.extname(e.name)) && e.name !== 'build.json' && fs.statSync(p).size >= 1024) files.push(p);
     }
   };
   walk(outdir);
+  // (several at a time, the biggest first: Node compresses on its own threads)
+  files.sort((a, b) => fs.statSync(b).size - fs.statSync(a).size);
+  const brotli = promisify(zlib.brotliCompress);
+  const gzip = promisify(zlib.gzip);
+  const next = async () => {
+    for (let p = files.shift(); p; p = files.shift()) {
+      const data = fs.readFileSync(p);
+      const br = await brotli(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } });
+      if (br.length >= data.length * 0.92) continue;
+      fs.writeFileSync(`${p}.br`, br);
+      fs.writeFileSync(`${p}.gz`, await gzip(data, { level: 9 }));
+      compressed++;
+    }
+  };
+  await Promise.all([next(), next(), next(), next()]);
 }
 
 const size = (rel) => (rel && fs.existsSync(path.join(outdir, rel)) ? `${(fs.statSync(path.join(outdir, rel)).size / 1024).toFixed(0)} KB` : '-');
