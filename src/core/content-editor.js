@@ -341,7 +341,7 @@ function matrixToCm(m) {
  *   removeTextRegions: [[x0,y0,x1,y1], ...],
  *   redactRegions: [[x0,y0,x1,y1], ...],   // text + images + covered paths
  *   imageEdits: [{ path, action: 'delete'|'transform'|'replace', matrix?, replacementRef? }],
- *   scanEdits: [{ line, erase, move }],    // changed lines of scanned text (see scan-ink.js)
+ *   scanEdits: [{ line, erase, move, cut }],  // changed lines of scanned text (see scan-ink.js)
  *   imageReplacer: async (image, { redact, scan }) => PDFRef|null, changes pixels of an image
  *                  (null: nothing in it had to change; throws when it cannot)
  * }
@@ -354,7 +354,7 @@ export async function applyContentEdits(doc, page, edits, model = null) {
   const stats = { glyphsRemoved: 0, imagesRemoved: 0, pathsRemoved: 0, partialImages: [], replaced: [], formsRewritten: 0, imagesEdited: 0, artifactsRemoved: 0 };
   const removeRegions = (edits.removeTextRegions || []).filter(Boolean);
   const redactRegions = (edits.redactRegions || []).filter(Boolean);
-  const scanEdits = (edits.scanEdits || []).filter((s) => s.line && (s.erase.length || s.move.length));
+  const scanEdits = (edits.scanEdits || []).filter((s) => s.line && (s.erase.length || s.move.length || (s.cut || []).length));
   const imageEdits = edits.imageEdits || [];
   const artifacts = edits.removeArtifacts || [];
   if (!removeRegions.length && !redactRegions.length && !scanEdits.length && !imageEdits.length && !artifacts.length) return stats;

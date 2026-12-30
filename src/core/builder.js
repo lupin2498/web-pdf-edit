@@ -500,7 +500,7 @@ function contentEditsOf(entry) {
     // with the words that were changed)
     removeTextRegions: [...removals.filter((r) => !['redact', 'artifact', 'scan'].includes(r.kind) && r.region).map((r) => r.region), ...scans.flatMap((r) => r.regions || [])],
     redactRegions: removals.filter((r) => r.kind === 'redact').map((r) => r.region),
-    scanEdits: scans.map(({ line, erase, move }) => ({ line, erase, move })),
+    scanEdits: scans.map(({ line, erase, move, cut }) => ({ line, erase, move, cut })),
     removeArtifacts: [...new Set(removals.filter((r) => r.kind === 'artifact').flatMap((r) => r.subtypes || []))],
     imageEdits: [],
   };

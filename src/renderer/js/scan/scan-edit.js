@@ -3,7 +3,7 @@
 // and colour of the line; every other word keeps its ink. The page entry
 // remembers a changed line as a record among its removals:
 //   { id, kind: 'scan',
-//     line, erase, move, regions,   for the picture, see editLineInk() and builder.js
+//     line, erase, move, cut, regions,   for the picture, see editLineInk() and builder.js
 //     source,                       the line as it was recognised
 //     order, whole, extent }        old words and new pieces from left to right, see
 //                                   layoutEdit(); whether it was written anew as a
@@ -12,7 +12,7 @@
 // it (`fromScan`, `piece`): they can be changed like any other text.
 import { uid } from '../ui/dom.js';
 import { getShaper } from '../pdf/fonts.js';
-import { layoutEdit, splitWords } from '../../../core/scan-text.js';
+import { isDots, layoutEdit, splitWords } from '../../../core/scan-text.js';
 import { lineRectToUser } from '../../../core/scan-ink.js';
 import { STROKES } from '../../../core/scan-fonts.js';
 
@@ -49,7 +49,7 @@ export function linesOf(entry, recognised) {
 /** What a changed line says now. */
 function textOf(entry, record) {
   const pieces = new Map((entry.objects || []).filter((o) => o.fromScan === record.id).map((o) => [o.piece, o.text]));
-  const parts = record.order.map((p) => (typeof p === 'number' ? record.source.words[p].t : pieces.get(p.piece) || ''));
+  const parts = record.order.map((p) => (typeof p === 'number' ? record.source.words[p].t : p.n ? '.'.repeat(p.n) : pieces.get(p.piece) || ''));
   return splitWords(parts.join(' ')).join(' ');
 }
 
@@ -157,9 +157,10 @@ export async function changedLine({ line, record }, before, after, text) {
     const key = JSON.stringify(style);
     styles.set(key, style);
     const i = inkOf(fonts.get(JSON.stringify(style.font)), str);
-    return { left: i.left * style.size, width: i.width * style.size, style: key };
+    return { left: i.left * style.size, width: i.width * style.size, right: (i.advance - i.left - i.width) * style.size, style: key };
   };
-  const plan = layoutEdit(line, says, ink, { whole });
+  const shown = Object.fromEntries((record ? record.order : []).filter((p) => p.end).map((p) => [p.dots, p.n]));
+  const plan = layoutEdit(line, says, ink, { whole, shown });
   if (!plan) return { record: null, objects: [], overflow: 0, uncovered: [] };
 
   const id = record ? record.id : uid('r');
@@ -186,20 +187,21 @@ export async function changedLine({ line, record }, before, after, text) {
       modified: now,
     };
   });
-  const { rot, base, slope, em, above, below, words } = line;
+  const { rot, base, slope, em, above, below, words, rules } = line;
+  const region = (u0, u1) => {
+    const v = baselineAt(line, (u0 + u1) / 2);
+    return lineRectToUser(rot, [u0, v - em * 0.25, u1, v + em * 0.8]);
+  };
   return {
     record: {
       id,
       kind: 'scan',
-      line: { rot, base, slope, em, above, below, words: words.map((w) => [w.u0, w.u1]) },
+      line: { rot, base, slope, em, above, below, rules, words: words.map((w) => (isDots(w.t) ? [w.u0, w.u1, true] : [w.u0, w.u1])) },
       erase: plan.erase,
       move: plan.move,
+      cut: plan.cut,
       // Hidden text a scanner put behind the picture goes with its words.
-      regions: plan.erase.map((i) => {
-        const { u0, u1 } = words[i];
-        const v = baselineAt(line, (u0 + u1) / 2);
-        return lineRectToUser(rot, [u0, v - em * 0.25, u1, v + em * 0.8]);
-      }),
+      regions: [...plan.erase.map((i) => region(words[i].u0, words[i].u1)), ...plan.cut.map(([, u0, u1]) => region(u0, u1))],
       source: line,
       order: plan.order,
       whole,

@@ -4,7 +4,7 @@
 // numbers only, without a browser.
 import { CHARS, FACES, STROKES } from './scan-fonts.js';
 import { lineInk, linePatch, measureWords, lineColors, userToLine } from './scan-ink.js';
-import { splitLine, lineAlignment } from './scan-text.js';
+import { isDots, splitLine, lineAlignment } from './scan-text.js';
 import { applyPoint, invert } from './matrix.js';
 
 // ------------------------------------------------------------------ fonts
@@ -53,13 +53,21 @@ export function wordInk(family, style, text) {
     area += t.ink[i];
     x += t.advance[i];
   }
-  return hi > lo ? { left: lo, width: hi - lo, area } : null;
+  return hi > lo ? { left: lo, width: hi - lo, right: x - hi, area } : null;
+}
+
+// White between two letters of one word, in ems.
+function letterGap(a, b) {
+  const t = faceTable('Liberation Serif', 'regular');
+  const [i, j] = [position.get(a), position.get(b)];
+  return i === undefined || j === undefined ? 0.05 : t.advance[i] - t.right[i] + t.left[j];
 }
 
 // ------------------------------------------------------------------ reading
 
 const median = (list) => (list.length ? list.slice().sort((a, b) => a - b)[list.length >> 1] : null);
 const LETTER = /[\p{L}\p{N}]/u;
+const dotted = (w) => isDots(w.t);
 const weightedMedian = (pairs) => {
   if (!pairs.length) return null;
   const sorted = pairs.slice().sort((a, b) => a[0] - b[0]);
@@ -122,28 +130,6 @@ function slantOf(all) {
   return best[1];
 }
 
-// Vertical rules (of a table) that cross a line, as positions along it.
-function verticalRules(ink, line) {
-  const { patch, rule, baseRow, emV } = ink;
-  const zero = patch.at(0, line.base)[0];
-  const out = [];
-  let from = -1;
-  for (let i = 0; i <= patch.width; i++) {
-    let n = 0;
-    if (i < patch.width) {
-      const row = baseRow(i);
-      for (let j = Math.max(0, Math.floor(row - emV * 0.8)); j < Math.min(patch.height, Math.ceil(row + emV * 0.15)); j++) n += rule[j * patch.width + i];
-    }
-    if (n > emV * 0.7) {
-      if (from < 0) from = i;
-    } else if (from >= 0) {
-      out.push(((from + i) / 2 - zero) / patch.unit);
-      from = -1;
-    }
-  }
-  return out;
-}
-
 // Points (column, height above the baseline) of the ink of each word, thinned out.
 function inkPoints(ink, count) {
   const { patch, owner, baseRow } = ink;
@@ -192,16 +178,19 @@ export function blankOut(img, matrix, rect) {
  *   rot      direction of the text (the rotation the page is shown with)
  *   texts    where the page has real text ([x0, y0, x1, y1] in user space):
  *            a line ends there, and another one starts after it
+ *   rules    the straight lines of the page (findRules() in scan-rules.js)
+ *            and the cells they make; they are not on the picture any more
  * Returns [{
  *   rot, base, slope, em, above, below       see scan-ink.js
  *   words: [{ t, u0, u1, conf, bold, italic }]
- *   space, align, limit                      see layoutEdit()
+ *   space, align, limit, start               see layoutEdit()
  *   left, right                              ends of the ink
+ *   rules                                    straight lines next to it: [[u0, v0, u1, v1]]
  *   font: { family, bold, italic }, color, paper
  *   gain                                     how much thicker (points) the scan made the strokes
  * }]
  */
-export function readScanLines({ blocks, img, matrix, rot, texts = [] }) {
+export function readScanLines({ blocks, img, matrix, rot, texts = [], rules = null }) {
   const back = invert(matrix);
   const toLine = (px, py) => userToLine(rot, ...applyPoint(back, px, py));
   const corner = [toLine(0, 0), toLine(img.width, img.height)];
@@ -215,13 +204,14 @@ export function readScanLines({ blocks, img, matrix, rot, texts = [] }) {
       for (const l of p.lines || []) {
         const words = [];
         for (const w of l.words || []) {
-          const t = String(w.text || '').normalize('NFC').trim();
+          // (the i of a typewriter-like print is often read as its mirror)
+          const t = String(w.text || '').normalize('NFC').trim().replace(/¡(?=\p{L})/gu, 'i');
           // (words the recogniser is not sure of stay: their ink is there and
           // must not be taken for a part of the word next to them)
           if (!t || w.bbox.x1 - w.bbox.x0 < 2) continue;
           words.push({ t, conf: w.confidence, u0: toLine(w.bbox.x0, w.bbox.y1)[0], u1: toLine(w.bbox.x1, w.bbox.y1)[0], h: toLine(w.bbox.x0, w.bbox.y0)[1] - toLine(w.bbox.x0, w.bbox.y1)[1] });
         }
-        if (!words.some((w) => LETTER.test(w.t))) continue;
+        if (!words.some((w) => LETTER.test(w.t) || dotted(w))) continue;
         const a = toLine(l.baseline.x0, l.baseline.y0);
         const z = toLine(l.baseline.x1, l.baseline.y1);
         const slope = z[0] - a[0] > 1 ? (z[1] - a[1]) / (z[0] - a[0]) : 0;
@@ -233,25 +223,40 @@ export function readScanLines({ blocks, img, matrix, rot, texts = [] }) {
   // The baseline comes in whole pixels: over a short line its slope means
   // nothing, and the page was turned as a whole.
   for (const l of lines) {
-    const guess = fitWidths(l.words, 'Liberation Serif', 'regular');
-    l.em = guess ? guess.em : (median(l.words.map((w) => w.h)) || 12) * 1.3;
+    const read = l.words.filter((w) => LETTER.test(w.t));
+    if (!read.length) continue;
+    const guess = fitWidths(read, 'Liberation Serif', 'regular');
+    // (a word is between half an em and an em and a quarter high; a short
+    // one that was misread would ask for any size)
+    const h = median(read.map((w) => w.h));
+    l.em = guess && guess.em > h * 0.8 && guess.em < h * 2.4 ? guess.em : h * 1.45;
   }
+  const usual = weightedMedian(lines.filter((l) => l.em).map((l) => [l.em, l.length])) || 12;
+  for (const l of lines) if (!l.em) l.em = usual;
   const tilt = weightedMedian(lines.filter((l) => l.length > l.em * 4 && Math.abs(l.slope) < 0.1).map((l) => [l.slope, l.length])) || 0;
   for (const l of lines) {
     if (l.length < l.em * 11 || Math.abs(l.slope - tilt) > 0.02) l.slope = tilt;
     l.base = l.height - l.slope * l.mid;
   }
-  neighbours(lines);
+  const straight = (list) => list.map((r) => [toLine(r.x0, r.y0), toLine(r.x1, r.y1)]);
+  const borders = straight(rules ? rules.down : []);
+  const segments = [...borders, ...straight(rules ? rules.across : [])].map(([a, b]) => [...a, ...b]);
   const walls = texts.map(([x0, y0, x1, y1]) => {
     const a = userToLine(rot, x0, y0);
     const b = userToLine(rot, x1, y1);
     return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
   });
 
+  // The borders of tables that cross a line, as positions along it.
+  const crossed = (l) => borders.filter(([a, b]) => Math.min(a[1], b[1]) < at(l, a[0]) + l.em * 0.15 && Math.max(a[1], b[1]) > at(l, a[0]) + l.em * 0.4).map(([a, b]) => (a[1] === b[1] ? a[0] : a[0] + ((b[0] - a[0]) * (at(l, a[0]) - a[1])) / (b[1] - a[1])));
+  lines = join(lines, crossed);
+  neighbours(lines);
+
   // 2. The ink of every word; what has none was a speck or a rule.
   const parts = [];
   for (const l of lines) {
-    const geo = { ...l, words: l.words.map((w) => [w.u0, w.u1]) };
+    l.rules = segments.filter(([u0, v0, u1, v1]) => Math.max(u0, u1) > l.words[0].u0 - l.em && Math.min(u0, u1) < l.words[l.words.length - 1].u1 + l.em && Math.max(v0, v1) > at(l, (u0 + u1) / 2) - l.em && Math.min(v0, v1) < at(l, (u0 + u1) / 2) + l.em * 1.6);
+    const geo = { ...l, words: l.words.map((w) => [w.u0, w.u1, dotted(w)]) };
     const ink = lineInk(img, matrix, geo);
     if (!ink) continue;
     const measured = measureWords(ink, geo);
@@ -261,26 +266,45 @@ export function readScanLines({ blocks, img, matrix, rot, texts = [] }) {
     l.words.forEach((w, k) => {
       const m = measured[k];
       if (!m || m.area < l.em * l.em * 0.004) return;
-      words.push({ t: w.t, conf: w.conf, u0: m.u0, u1: m.u1, top: m.top, bottom: m.bottom, area: m.area, points: points[k] });
+      let t = w.t;
+      // (nobody begins a line with a full stop)
+      if (k === 0) t = t.replace(/^[.,:;'`´·](?=\p{L}{2})/u, '');
+      if (ink.dirtBefore.has(k)) t = t.replace(/^[.,:;'"`´·-]+(?=[\p{L}\p{N}(])/u, '');
+      if (ink.dirtAfter.has(k)) t = t.replace(/([\p{L}\p{N})])[.,:;'"`´·-]+$/u, '$1');
+      const word = { t, conf: w.conf, u0: m.u0, u1: m.u1, top: m.top, bottom: m.bottom, area: m.area, points: points[k] };
+      if (dotted(w)) words.push(word);
+      else words.push(...apart(withoutSpecks(word, ink, geo), ink, geo));
     });
     if (!words.length) continue;
     const beside = walls.filter((w) => w[1] < at(l, w[0]) + l.em * 0.45 && w[3] > at(l, w[0]) + l.em * 0.1);
-    const rules = verticalRules(ink, geo);
-    const stops = [...rules, ...beside.map((w) => w[0])];
-    for (const part of splitLine(words, { em: l.em, rules: [...rules, ...beside.map((w) => (w[0] + w[2]) / 2)] })) {
-      if (!part.some((w) => LETTER.test(w.t))) continue;
+    const cut = crossed(l);
+    const stops = [...cut, ...beside.map((w) => w[0])];
+    // Specks and pieces of a border at the ends of a line are no part of it.
+    const junk = (w, gap) => !LETTER.test(w.t) && !dotted(w) && (w.conf < 40 || w.area < l.em * l.em * 0.006 || (gap > l.em * 0.6 && !/^[-–—+•*]$/.test(w.t)));
+    for (const part of splitLine(words, { em: l.em, rules: [...cut, ...beside.map((w) => (w[0] + w[2]) / 2)] })) {
+      if (!part.some((w) => LETTER.test(w.t) || dotted(w))) continue;
+      while (part.length > 1 && junk(part[0], part[1].u0 - part[0].u1)) part.shift();
+      while (part.length > 1 && junk(part[part.length - 1], part[part.length - 1].u0 - part[part.length - 2].u1)) part.pop();
       const left = part[0].u0;
       const right = part[part.length - 1].u1;
       const wall = stops.filter((r) => r > right - l.em * 0.2);
-      parts.push({ rot, base: l.base, slope: l.slope, em: l.em, words: part, left, right, wall: wall.length ? Math.min(...wall) : null, ...colors });
+      parts.push({ rot, base: l.base, slope: l.slope, em: l.em, words: part, left, right, rules: l.rules, wall: wall.length ? Math.min(...wall) : null, ...colors });
     }
   }
   styles(parts, 1 / Math.hypot(matrix[0], matrix[1]));
-  // Stamps, signatures and specks that were read as letters.
+  // Stamps, signatures and specks that were read as letters. (A few letters
+  // have to be read well, unless they are where one expects them.)
+  const cells = ((rules && rules.cells) || []).map(([x0, y0, x1, y1]) => [...toLine(x0, y1), ...toLine(x1, y0)]);
+  for (const l of parts) {
+    const u = (l.left + l.right) / 2;
+    l.cell = cells.find((c) => u > c[0] && u < c[2] && at(l, u) > c[1] && at(l, u) < c[3]) || null;
+  }
   lines = parts.filter((l) => {
-    const n = l.words.reduce((s, w) => s + w.t.length, 0);
-    const sure = l.words.reduce((s, w) => s + w.conf * w.t.length, 0) / n;
-    return sure > (l.error > 0.12 ? 62 : 45);
+    const read = l.words.filter((w) => !dotted(w));
+    const n = read.reduce((s, w) => s + w.t.length, 0);
+    if (!n) return true;
+    if (n < 4 && l.em < usual * 0.55) return false;
+    return read.reduce((s, w) => s + w.conf * w.t.length, 0) / n > (n < 4 && !l.cell ? 75 : l.error > 0.12 ? 62 : 45);
   });
   neighbours(lines);
   margins(lines, page);
@@ -289,6 +313,97 @@ export function readScanLines({ blocks, img, matrix, rot, texts = [] }) {
 }
 
 const at = (l, u) => l.base + l.slope * u;
+
+// Pieces of one line that the recogniser took for lines of their own (it
+// did so where the columns of a table below them begin). crossed(l): the
+// borders between which a line has to stay.
+function join(lines, crossed) {
+  const list = lines.slice().sort((a, b) => a.words[0].u0 - b.words[0].u0);
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    for (let j = i + 1; j < list.length; ) {
+      const b = list[j];
+      const end = a.words[a.words.length - 1].u1;
+      const start = b.words[0].u0;
+      const gap = start - end;
+      const near = gap < a.em * 1.1 && gap > -a.em * 0.3 && Math.abs(at(a, start) - at(b, start)) < a.em * 0.18 && a.em / b.em < 1.25 && b.em / a.em < 1.25;
+      if (!near || crossed(a).some((u) => u > end - a.em * 0.1 && u < start + a.em * 0.1)) {
+        j++;
+        continue;
+      }
+      const n = a.length + b.length || 1;
+      a.base = (a.base * a.length + b.base * b.length) / n;
+      a.em = (a.em * a.length + b.em * b.length) / n;
+      a.length = n;
+      a.words.push(...b.words);
+      list.splice(j, 1);
+      j = i + 1;
+    }
+  }
+  return list;
+}
+
+// The part of a word whose ink is points[from..to], with the text t.
+function partOf(word, t, [from, to], ink, line) {
+  const zero = ink.patch.at(0, line.base)[0];
+  const own = word.points.slice(from, to);
+  const heights = own.filter((_, k) => k % 2);
+  return { ...word, t, points: own, u0: (own[0] - zero) / ink.patch.unit, u1: (own[own.length - 2] + 1 - zero) / ink.patch.unit, top: heights.reduce((a, b) => Math.max(a, b)) / ink.patch.unitV, bottom: (heights.reduce((a, b) => Math.min(a, b)) - 1) / ink.patch.unitV, area: (word.area * own.length) / word.points.length };
+}
+
+// Words the recogniser ran together ("cánhân"): where the ink leaves the
+// room of a space the text is cut, so that the parts are as wide as their ink.
+function apart(word, ink, line) {
+  const { points, t } = word;
+  if (t.length < 4 || word.conf < 40) return [word];
+  const cuts = [0];
+  for (let p = 2; p < points.length; p += 2) if (points[p] - points[p - 2] - 1 >= ink.emPx * 0.17) cuts.push(p);
+  cuts.push(points.length);
+  const n = cuts.length - 1;
+  if (n < 2 || n > 6 || n * 2 > t.length + 1) return [word];
+  const wide = cuts.slice(1).map((c, k) => points[c - 2] + 1 - points[cuts[k]]);
+  const gaps = cuts.slice(1, -1).map((c) => points[c] - points[c - 2] - 1);
+  const width = (a, b) => {
+    const m = wordInk('Liberation Serif', 'regular', t.slice(a, b));
+    return m ? m.width : 0.5 * (b - a);
+  };
+  const em = wide.reduce((a, b) => a + b, 0) / (width(0, t.length) - 0.06 * (n - 1));
+  // best[e]: the cheapest way to share out the first e letters.
+  let best = [{ sum: 0, from: [0] }];
+  for (let k = 0; k < n; k++) {
+    const next = [];
+    for (let e = k + 1; e <= t.length - (n - 1 - k); e++) {
+      for (let b = k; b < e; b++) {
+        // (there is more room beside a 1 than beside other letters)
+        if (!best[b] || (k && gaps[k - 1] / em < letterGap(t[b - 1], t[b]) + 0.13)) continue;
+        // (a syllable has a vowel, a number or a short form in capitals has none)
+        const odd = /^[^aeiouyAEIOUY\d]*$/.test(t.slice(b, e).normalize('NFD')) && /\p{Ll}/u.test(t.slice(b, e)) ? 0.05 : 0;
+        const sum = best[b].sum + (wide[k] / em - width(b, e)) ** 2 + odd;
+        if (!next[e] || sum < next[e].sum) next[e] = { sum, from: [...best[b].from, e] };
+      }
+    }
+    best = next;
+  }
+  const end = best[t.length];
+  if (!end || Math.sqrt(end.sum / n) > 0.16) return [word];
+  return wide.map((_, k) => partOf(word, t.slice(end.from[k], end.from[k + 1]), [cuts[k], cuts[k + 1]], ink, line));
+}
+
+// A word whose ink falls apart into two pieces is a word and a speck (or a
+// bit of a border) beside it.
+function withoutSpecks(word, ink, line) {
+  const { points } = word;
+  const wide = ink.emPx * 0.6;
+  let best = null;
+  for (let from = 0, p = 2; p <= points.length; p += 2) {
+    if (p < points.length && points[p] - points[p - 2] <= wide) continue;
+    if (!best || p - from > best[1] - best[0]) best = [from, p];
+    from = p;
+  }
+  if (best[1] - best[0] === points.length) return word;
+  const t = word.t.replace(best[0] ? /^[^\p{L}\p{N}(]+/u : /^/, '').replace(best[1] < points.length ? /[^\p{L}\p{N}).,;:%]+$/u : /$/, '') || word.t;
+  return partOf(word, t, best, ink, line);
+}
 
 // Distance of each line to the lines next to it (null: none).
 function neighbours(lines) {
@@ -325,6 +440,10 @@ function tryFace(words, family, style) {
   }
   return should > 0 ? { ...fit, ink: is / (should * fit.em * fit.em), letters: should, stroke: STROKES[family][style] } : null;
 }
+
+// Whether a word is as high as a capital letter: no mark goes beyond that,
+// nothing hangs below the baseline.
+const tall = (t) => /[0-9A-ZĐbdfhkl]/.test(t) && !/[\u0300-\u0323gjpqyQ,;()[\]{}|/_]/.test(t.normalize('NFD'));
 
 // Every stroke of a scan comes out thicker (or thinner) than it was printed,
 // by the same `gain` (points) all over the page: that makes a lot of
@@ -368,7 +487,8 @@ function styles(lines, pixel) {
     // ones 8 and more, but a mark or a speck can spoil it: the word is asked
     // twice, with its marks and without them, and the line decides what one
     // of two votes is worth.
-    for (const w of words) if (w.t.length > 1) w.lean = [w.points, bodyOf(w.points, l.em / pixel)].filter((p) => (slantOf(p) || 0) >= 8).length;
+    // (Numbers do not tell: a 7 leans as it is.)
+    for (const w of words) if (/\p{L}.*\p{L}/u.test(w.t)) w.lean = [w.points, bodyOf(w.points, l.em / pixel)].filter((p) => (slantOf(p) || 0) >= 8).length;
     const votes = words.filter((w) => w.lean !== undefined);
     l.italic = votes.reduce((s, w) => s + (w.lean - 1) * w.t.length, 0) > 0;
     l.fits = {};
@@ -436,18 +556,30 @@ function styles(lines, pixel) {
       const m = wordInk(l.family, styleName(w.bold, w.italic), w.t);
       if (m && m.width > 0.35) ems.push([(w.u1 - w.u0) / m.width, m.width]);
     }
-    if (ems.length) l.em = weightedMedian(ems);
     l.sure = ems.reduce((s, [, m]) => s + m, 0);
+    if (ems.length) l.em = weightedMedian(ems);
+    // (one or two digits are too narrow to tell; their height does, and it
+    // shows when a short word was misread)
+    const heights = l.sure < 6 ? lettered(l).filter((w) => tall(w.t)).map((w) => (w.top - w.bottom) / 0.676) : [];
+    const high = median(heights);
+    l.rough = l.sure < 2 || (high !== null && Math.abs(l.em / high - 1) > 0.1);
+    if (l.rough && high !== null) l.em = high;
   }
   const long = lines.filter((l) => l.sure > 12);
+  // The last words of a paragraph have the size of the line above them.
+  for (const l of lines) {
+    if (l.sure > 6) continue;
+    const near = lines.filter((o) => o.words.length > 1 && o.sure > Math.max(4, l.sure) && o.left < l.right && o.right > l.left && Math.abs(o.em / l.em - 1.02) < 0.26).map((o) => [at(o, l.left) - at(l, l.left), o]).filter(([d, o]) => d > o.em * 0.9 && d < o.em * 1.7);
+    if (near.length) l.em = near.reduce((a, b) => (b[0] < a[0] ? b : a))[1].em;
+  }
   for (const l of lines) {
     if (l.sure > 12) continue;
-    const near = long.filter((o) => Math.abs(o.em / l.em - 1) < 0.05);
+    const near = long.filter((o) => Math.abs(o.em / l.em - 1) < (l.rough ? 0.12 : 0.05));
     if (near.length) l.em = weightedMedian(near.map((o) => [o.em, o.sure]));
   }
   for (const l of lines) {
     l.em = Math.round(l.em * 100) / 100;
-    for (const key of ['fits', 'faces', 'face', 'family', 'bold', 'italic', 'sure']) delete l[key];
+    for (const key of ['fits', 'faces', 'face', 'family', 'bold', 'italic', 'sure', 'rough']) delete l[key];
     for (const w of l.words) {
       delete w.lean;
       delete w.heavy;
@@ -481,6 +613,25 @@ function settle(words, key, usual, hint) {
   }
 }
 
+// How a line stands in the cell of a table: as the other lines of its column
+// do, else as the room on both sides of it says.
+function cellAlignment(l, column) {
+  // (measured from the borders: a page is never quite straight)
+  const ends = (o) => [o.left - o.cell[0], o.cell[2] - o.right];
+  const [before, after] = ends(l);
+  const same = (x, y, times = 1) => Math.abs(x - y) < l.em * 0.3 * times;
+  const mates = column.map(ends).filter(([a, b]) => !(same(a, before) && same(b, after)));
+  if (column.some((o) => o.cell === l.cell && same(ends(o)[1], after)) && Math.max(before, after) < l.em * 1.2 && l.right - l.left > l.em * 6) return 'justify';
+  const left = mates.filter(([a]) => same(a, before)).length;
+  const right = mates.filter(([, b]) => same(b, after)).length;
+  const middle = mates.filter(([a, b]) => same(a - b, before - after, 2)).length;
+  const even = Math.abs(before - after) < l.em;
+  if (even && middle >= Math.max(1, left, right)) return 'center';
+  if (left || right) return right > left && after < before ? 'right' : 'left';
+  if (even && before > l.em * 0.5) return 'center';
+  return after < l.em && before > l.em * 2 ? 'right' : 'left';
+}
+
 // Gaps, alignment and how far a line may grow.
 function margins(lines, page) {
   const wide = lines.filter((l) => l.right - l.left > (page.right - page.left) * 0.35);
@@ -488,18 +639,30 @@ function margins(lines, page) {
   const edges = wide.map((l) => [l.right, wide.filter((o) => Math.abs(o.right - l.right) < l.em * 0.45).length]);
   const edge = edges.length ? edges.reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && b[0] > a[0]) ? b : a)) : null;
   for (const l of lines) {
-    const gaps = l.words.slice(1).map((w, k) => w.u0 - l.words[k].u1);
-    l.space = gaps.length ? median(gaps) : l.em * 0.27;
-    const others = lines.filter((o) => o !== l && Math.abs(at(o, (l.left + l.right) / 2) - at(l, (l.left + l.right) / 2)) < l.em * 4);
-    l.align = lineAlignment(l, others, l.em, page);
-    // (the first line of a paragraph of two: its neighbours are short)
-    if (l.align === 'left' && edge && edge[1] > 3 && Math.abs(l.right - edge[0]) < l.em * 0.45 && l.right - l.left > l.em * 14) l.align = 'justify';
+    // (without the white that belongs to the letters on both sides)
+    const sides = l.words.map((w) => (dotted(w) ? null : wordInk(l.font.family, styleName(w.bold, w.italic), w.t) || { left: 0.03, right: 0.03 }));
+    const gaps = l.words.slice(1).map((w, k) => (sides[k] && sides[k + 1] ? w.u0 - l.words[k].u1 - (sides[k].right + sides[k + 1].left) * l.em : null)).filter((g) => g !== null);
+    l.space = gaps.length ? Math.max(median(gaps), l.em * 0.15) : l.em * 0.25;
     // The next thing on the same height, a rule, or the margin of the page.
     const next = lines.filter((o) => o !== l && o.left > l.right && Math.abs(at(o, o.left) - at(l, o.left)) < l.em * 0.5).map((o) => o.left - l.em * 0.8);
     if (l.wall !== null) next.push(l.wall - l.em * 0.2);
-    const margin = Math.max(edge ? edge[0] : 0, page.right - Math.max(l.em * 2, l.left - page.left));
-    l.limit = Math.max(l.right, Math.min(margin, ...next));
+    if (l.cell) {
+      l.align = cellAlignment(l, lines.filter((o) => o !== l && o.cell && Math.abs(o.cell[0] - l.cell[0]) < l.em * 0.5 && Math.abs(o.cell[2] - l.cell[2]) < l.em * 0.5));
+      const before = lines.filter((o) => o !== l && o.cell === l.cell && o.right < l.left && Math.abs(at(o, o.right) - at(l, o.right)) < l.em * 0.5).map((o) => o.right + l.em * 0.8);
+      l.start = Math.min(l.left, Math.max(l.cell[0] + l.em * 0.2, ...before));
+      l.limit = Math.max(l.right, Math.min(l.cell[2] - l.em * 0.2, ...next));
+    } else {
+      const others = lines.filter((o) => o !== l && Math.abs(at(o, (l.left + l.right) / 2) - at(l, (l.left + l.right) / 2)) < l.em * 4);
+      l.align = lineAlignment(l, others, l.em, page);
+      // (the first line of a paragraph of two: its neighbours are short)
+      if (l.align === 'left' && edge && edge[1] > 3 && Math.abs(l.right - edge[0]) < l.em * 0.45 && l.right - l.left > l.em * 14) l.align = 'justify';
+      const margin = Math.max(edge ? edge[0] : 0, page.right - Math.max(l.em * 2, l.left - page.left));
+      l.limit = Math.max(l.right, Math.min(margin, ...next));
+    }
+  }
+  for (const l of lines) {
     delete l.wall;
+    delete l.cell;
     delete l.error;
     delete l.boldness;
   }

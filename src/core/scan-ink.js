@@ -250,6 +250,48 @@ function markRules(mask, W, H, em) {
   return rule;
 }
 
+// The same for the straight lines that are known from the page as a whole
+// ([u0, v0, u1, v1]): next to a single digit in the cell of a table there is
+// too little of a border to tell it from a dash.
+function markKnownRules(rule, mask, { width: W, height: H, at, unit }, segments) {
+  const reach = Math.max(2, Math.round(unit * 1.1));
+  const thick = Math.max(3, Math.round(unit * 2.4));
+  for (const [u0, v0, u1, v1] of segments) {
+    let [a0, c0] = at(u0, v0);
+    let [a1, c1] = at(u1, v1);
+    // a: along the rule, c: across it.
+    const flat = Math.abs(a1 - a0) >= Math.abs(c1 - c0);
+    if (!flat) [a0, c0, a1, c1] = [c0, a0, c1, a1];
+    const size = flat ? W : H;
+    const depth = flat ? H : W;
+    const index = flat ? (a, c) => c * W + a : (a, c) => a * W + c;
+    const dark = (a, c) => c >= 0 && c < depth && mask[index(a, c)] === 1;
+    const place = (a) => c0 + ((c1 - c0) * (a + 0.5 - a0)) / (a1 - a0 || 1) - 0.5;
+    const seen = [];
+    const hidden = [];
+    for (let a = Math.max(0, Math.floor(Math.min(a0, a1))); a <= Math.min(size - 1, Math.ceil(Math.max(a0, a1))); a++) {
+      const middle = Math.round(place(a));
+      let c = null;
+      for (let r = 0; r <= reach && c === null; r++) c = dark(a, middle - r) ? middle - r : dark(a, middle + r) ? middle + r : null;
+      if (c === null) continue;
+      let [from, to] = [c, c];
+      while (dark(a, from - 1)) from--;
+      while (dark(a, to + 1)) to++;
+      if (to - from < thick) {
+        seen.push([(from + to) / 2 - place(a), to - from + 1]);
+        for (let k = from; k <= to; k++) rule[index(a, k)] = 1;
+      } else hidden.push(a);
+    }
+    if (!seen.length) continue;
+    // Where a letter touches it, it is as thick as elsewhere.
+    const [off, wide] = [median(seen.map((v) => v[0])), median(seen.map((v) => v[1]))];
+    for (const a of hidden) {
+      const from = Math.round(place(a) + off - (wide - 1) / 2);
+      for (let k = from; k < from + wide; k++) if (dark(a, k)) rule[index(a, k)] = 1;
+    }
+  }
+}
+
 // Connected strokes (8 neighbours) of the pixels where mask is set and skip is not.
 function connected(mask, skip, W, H) {
   const labels = new Int32Array(W * H).fill(-1);
@@ -289,6 +331,50 @@ function connected(mask, skip, W, H) {
     }
   }
   return { labels, list };
+}
+
+// The recogniser tells only roughly where a word ends: the borders between
+// the words of a line (columns, from left to right) are moved to the white
+// gaps on the picture, a gap of its own for each, as near as possible.
+function wordBorders(middles, { labels, W, H, baseRow, emPx, emV }) {
+  if (!middles.length) return middles;
+  // White columns: between the letters as a whole, else at half their
+  // height, where slanted letters do not hang over each other.
+  const gaps = [];
+  for (const [high, extra] of [[0.7, 0], [0.42, 0.06]]) {
+    const known = gaps.length;
+    let from = -1;
+    for (let i = 0; i <= W; i++) {
+      let white = i < W;
+      if (white) {
+        const row = baseRow(i);
+        for (let j = Math.max(0, Math.round(row - high * emV)); white && j < Math.min(H, Math.round(row + 0.02 * emV)); j++) if (labels[j * W + i] >= 0) white = false;
+      }
+      if (white && from < 0) from = i;
+      if (white || from < 0) continue;
+      const [x0, x1] = [from, i];
+      from = -1;
+      if (gaps.slice(0, known).some((g) => g.x0 < x1 && g.x1 > x0)) continue;
+      // (between two letters of a word there is less room than between words)
+      gaps.push({ x0, x1, at: (x0 + x1) / 2, cost: extra + Math.max(0, 0.13 - (x1 - x0) / emPx) * 5 });
+    }
+  }
+  // For words that touch: the border as it was told.
+  middles.forEach((m, k) => gaps.push({ at: m, cost: 0.45, only: k }));
+  gaps.sort((g, h) => g.at - h.at);
+  // The cheapest choice for all borders, with each to the right of the one before.
+  let best = [];
+  middles.forEach((m, k) => {
+    let before = k ? null : { sum: 0 };
+    best = gaps.map((g, n) => {
+      const last = k && n ? best[n - 1] : null;
+      if (last && (!before || last.sum < before.sum)) before = last;
+      return before && (g.only === undefined || g.only === k) ? { sum: before.sum + g.cost + Math.abs(g.at - m) / emPx, at: g.at, before } : null;
+    });
+  });
+  const out = [];
+  for (let c = best.filter(Boolean).reduce((x, y) => (y.sum < x.sum ? y : x)); c.before; c = c.before) out.unshift(c.at);
+  return out;
 }
 
 /**
@@ -332,6 +418,7 @@ export function lineInk(img, matrix, line, { extra = 0.6 } = {}) {
 
   const emPx = em * patch.unit;
   const rule = markRules(mask, W, H, emPx);
+  if (line.rules) markKnownRules(rule, mask, patch, line.rules);
   const { labels, list } = connected(mask, rule, W, H);
 
   // Row of the baseline in each column.
@@ -344,8 +431,9 @@ export function lineInk(img, matrix, line, { extra = 0.6 } = {}) {
   const downMax = reach.down * emV;
 
   // Between two words the border runs in the middle of the gap.
-  const edges = [];
-  for (let w = 0; w + 1 < words.length; w++) edges.push(patch.at((words[w][1] + words[w + 1][0]) / 2, line.base)[0]);
+  const middles = [];
+  for (let w = 0; w + 1 < words.length; w++) middles.push(patch.at((words[w][1] + words[w + 1][0]) / 2, line.base)[0]);
+  const edges = wordBorders(middles, { labels, W, H, baseRow, emPx, emV });
   const left = patch.at(words[0][0] - em * 0.3, line.base)[0];
   const right = patch.at(words[words.length - 1][1] + em * 0.3, line.base)[0];
   const cellOf = (x) => {
@@ -354,9 +442,23 @@ export function lineInk(img, matrix, line, { extra = 0.6 } = {}) {
     while (w < edges.length && x >= edges[w]) w++;
     return w;
   };
+  // Dirt beside a word is no part of it: smaller than a full stop, and too
+  // far from the letters to be a piece of one.
+  const tiny = (s) => Math.max((s.x1 - s.x0 + 1) / emPx, (s.y1 - s.y0 + 1) / emV) < 0.075;
+  const letters = list.filter((s) => !tiny(s));
+  const far = emPx * 0.15;
   // Owner of a whole stroke: a word, -1 (not of this line) or -2 (it runs
   // through several words or lines: decided pixel by pixel).
+  const dirt = [];
   const own = list.map((s) => {
+    if (tiny(s) && !letters.some((o) => o.x0 - s.x1 < far && s.x0 - o.x1 < far)) {
+      // (a dotted line is made of them)
+      const w = cellOf(s.x0 + 0.5);
+      if (w < 0 || !words[w][2]) {
+        dirt.push([w, s.x0]);
+        return -1;
+      }
+    }
     const cx = s.sx / s.area + 0.5;
     const cy = s.sy / s.area + 0.5;
     const row = baseRow(cx);
@@ -391,7 +493,10 @@ export function lineInk(img, matrix, line, { extra = 0.6 } = {}) {
       f.area++;
     }
   }
-  return { patch, threshold, mask, rule, owner, words: found, gray, baseRow, emPx, emV, plain };
+  // (which words had some on their left, on their right: it may have been
+  // read as a full stop)
+  const beside = (test) => new Set(dirt.filter(([w, i]) => w >= 0 && found[w] && test(i, found[w])).map(([w]) => w));
+  return { patch, threshold, mask, rule, owner, words: found, gray, baseRow, emPx, emV, plain, dirtBefore: beside((i, f) => i < f.i0), dirtAfter: beside((i, f) => i > f.i1) };
 }
 
 function saturation(d, o) {
@@ -521,8 +626,8 @@ function grow(mask, W, H, r) {
  * text). Works in place; returns whether anything was changed.
  * `bilevel`: the image is pure black and white (no soft edges, no grain).
  */
-export function editLineInk(img, matrix, line, { erase = [], move = [], bilevel = false } = {}) {
-  if (!erase.length && !move.length) return false;
+export function editLineInk(img, matrix, line, { erase = [], move = [], cut = [], bilevel = false } = {}) {
+  if (!erase.length && !move.length && !cut.length) return false;
   const far = Math.max(0, ...move.map(([, du]) => Math.abs(du)));
   const ink = lineInk(img, matrix, line, { extra: 0.6 + far / line.em });
   if (!ink) return false;
@@ -535,7 +640,7 @@ export function editLineInk(img, matrix, line, { erase = [], move = [], bilevel 
     const di = Math.round(du * unit);
     if (di && !gone.has(w)) shift.set(w, di);
   }
-  if (!gone.size && !shift.size) return false;
+  if (!gone.size && !shift.size && !cut.length) return false;
   // The soft edge of a stroke goes with it: about a pixel in 90 dpi (on a
   // photo, whose resolution is not known, told by the size of the letters).
   const soft = bilevel ? 0 : Math.max(1, Math.min(5, Math.round(Math.max(unit * 72, ink.emPx * 5) / 90)));
@@ -556,11 +661,28 @@ export function editLineInk(img, matrix, line, { erase = [], move = [], bilevel 
       }
     }
   }
+  // Parts of dotted lines go by whole dots.
+  const parts = cut.map(([w, a, b]) => {
+    const inked = new Uint8Array(W + 2);
+    for (let q = 0; q < W * H; q++) if (owner[q] === w) inked[(q % W) + 1] = 1;
+    const has = (i) => inked[i + 1] === 1;
+    let from = Math.max(0, Math.round(patch.at(a, line.base)[0]));
+    let to = Math.min(W - 1, Math.round(patch.at(b, line.base)[0]) - 1);
+    while (from > 0 && has(from) && has(from - 1)) from--;
+    while (to < W - 1 && has(to) && has(to + 1)) to++;
+    for (let r = 0; r < soft && from > 0 && !has(from - 1); r++) from--;
+    for (let r = 0; r < soft && to < W - 1 && !has(to + 1); r++) to++;
+    return [w, from, to];
+  });
   const moved = [];
   const wipe = [];
   for (let q = 0; q < W * H; q++) {
     const w = halo[q];
     if (w < 0) continue;
+    if (parts.some(([p, from, to]) => p === w && q % W >= from && q % W <= to)) {
+      wipe.push(q);
+      continue;
+    }
     const di = shift.get(w);
     if (di !== undefined) {
       const o = offset[q];

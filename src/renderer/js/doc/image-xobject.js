@@ -197,7 +197,7 @@ async function editLayer(ctx, stream, inv, kind, { redact, scan }) {
   // User space -> pixels of this picture (which grow downwards).
   const matrix = [inv[0] * w, -inv[1] * h, inv[2] * w, -inv[3] * h, inv[4] * w, h - inv[5] * h];
   let changed = false;
-  for (const op of scan) if (editLineInk(pixels, matrix, op.line, { erase: op.erase, move: op.move, bilevel: bits })) changed = true;
+  for (const op of scan) if (editLineInk(pixels, matrix, op.line, { erase: op.erase, move: op.move, cut: op.cut, bilevel: bits })) changed = true;
   // What is blacked out is gone in all of them: black in the colours, opaque
   // in the masks. An image that is a stencil itself paints nothing there.
   const stencil = kind === 'image' && getBool(ctx, stream.dict, 'ImageMask');
@@ -222,7 +222,7 @@ async function editLayer(ctx, stream, inv, kind, { redact, scan }) {
  * cannot be read.
  *   image    { stream, ctm } of the page model
  *   redact   rectangles in user space to black out for good
- *   scan     changed lines of scanned text: [{ line, erase, move }], see editLineInk()
+ *   scan     changed lines of scanned text: [{ line, erase, move, cut }], see editLineInk()
  */
 export async function editImagePixels(doc, image, { redact = [], scan = [] }) {
   const ctx = doc.context;

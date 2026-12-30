@@ -4,13 +4,15 @@
 //
 // Messages in:  { id, type: 'load', core, wasm, data }   URLs of the engine and of the trained data
 //               { id, type: 'read', width, height, dpi, rgba, matrix, rot, texts }
-//                 the page as a picture, see readScanLines() in src/core/scan-lines.js
+//                 the page as a picture, see readPage() in src/core/scan-read.js
 // Messages out: { id, ok: true, result } | { id, error, stage } | { id, progress: 0..1 }
 /* global TesseractCore */
-import { readScanLines, blankOut } from '../../../core/scan-lines.js';
+import { readPage } from '../../../core/scan-read.js';
 
 let engine = null;
 let api = null;
+// The page being read, for the progress of its first reading: looking at
+// single places again takes a moment only.
 let current = null;
 
 async function load({ core, wasm, data }) {
@@ -34,34 +36,36 @@ async function load({ core, wasm, data }) {
   const next = new engine.TessBaseAPI();
   // (1: the neural network recogniser, the only one this data is for)
   if (next.Init('/', 'scan', 1) === -1) throw new Error('The recogniser did not start');
-  // 3: finds columns, blocks and lines by itself.
-  next.SetVariable('tessedit_pageseg_mode', '3');
   api = next;
 }
 
-function recognise({ width, height, data }, dpi) {
-  // The simplest picture format there is: a header and one byte per pixel.
-  const head = new TextEncoder().encode(`P5\n${width} ${height}\n255\n`);
-  const file = new Uint8Array(head.length + width * height);
-  file.set(head);
-  for (let o = 0, q = head.length; q < file.length; o += 4, q++) file[q] = (data[o] * 77 + data[o + 1] * 151 + data[o + 2] * 28) >> 8;
-  engine.FS.writeFile('/input', file);
-  try {
+const recogniser = {
+  open({ width, height, data }, dpi) {
+    // The simplest picture format there is: a header and one byte per pixel.
+    const head = new TextEncoder().encode(`P5\n${width} ${height}\n255\n`);
+    const file = new Uint8Array(head.length + width * height);
+    file.set(head);
+    for (let o = 0, q = head.length; q < file.length; o += 4, q++) file[q] = (data[o] * 77 + data[o + 1] * 151 + data[o + 2] * 28) >> 8;
+    engine.FS.writeFile('/input', file);
     api.SetVariable('user_defined_dpi', String(Math.round(dpi)));
     if (api.SetImageFile(1, 0) === 1) throw new Error('The picture could not be read');
+  },
+  read(rect, mode) {
+    api.SetVariable('tessedit_pageseg_mode', String(mode));
+    if (rect) api.SetRectangle(...rect);
     api.Recognize(null);
+    current = null;
     return JSON.parse(api.GetJSONText()).blocks || [];
-  } finally {
+  },
+  close() {
     api.Clear();
-    engine.FS.unlink('/input');
-  }
-}
-
-function read({ width, height, dpi, rgba, matrix, rot, texts }) {
-  const img = { width, height, data: new Uint8ClampedArray(rgba) };
-  for (const rect of texts) blankOut(img, matrix, rect);
-  return readScanLines({ blocks: recognise(img, dpi), img, matrix, rot, texts });
-}
+    try {
+      engine.FS.unlink('/input');
+    } catch {
+      // The picture never got there: open() failed and says why.
+    }
+  },
+};
 
 self.onmessage = async ({ data: m }) => {
   try {
@@ -70,7 +74,7 @@ self.onmessage = async ({ data: m }) => {
       self.postMessage({ id: m.id, ok: true });
     } else if (m.type === 'read') {
       current = m.id;
-      const result = read(m);
+      const result = readPage({ ...m, img: { width: m.width, height: m.height, data: new Uint8ClampedArray(m.rgba) }, engine: recogniser });
       current = null;
       self.postMessage({ id: m.id, ok: true, result });
     }
