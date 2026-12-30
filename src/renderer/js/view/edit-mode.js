@@ -16,6 +16,24 @@ function previewKeyOf(entry) {
   return JSON.stringify([entry.removals, entry.imageEdits]);
 }
 
+/** A finger or a pen: pointers that scroll and zoom as well. */
+const isFinger = (e) => !!e.pointerType && e.pointerType !== 'mouse';
+
+/**
+ * Calls `act` when the finger of a press is lifted where it was put down: not
+ * when it scrolled, a second one came to zoom, or it was held for a menu.
+ */
+function whenLifted(e, act) {
+  const types = ['pointerup', 'pointercancel', 'pointerdown', 'contextmenu'];
+  const over = (ev) => {
+    if (ev === e || (/^pointer(up|cancel)$/.test(ev.type) && ev.pointerId !== e.pointerId)) return;
+    if (ev.type === 'contextmenu' && !ev.defaultPrevented) return;
+    for (const type of types) window.removeEventListener(type, over);
+    if (ev.type === 'pointerup' && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 12) act();
+  };
+  for (const type of types) window.addEventListener(type, over);
+}
+
 export class EditMode {
   constructor(docView) {
     this.docView = docView;
@@ -142,7 +160,7 @@ export class EditMode {
       const vr = viewRect(vp, img.bbox);
       const sel = this.selectedImage && this.selectedImage.pageUid === pv.entry.uid && JSON.stringify(this.selectedImage.path) === JSON.stringify(img.path);
       const el = h('div', {
-        class: `edit-image ${sel ? 'selected' : ''}`,
+        class: `edit-image ${sel ? 'selected' : ''} ${data.scan ? 'scanned' : ''}`,
         dataset: { path: JSON.stringify(img.path) },
         title: t('edit.imageHint'),
         style: { left: `${vr.left}px`, top: `${vr.top}px`, width: `${vr.width}px`, height: `${vr.height}px` },
@@ -264,16 +282,59 @@ export class EditMode {
     }
   }
 
-  async pointerDown(e, pv) {
-    const lineEl = e.target.closest('.scan-block');
-    const blockEl = lineEl ? null : e.target.closest('.edit-block');
-    const imgEl = e.target.closest('.edit-image');
-    if (e.target.closest('.handle')) return;
-    if (this.docView.isReadOnly()) {
-      if (lineEl || blockEl || imgEl) this.docView.warnReadOnly();
+  /**
+   * What a press is on: a line of a scan, a block of the text of the page, a
+   * picture (the elements), or text that was typed or changed before (`own`,
+   * the object). Typed text lies over everything else; a finger also gets it
+   * from a little beside it, unless other text is there.
+   */
+  pressed(e, pv) {
+    const under = document.elementsFromPoint(e.clientX, e.clientY).filter((el) => pv.el.contains(el));
+    const first = (selector) => under.map((el) => el.closest(selector)).find(Boolean) || null;
+    const line = first('.scan-block');
+    const block = line ? null : first('.edit-block');
+    const typed = first('.text-obj[data-id]:not(.from-scan)');
+    const own = typed && (this.session.page(pv.entry.uid)?.objects || []).find((o) => o.id === typed.dataset.id);
+    if (own) {
+      const r = typed.getBoundingClientRect();
+      const on = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (on || !(line || block)) return { own };
+    }
+    if (line || block) return { line, block };
+    return { image: first('.edit-image') };
+  }
+
+  pointerDown(e, pv) {
+    if (e.target.closest('.handle, .scan-chip')) return;
+    const { own, line, block, image } = this.pressed(e, pv);
+    // A finger on a text or a picture may be about to scroll or to zoom: they
+    // open when it is lifted again. (A selected picture is dragged at once,
+    // but not the one that is the whole scanned page.)
+    if (isFinger(e) && !(image && image.classList.contains('selected') && !pv.scan)) {
+      if (own || line || block || image) e.preventDefault();
+      whenLifted(e, () => {
+        if (this.active && pv.el.isConnected) this.pressOn(e, pv);
+      });
       return;
     }
-    if (lineEl || blockEl) e.preventDefault();
+    this.pressOn(e, pv);
+  }
+
+  async pressOn(e, pv) {
+    const { own, line: lineEl, block: blockEl, image: imgEl } = this.pressed(e, pv);
+    if (this.docView.isReadOnly()) {
+      if (own || lineEl || blockEl || imgEl) this.docView.warnReadOnly();
+      return;
+    }
+    if (own || lineEl || blockEl) e.preventDefault();
+    if (own) {
+      if (this.selectedImage) {
+        this.selectedImage = null;
+        this.renderPage(pv);
+      }
+      this.docView.overlay.startEditing(pv, own, e);
+      return;
+    }
     // A press that is kept from the browser takes the focus from nothing: the
     // box that is open is closed here. (For a block that comes with opening it.)
     if (!blockEl) this.docView.overlay.commitEditing();
@@ -290,8 +351,13 @@ export class EditMode {
       this.renderPage(pv);
       this.docView.selectionChanged();
       // The picture of a scanned page lies behind its lines: whoever misses a
-      // line must not push the whole page aside. It moves once it is selected.
-      if (data.scan && !(was && was.pageUid === pv.entry.uid && JSON.stringify(was.path) === JSON.stringify(path))) return;
+      // line must not push the whole page aside. It moves once it is selected,
+      // but not with a finger: that is how the page is scrolled. Any other
+      // picture has to be selected before a finger can drag it, too (the
+      // finger that selects it is off the screen by now).
+      const again = !!was && was.pageUid === pv.entry.uid && JSON.stringify(was.path) === JSON.stringify(path);
+      const finger = isFinger(e);
+      if (data.scan ? finger || !again : finger && !again) return;
       this.startImageDrag(e, pv, img, 'move');
       return;
     }
@@ -386,9 +452,14 @@ export class EditMode {
     const r = pv.el.getBoundingClientRect();
     const start = [e.clientX - r.left, e.clientY - r.top];
     const vb = viewRect(vp, img.bbox);
-    const el = pv.editLayer.querySelector(`.edit-image[data-path='${JSON.stringify(img.path)}']`);
     let newRect = null;
     const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      // (released where the page could not see it, or before this began)
+      if (ev.pointerType === 'mouse' && ev.buttons === 0) {
+        up(ev);
+        return;
+      }
       const cur = [ev.clientX - r.left, ev.clientY - r.top];
       const dx = cur[0] - start[0];
       const dy = cur[1] - start[1];
@@ -421,18 +492,28 @@ export class EditMode {
         top = Math.min(top, bottom);
       }
       newRect = { left, top, width, height };
+      // (the layer is drawn anew when the picture is selected by this press)
+      const el = pv.editLayer.querySelector(`.edit-image[data-path='${JSON.stringify(img.path)}']`);
       if (el) Object.assign(el.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
     };
-    const up = () => {
+    const up = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
       if (!newRect) return;
+      // (the browser took the finger to scroll or to zoom)
+      if (ev.type === 'pointercancel') {
+        this.renderPage(pv);
+        return;
+      }
       const to = userRect(vp, newRect.left, newRect.top, newRect.width, newRect.height);
       const matrix = rectToRectMatrix(img.origBBox, to);
       this.setImageEdit(pv.entry.uid, img.path, { action: img.edit && img.edit.action === 'replace' ? 'replace' : 'transform', matrix, asset: img.edit && img.edit.asset });
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   setImageEdit(pageUid, path, edit) {

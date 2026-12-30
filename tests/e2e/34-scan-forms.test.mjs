@@ -5,7 +5,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { TextRenderingMode, StandardFonts, setTextRenderingMode } from '@cantoo/pdf-lib';
-import { launchApp, closeBrowser, openDoc, appErrors, ACTIVE } from './launch.mjs';
+import { launchApp, closeBrowser, openDoc, appErrors, devices, ACTIVE } from './launch.mjs';
 import { scan, startEdit, linesShown, lines, placeOf, press, editor, openAt, atRest, pressBeside, download, pageEntry, added, text, picture, drawn, inkIn, PX, compose } from './scan-pages.mjs';
 import { hasPoppler } from '../unit/helpers.mjs';
 
@@ -148,6 +148,32 @@ test('a tab that is closed while its page is read leaves the next one alone', { 
   assert.deepEqual(appErrors(ctx.logs), []);
 });
 
+test('with the Edit tab shown, a document that is opened or brought to the front is in Edit mode', { skip }, async () => {
+  const { page } = ctx;
+  await page.click('.ribbon-tab[data-rtab="home"]');
+  await openDoc(page, await compose('first.pdf', [{ from: 'form' }]));
+  const tool = () => page.evaluate(() => window.__app.activeDoc.tools.tool);
+  assert.equal(await tool(), 'select');
+  await page.click('.ribbon-tab[data-rtab="edit"]');
+  assert.equal(await tool(), 'edit');
+  await openDoc(page, await compose('second.pdf', [{ from: 'form' }]));
+  await linesShown(page);
+  // Left on another tab of the ribbon, the first document is not in it any more, and comes back to it.
+  const bring = async (name) => {
+    await page.click(`.tab:has(.tab-title:text-is("${name}"))`);
+    await page.waitForFunction((n) => window.__app.activeDoc.session.name === n, name);
+  };
+  await page.click('.ribbon-tab[data-rtab="home"]');
+  await bring('first.pdf');
+  assert.equal(await tool(), 'select');
+  await bring('second.pdf');
+  await page.click('.ribbon-tab[data-rtab="edit"]');
+  await bring('first.pdf');
+  assert.equal(await tool(), 'edit');
+  await linesShown(page);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
 test('zooming keeps the line that is typed in, another tool stores it', { skip }, async () => {
   const { page } = ctx;
   await openDoc(page, await compose('zoomed.pdf', [{ from: 'bw' }]));
@@ -174,4 +200,98 @@ test('zooming keeps the line that is typed in, another tool stores it', { skip }
   await startEdit(page);
   await linesShown(page);
   assert.deepEqual(appErrors(ctx.logs), []);
+});
+
+test('text that was added on a scanned page opens at one press in Edit mode, not the picture under it', { skip }, async () => {
+  const { page } = ctx;
+  await openDoc(page, await compose('added.pdf', [{ from: 'form' }]));
+  await page.click('.ribbon-tab[data-rtab="home"]');
+  await page.click('.rb-btn[data-cmd="addText"]');
+  const paper = await page.locator(`${ACTIVE} .page`).first().boundingBox();
+  // Between the title and the edge of the paper, where nothing is printed.
+  const at = [paper.x + paper.width * 0.12, paper.y + paper.height * 0.12];
+  await press(page, at);
+  await page.keyboard.type('Mau so 01');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects?.some((o) => o.text === 'Mau so 01'));
+  await page.click('.ribbon-tab[data-rtab="edit"]');
+  await page.click('.rb-btn[data-cmd="edit"]');
+  await linesShown(page);
+  const own = await page.locator(`${ACTIVE} .text-obj`).first().boundingBox();
+  await press(page, [own.x + own.width / 2, own.y + own.height / 2]);
+  const open = page.locator(`${ACTIVE} .text-editor`);
+  await open.waitFor({ timeout: 3000 });
+  assert.equal(await open.textContent(), 'Mau so 01');
+  await page.keyboard.press('End');
+  await page.keyboard.type('/VP');
+  // Straight to a line of the scan, and from there straight back.
+  await openAt(page, 'GIẤY ĐỀ NGHỊ');
+  await press(page, [own.x + own.width / 2, own.y + own.height / 2]);
+  await page.waitForFunction(() => document.querySelector('.text-editor')?.textContent === 'Mau so 01/VP', null, { timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await atRest(page);
+  assert.deepEqual((await pageEntry(page)).objects.map((o) => o.text), ['Mau so 01/VP']);
+  assert.equal((await pageEntry(page)).imageEdits?.length || 0, 0);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
+test('on a phone a scanned page scrolls from its lines and its margins, and nothing on it opens or moves', { skip }, async () => {
+  const phone = await launchApp({ env: { FREE_PAGES: '50' }, context: { ...devices['iPhone 13'] } });
+  try {
+    const { page } = phone;
+    page.setDefaultTimeout(10000);
+    await openDoc(page, await compose('three.pdf', [{ from: 'bw' }, { from: 'bw' }, { from: 'bw' }, { from: 'bw' }, { from: 'bw' }]));
+    await page.evaluate(() => window.__app.activeDoc.setTool('edit'));
+    await linesShown(page);
+    const cdp = await phone.context.newCDPSession(page);
+    const finger = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y]) => ({ x, y })) });
+    const swipe = async ([x, y], dy) => {
+      await finger('touchStart', [x, y]);
+      for (let i = 1; i <= 10; i++) {
+        await page.waitForTimeout(16);
+        await finger('touchMove', [x, y + (dy * i) / 10]);
+      }
+      await finger('touchEnd');
+      await page.waitForTimeout(700);
+    };
+    const tap = async (at) => {
+      await finger('touchStart', at);
+      await page.waitForTimeout(70);
+      await finger('touchEnd');
+      await page.waitForTimeout(400);
+    };
+    const state = () =>
+      page.evaluate(() => {
+        const d = window.__app.activeDoc;
+        return { top: Math.round(d.viewer.container.scrollTop), typing: !!document.querySelector('.text-editor'), changed: d.session.undoStack.length };
+      });
+    const scrolls = async (at, what) => {
+      await page.evaluate(() => (window.__app.activeDoc.viewer.container.scrollTop = 0));
+      await page.waitForTimeout(200);
+      const was = await state();
+      await swipe(at, -120);
+      const now = await state();
+      assert.ok(now.top > was.top + 60, `${what}: ${JSON.stringify({ was, now })}`);
+      assert.deepEqual([now.typing, now.changed], [false, 0], what);
+      await page.evaluate(() => (window.__app.activeDoc.viewer.container.scrollTop = 0));
+      await page.waitForTimeout(300);
+    };
+    const line = await placeOf(page, 'số tiền là', '25.000.000');
+    await scrolls(line, 'from a line');
+    const paper = await page.locator(`${ACTIVE} .page`).first().boundingBox();
+    const margin = [Math.round(paper.x + 8), Math.round(paper.y + paper.height * 0.6)];
+    await scrolls(margin, 'from the margin');
+    // Beside the lines is the picture of the page: a tap selects it, but the
+    // finger goes on scrolling, and the next tap does not carry it along.
+    await tap(margin);
+    assert.equal(await page.locator(`${ACTIVE} .edit-image.selected`).count(), 1);
+    await scrolls(margin, 'from the picture that is selected');
+    await tap(await placeOf(page, 'số tiền là', '25.000.000'));
+    await editor(page).waitFor();
+    assert.match(await editor(page).textContent(), /^số tiền là/);
+    assert.equal((await pageEntry(page)).imageEdits?.length || 0, 0, 'the page is where it was');
+    assert.deepEqual(appErrors(phone.logs), []);
+  } finally {
+    await phone.close();
+  }
 });

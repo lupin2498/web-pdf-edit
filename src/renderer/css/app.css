@@ -940,7 +940,8 @@ textarea,
   pointer-events: none;
 }
 /* An open text box is above what can be edited around it (.edit-layer), and
-   only the box: a press on an object goes on to the text below it. */
+   with it only other typed text: a press on another object goes on to the
+   text below it. (The new words of a scanned line belong to the line.) */
 .objects-layer.typing {
   z-index: 5;
 }
@@ -948,7 +949,8 @@ textarea,
   position: absolute;
   pointer-events: auto;
 }
-.edit-mode .objects-layer.typing .obj {
+.edit-mode .objects-layer.typing .obj:not(.text-obj),
+.edit-mode .objects-layer.typing .obj.from-scan {
   pointer-events: none;
 }
 .obj.pass {
@@ -1134,6 +1136,14 @@ textarea,
 .edit-block:hover {
   border-color: var(--accent);
   background: rgba(47, 107, 255, 0.05);
+}
+/* text that was typed or changed before */
+.edit-mode .text-obj:not(.from-scan):not(.selected):not(.editing) {
+  cursor: text;
+  outline: 1px dashed rgba(47, 107, 255, 0.35);
+}
+.edit-mode .text-obj:not(.from-scan):not(.selected):not(.editing):hover {
+  outline-color: var(--accent);
 }
 /* lines of a scanned page */
 .edit-mode .scan-block {

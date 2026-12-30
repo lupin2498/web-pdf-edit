@@ -1124,6 +1124,8 @@ body {
 .interaction-layer.active,
 .sel-box .handle,
 .sel-box .move-area,
+.edit-image .handle,
+.edit-image.selected:not(.scanned),
 .sig-pad {
   touch-action: none;
 }

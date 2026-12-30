@@ -587,6 +587,91 @@ test('a signature is drawn with a finger on a pad that fits the phone, and the i
   await tapOn('.ribbon-tab[data-rtab="home"]');
 });
 
+test('in Edit mode a finger scrolls and zooms the page from its text and its pictures; a tap opens them', async () => {
+  const { page } = ctx;
+  await openDoc(page, path.join(FIXTURES, 'images.pdf'));
+  await page.evaluate(() => window.__app.activeDoc.setTool('edit'));
+  const picture = page.locator(`${ACTIVE} .edit-image`).first();
+  await picture.waitFor();
+  await page.waitForTimeout(400);
+  const viewer = `${ACTIVE} .viewer`;
+  const state = () =>
+    page.evaluate(() => {
+      const d = window.__app.activeDoc;
+      return { top: Math.round(d.viewer.container.scrollTop), typing: !!document.querySelector('.text-editor'), selected: !!document.querySelector('.edit-image.selected'), undo: d.session.undoStack.length, moved: d.session.state.pages.flatMap((p) => p.imageEdits || []).length };
+    });
+  const middle = async (locator) => {
+    const b = await locator.boundingBox();
+    return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)];
+  };
+  const swipe = async ([x, y], dy) => {
+    await touch('touchStart', [[x, y]]);
+    for (let i = 1; i <= 10; i++) {
+      await touch('touchMove', [[x, y + (dy * i) / 10]]);
+      await page.waitForTimeout(16);
+    }
+    await touch('touchEnd', []);
+    await page.waitForTimeout(700);
+  };
+  const tap = async ([x, y]) => {
+    await touch('touchStart', [[x, y]]);
+    await page.waitForTimeout(70);
+    await touch('touchEnd', []);
+  };
+  const back = () => page.$eval(viewer, (e) => (e.scrollTop = 0));
+  // Scrolling from a picture and from a text.
+  const text = page.locator(`${ACTIVE} .edit-block`).first();
+  for (const what of [picture, text]) {
+    await back();
+    await page.waitForTimeout(200);
+    const was = await state();
+    await swipe(await middle(what), -120);
+    const now = await state();
+    assert.ok(now.top > was.top + 60, `the page scrolled: ${JSON.stringify({ was, now })}`);
+    assert.deepEqual([now.typing, now.selected, now.undo, now.moved], [false, false, 0, 0]);
+  }
+  await back();
+  await page.waitForTimeout(200);
+  // Two fingers, the first of them on the text.
+  const [x, y] = await middle(text);
+  const s0 = await scale(page);
+  await touch('touchStart', [[x, y]]);
+  await touch('touchStart', [
+    [x, y],
+    [x + 60, y + 60],
+  ]);
+  for (let i = 1; i <= 6; i++) {
+    await touch('touchMove', [
+      [x, y],
+      [x + 60 + i * 12, y + 60 + i * 12],
+    ]);
+    await page.waitForTimeout(30);
+  }
+  await touch('touchEnd', []);
+  await page.waitForTimeout(500);
+  assert.ok((await scale(page)) > s0 * 1.2, 'the page is larger');
+  assert.equal((await state()).typing, false);
+  await page.evaluate(() => window.__app.activeDoc.viewer.setZoomMode('page-width'));
+  await back();
+  await page.waitForTimeout(600);
+  // A tap selects a picture; from then on the finger moves it.
+  await tap(await middle(picture));
+  await page.waitForSelector(`${ACTIVE} .edit-image.selected`, { timeout: 5000 });
+  await page.waitForTimeout(200);
+  assert.equal((await state()).moved, 0);
+  await swipe(await middle(page.locator(`${ACTIVE} .edit-image.selected`)), 40);
+  assert.deepEqual([(await state()).moved, (await state()).top], [1, 0]);
+  // And a tap opens a text.
+  await tap(await middle(text));
+  await page.waitForSelector(`${ACTIVE} .text-editor`, { timeout: 5000 });
+  assert.equal(await page.evaluate(() => document.activeElement.isContentEditable), true);
+  await page.evaluate(() => {
+    const d = window.__app.activeDoc;
+    d.overlay.commitEditing();
+    d.setTool('select');
+  });
+});
+
 test('no errors were logged', () => {
   assert.deepEqual(appErrors(ctx.logs), []);
 });

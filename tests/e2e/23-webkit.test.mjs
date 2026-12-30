@@ -253,6 +253,54 @@ test('WebKit: a phone photo with EXIF rotation becomes an upright page', { skip 
   assert.ok(red(page.top) && red(page.topLeft) && red(page.topRight) && blue(page.bottom), `red above blue: ${JSON.stringify(page)}`);
 });
 
+test('WebKit: a scanned page is read, a word of it is typed over, and the file has the new word', { skip }, async () => {
+  await run('document.querySelector(".tab-home").click()');
+  await pick('document.querySelector(".home-card[data-action=\\"open\\"]").click()', path.join(ROOT, 'tests', 'fixtures', 'scan-color.pdf'));
+  await until('return !!window.__app.activeDoc && window.__app.activeDoc.session.name === "scan-color.pdf" && !!document.querySelector(".doc-view:not(.hidden) .page canvas")', 60000, 'the scan to be drawn');
+  await click('.ribbon-tab[data-rtab="edit"]');
+  // Where the word is in the window (page 1 is shown whole or scrolled to it).
+  const place = (find, word) => run(
+    `const d = window.__app.activeDoc;
+     const pv = d.viewer.pageViews.get(d.session.state.pages[0].uid);
+     const l = pv.scan.lines.find((x) => x.text.includes(arguments[0]));
+     if (!l) return 'not found in: ' + pv.scan.lines.map((x) => x.text).join(' | ');
+     pv.editLayer.querySelector('[data-line="' + l.id + '"]').scrollIntoView({ block: 'nearest' });
+     const w = l.line.words.find((x) => x.t === arguments[1]);
+     const [x, y] = pv.getViewport().convertToViewportPoint((w.u0 + w.u1) / 2, l.line.base + l.line.em * 0.3);
+     const r = pv.el.getBoundingClientRect();
+     return [Math.round(r.left + x), Math.round(r.top + y)];`,
+    [find, word],
+  );
+  await until('return !!document.querySelector(".doc-view:not(.hidden) .edit-layer .scan-block")', 90000, 'the page to be read');
+  const at = await place('ngày 12', '12');
+  assert.ok(Array.isArray(at), at);
+  const mouse = (...presses) => wd('POST', `/session/${sid}/actions`, {
+    actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', duration: 0, x: at[0], y: at[1] }, ...presses.flatMap((ms) => [{ type: 'pointerDown', button: 0 }, { type: 'pause', duration: 60 }, { type: 'pointerUp', button: 0 }, { type: 'pause', duration: ms }])] }],
+  });
+  const keys = (...list) => wd('POST', `/session/${sid}/actions`, { actions: [{ type: 'key', id: 'keys', actions: list.flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
+  await mouse(700);
+  await until('return !!document.querySelector(".text-editor.scan-line")', 10000, 'the line to open');
+  await mouse(60, 60); // a double click selects the word
+  assert.equal(String(await run('return getSelection().toString()')).trim(), '12');
+  await keys('2', '5');
+  await keys('\uE00C'); // Escape
+  await until('return !document.querySelector(".text-editor") && (window.__app.activeDoc.session.state.pages[0].objects || []).some((o) => o.fromScan && o.text === "25")', 20000, 'the new word to be stored');
+  const n = (await downloads()).length;
+  await click('.download-btn');
+  await until(`return window.api.test.downloads().length > ${n} && !window.__app.activeDoc.session.dirty && !document.querySelector('.busy')`, 60000, 'the download');
+  // The document on the screen is the file that was handed over: the word is
+  // real text in it, and the line is read with it.
+  await until('return !!document.querySelector(".doc-view:not(.hidden) .edit-layer .scan-block")', 90000, 'the page to be read again');
+  const texts = await until(
+    `const t = [...document.querySelectorAll('.doc-view:not(.hidden) .textLayer span')].map((s) => s.textContent.trim()).filter(Boolean);
+     return t.length ? t : null;`,
+    30000,
+    'the text of the file',
+  );
+  assert.deepEqual(texts, ['25']);
+  await click('.ribbon-tab[data-rtab="home"]');
+});
+
 test('WebKit, private window: a file chosen on the home page of the site opens in the editor or is asked for again', { skip }, async () => {
   const errors = await run('return window.__errors');
   assert.deepEqual(errors, [], 'no script error in the editor so far');

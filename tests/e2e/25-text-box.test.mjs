@@ -8,9 +8,10 @@
 // page" and Ctrl+P by printing the screen.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { launchApp, closeBrowser, ensureFixtures, FIXTURES, ACTIVE, openDoc, appErrors, downloadCount, waitNewDownload, quota } from './launch.mjs';
+import { launchApp, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, openDoc, appErrors, downloadCount, waitNewDownload, quota } from './launch.mjs';
 
 let ctx;
 // Font files are held back while `hold` is a promise that is not settled.
@@ -196,6 +197,61 @@ test('an open text box stays on its place on the page when the zoom changes', as
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.text === 'Dieu 9 bis'), null, { timeout: 5000 });
   await page.evaluate(() => window.__app.activeDoc.viewer.setZoomMode('page-width'));
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
+test('in Edit mode text that was changed or typed opens again at one press, and nothing is lost on the way', async () => {
+  const { page } = ctx;
+  // (a copy: the tests above typed into the document itself)
+  const file = path.join(OUT, 'pressed-again.pdf');
+  fs.copyFileSync(path.join(FIXTURES, 'standard.pdf'), file);
+  await openDoc(page, file);
+  const blocks = page.locator(`${ACTIVE} .edit-block`);
+  const open = page.locator(`${ACTIVE} .text-editor`);
+  const hand = async ([x, y]) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.waitForTimeout(70);
+    await page.mouse.up();
+  };
+  const middle = async (locator) => {
+    const b = await locator.boundingBox();
+    return [b.x + b.width / 2, b.y + b.height / 2];
+  };
+  const texts = () => page.evaluate(() => (window.__app.activeDoc.session.state.pages[0].objects || []).map((o) => o.text));
+  await page.click('.ribbon-tab[data-rtab="edit"]');
+  await blocks.first().waitFor();
+  const [first, second] = [await middle(blocks.nth(0)), await middle(blocks.nth(1))];
+  await hand(first);
+  await open.waitFor();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' (1)');
+  // From one text straight to the next, and back to the one that was changed.
+  await hand(second);
+  await page.waitForFunction(() => /./.test(document.querySelector('.text-editor')?.textContent || '') && !document.querySelector('.text-editor').textContent.endsWith(' (1)'));
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' (2)');
+  await hand(first);
+  await page.waitForFunction(() => document.querySelector('.text-editor')?.textContent.endsWith(' (1)'), null, { timeout: 3000 });
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' (3)');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.text-editor'));
+  await page.evaluate(() => window.__app.activeDoc.session.settled());
+  const now = await texts();
+  assert.equal(now.length, 2, now.join(' | '));
+  assert.match(now[0], / \(1\) \(3\)$/);
+  assert.match(now[1], / \(2\)$/);
+  // Only looking at it changes nothing.
+  const steps = () => page.evaluate(() => window.__app.activeDoc.session.undoStack.length);
+  const had = await steps();
+  await hand(first);
+  await open.waitFor();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.text-editor'));
+  assert.equal(await steps(), had);
+  assert.deepEqual(await texts(), now);
+  await page.click('.ribbon-tab[data-rtab="home"]');
   assert.deepEqual(appErrors(ctx.logs), []);
 });
 

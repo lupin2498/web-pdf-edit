@@ -349,10 +349,12 @@ export class App {
   }
 
   activate(tab) {
-    if (this.active && this.active.kind === 'doc' && this.active !== tab) this.active.view.overlay.commitEditing();
+    const other = this.active !== tab;
+    if (this.active && this.active.kind === 'doc' && other) this.active.view.overlay.commitEditing();
     this.active = tab;
     for (const tb of this.tabs) tb.el.classList.toggle('hidden', tb !== tab);
     if (tab.kind === 'home') this.refreshRecent();
+    if (other && tab.ready) this.matchEditMode(tab.view);
     this.renderTabs();
     this.renderRibbon();
     if (tab.kind === 'doc') requestAnimationFrame(() => tab.view.viewer.updateVisible());
@@ -482,6 +484,17 @@ export class App {
     this.ribbonTabsEl.appendChild(this.downloadBtn);
   }
 
+  /**
+   * The Edit tab of the ribbon stands for Edit mode, also for a document that
+   * is opened or brought to the front while it is shown: with the tab lit and
+   * the mode off, pressing a text did nothing.
+   */
+  matchEditMode(doc) {
+    const { tool } = doc.tools;
+    if (this.ribbonTab === 'edit' && tool === 'select' && !doc.isReadOnly()) doc.setTool('edit');
+    else if (this.ribbonTab !== 'edit' && tool === 'edit') doc.setTool('select');
+  }
+
   selectRibbonTab(id) {
     this.ribbonTab = id;
     for (const b of this.ribbonTabsEl.querySelectorAll('.ribbon-tab')) b.classList.toggle('active', b.dataset.rtab === id);
@@ -489,8 +502,7 @@ export class App {
     if (doc) {
       if (id === 'page') doc.setMode('organize');
       else if (doc.mode === 'organize') doc.setMode('view');
-      if (id === 'edit' && doc.tools.tool === 'select' && !doc.isReadOnly()) doc.setTool('edit');
-      else if (id !== 'edit' && doc.tools.tool === 'edit') doc.setTool('select');
+      this.matchEditMode(doc);
       if (id === 'form' && doc.tools.tool !== 'select') doc.setTool('select');
     }
     this.renderRibbon();
@@ -894,7 +906,9 @@ export class App {
       throw e;
     }
     if (!this.tabs.includes(tab)) return null;
+    tab.ready = true;
     if (this.ribbonTab === 'page') view.setMode('organize');
+    this.matchEditMode(view);
     this.renderTabs();
     return view;
   }

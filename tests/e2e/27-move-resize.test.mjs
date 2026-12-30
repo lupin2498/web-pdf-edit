@@ -232,3 +232,40 @@ test('a right click on an object that is selected opens the menu of the object, 
   assert.equal(await page.evaluate(() => window.__app.activeDoc.session.state.pages.length), pages);
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+test('in Edit mode a picture of the page is moved in one go, follows the mouse, and a quick click leaves it where it is', async () => {
+  const { page } = ctx;
+  await openDoc(page, path.join(FIXTURES, 'images.pdf'));
+  await page.click('.ribbon-tab[data-rtab="edit"]');
+  const picture = page.locator(`${ACTIVE} .edit-image`).first();
+  await picture.waitFor();
+  const moves = () => page.evaluate(() => (window.__app.activeDoc.session.state.pages[0].imageEdits || []).map((e) => e.matrix.slice(4).map(Math.round)));
+  const was = await picture.boundingBox();
+  const at = [was.x + was.width / 2, was.y + was.height / 2];
+  // A quick click selects it, and the mouse goes on without it.
+  await page.mouse.click(at[0], at[1]);
+  await page.waitForSelector(`${ACTIVE} .edit-image.selected`, { timeout: 5000 });
+  await page.mouse.move(at[0] + 90, at[1] + 60, { steps: 6 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await moves(), []);
+  near((await picture.boundingBox()).x, was.x, 1.5, 'where it was');
+  // Not selected any more: pressed and dragged in one go. It is seen to move.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(was.x + was.width + 60, was.y + was.height + 40);
+  await page.waitForSelector(`${ACTIVE} .edit-image.selected`, { state: 'detached', timeout: 5000 });
+  await page.mouse.move(at[0], at[1]);
+  await page.mouse.down();
+  await page.waitForTimeout(120);
+  await page.mouse.move(at[0] + 80, at[1] + 50, { steps: 8 });
+  await page.waitForTimeout(60);
+  const during = await picture.boundingBox();
+  near(during.x - was.x, 80, 2, 'it follows the mouse to the right');
+  near(during.y - was.y, 50, 2, 'and down');
+  await page.mouse.up();
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].imageEdits?.length === 1, null, { timeout: 5000 });
+  const s = await scale(page);
+  const [[dx, dy]] = await moves();
+  near(dx, 80 / s, 2, 'moved to the right on the page');
+  near(dy, -50 / s, 2, 'moved down on the page');
+  assert.deepEqual(appErrors(ctx.logs), []);
+});

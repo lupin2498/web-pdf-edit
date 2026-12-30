@@ -183,6 +183,7 @@ export class Overlay {
       case 'text':
       case 'freetext': {
         el.classList.add('text-obj');
+        if (obj.fromScan) el.classList.add('from-scan');
         const f = frameForRect(obj.rect, obj.rot || 0);
         const box = inner(f.width, f.height, obj.rot);
         if (obj.type === 'freetext') {
@@ -640,7 +641,12 @@ export class Overlay {
       }
       if (obj) this.temp.delete(obj.id);
       if (annot) this.temp.delete(`annot:${annot.id}`);
-      if (!moved) return;
+      if (!moved) {
+        // In Edit mode a press opens a text, also the one that is still
+        // selected because it was typed a moment ago.
+        if (mode === 'move' && obj && (obj.type === 'text' || obj.type === 'freetext') && ev.type === 'pointerup' && this.docView.tools.tool === 'edit') this.startEditing(pv, obj, e);
+        return;
+      }
       if (obj && patch) {
         if ((obj.type === 'text' || obj.type === 'freetext') && patch.rect) this.docView.commitTextResize(obj, patch);
         else this.session.updateObject(obj.id, patch, mode === 'move' ? 'moveObject' : 'resizeObject');
