@@ -120,6 +120,8 @@ test('the page comes from the network, and from the kept copy when the network o
   let res = await env.request('/app/?lang=en', { mode: 'navigate' });
   assert.match(await res.text(), /new settings/, 'online: the page of the server');
   assert.deepEqual(env.fetched, ['/app/?lang=en'], 'asked for as the browser asked');
+  // (a copy in the browser's own cache may be of the build before this one)
+  assert.deepEqual({ ...env.options }, { cache: 'no-cache', credentials: 'same-origin', redirect: 'manual' });
   // ... and that answer is what is kept from now on.
   env.online = false;
   res = await env.request('/app/?open=handoff', { mode: 'navigate' });

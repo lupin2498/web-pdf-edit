@@ -136,6 +136,12 @@ export function registerServiceWorker() {
     Promise.resolve()
       .then(() => container.getRegistrations())
       .then((list) => Promise.all(list.filter((r) => new URL(r.scope).pathname === scope).map((r) => r.unregister())))
+      // The worker the server hands out instead (server/app.mjs) would delete
+      // what was kept, but a registration that is taken out never starts it.
+      // (While this page is open the old worker may keep a file again: the
+      // next visit deletes that too.)
+      .then(() => caches.keys())
+      .then((names) => Promise.all(names.filter((name) => name.startsWith('pdfedit-')).map((name) => caches.delete(name))))
       .catch(() => {});
     return;
   }

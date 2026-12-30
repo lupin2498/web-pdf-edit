@@ -9,7 +9,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { launchApp, startServer, closeBrowser, ensureFixtures, devices, FIXTURES, ROOT, ACTIVE, waitDownload, waitToast, quota, account, forgetCache, appErrors } from './launch.mjs';
+import { launchApp, startServer, closeBrowser, ensureFixtures, devices, FIXTURES, ROOT, ACTIVE, waitDownload, waitToast, quota, account, waitUntil, forgetCache, appErrors } from './launch.mjs';
 
 const WITH_WORKER = { serviceWorkers: 'allow' };
 const BUILD = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'build.json'), 'utf8'));
@@ -224,7 +224,7 @@ test('a file the editor loads later is kept at its first use and is there withou
     const load = (p) => page.evaluate((u) => fetch(u).then((r) => r.arrayBuffer().then((b) => `${r.status} ${b.byteLength}`), () => 'failed'), p);
     assert.equal((await kept(page))[`pdfedit-assets-${BUILD.sw.build}`], undefined);
     assert.equal(await load(font), `200 ${size}`);
-    await page.waitForFunction((name) => caches.open(name).then((c) => c.keys()).then((k) => k.length === 1), `pdfedit-assets-${BUILD.sw.build}`);
+    await waitUntil(page, (name) => caches.open(name).then((c) => c.keys()).then((k) => k.length === 1), `pdfedit-assets-${BUILD.sw.build}`);
     assert.deepEqual((await kept(page))[`pdfedit-assets-${BUILD.sw.build}`], [font]);
 
     await server.pause();
@@ -415,12 +415,19 @@ test('OFFLINE_APP=0 takes the worker and its copies out of a browser that has th
     // The operator switched it off and restarted the server.
     second = await startServer({ OFFLINE_APP: '0' }, { port });
     await reload(page);
-    await page.waitForFunction(() => navigator.serviceWorker.getRegistrations().then((list) => list.length === 0), null, { timeout: 15000 });
-    await page.waitForFunction(() => caches.keys().then((names) => names.filter((n) => n.startsWith('pdfedit-')).length === 0), null, { timeout: 15000 });
-    // The editor goes on from the network alone.
+    await waitUntil(page, () => navigator.serviceWorker.getRegistrations().then((list) => list.length === 0));
+    // What was kept is deleted. (The old worker looks after this page until it is closed and may open its store again.)
+    await waitUntil(page, async () => {
+      for (const name of (await caches.keys()).filter((n) => n.startsWith('pdfedit-shell-'))) {
+        if ((await (await caches.open(name)).keys()).length) return false;
+      }
+      return true;
+    });
+    // The editor goes on from the network alone, and nothing is left behind.
     await reload(page);
     assert.equal(await page.evaluate(() => navigator.serviceWorker.controller === null), true);
     assert.equal(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((list) => list.length)), 0);
+    await waitUntil(page, () => caches.keys().then((names) => names.length === 0));
     assert.deepEqual(appErrors(ctx.logs), []);
   } finally {
     await ctx.close();

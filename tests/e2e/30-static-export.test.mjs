@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { launchApp, closeBrowser, ensureFixtures, devices, FIXTURES, ROOT, ACTIVE, waitDownload, waitNewDownload, downloadCount, forgetCache, appErrors } from './launch.mjs';
+import { launchApp, closeBrowser, ensureFixtures, devices, FIXTURES, ROOT, ACTIVE, waitDownload, waitNewDownload, downloadCount, waitUntil, forgetCache, appErrors } from './launch.mjs';
 import { startStaticHost } from './static-host.mjs';
 import { vi } from '../../src/web/locales.js';
 
@@ -243,6 +243,62 @@ test('installed: the text of a scanned page is changed, and once the recogniser 
     );
   } finally {
     await ctx.close();
+  }
+});
+
+/** Turns a copy of the exported site into the next build of it: other names, nothing left of the old bundle. */
+function nextBuild(dir) {
+  const read = (...p) => fs.readFileSync(path.join(dir, ...p), 'utf8');
+  const [, old] = /assets\/(app-[A-Z0-9]{8}\.js)/.exec(read('app', 'index.html'));
+  const next = 'app-NEXTAAAA.js';
+  fs.renameSync(path.join(dir, 'assets', old), path.join(dir, 'assets', next));
+  for (const p of [['app', 'index.html'], ['app', 'sw.js']]) fs.writeFileSync(path.join(dir, ...p), read(...p).replaceAll(old, next));
+  const worker = read('app', 'sw.js');
+  const names = [...new Set(worker.match(/"[0-9a-f]{12}"/g))];
+  assert.equal(names.length, 1, 'the name of the build');
+  fs.writeFileSync(path.join(dir, 'app', 'sw.js'), worker.replaceAll(names[0], '"aaaaaaaaaaaa"'));
+  return { old, next };
+}
+
+test('an update reaches the installed app at its next start, and the files of two builds are never mixed', async () => {
+  const dir = path.join(work, 'updated');
+  fs.cpSync(site, dir, { recursive: true });
+  const own = await startStaticHost(dir, BASE);
+  const ctx = await launchApp({ server: own, context: WITH_WORKER });
+  const state = async (page) => {
+    await editorReady(page);
+    return page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+      return { bundle: document.querySelector('script[type=module]').src.split('/').pop(), builds: (await caches.keys()).filter((n) => n.startsWith('pdfedit-shell-')).map((n) => n.slice(14)).sort() };
+    });
+  };
+  const start = async () => {
+    const page = await ctx.context.newPage();
+    await page.goto(`${own.url}/app/`, { waitUntil: 'load' });
+    return page;
+  };
+  try {
+    const first = await state(ctx.page);
+    const [build] = first.builds;
+    const names = nextBuild(dir);
+    assert.equal(first.bundle, names.old);
+    // (the last window closes, the update takes over when the app starts again)
+    let page = await start();
+    await ctx.page.close();
+    // The host allows ten minutes for the old page; the app does not wait for that.
+    assert.equal((await state(page)).bundle, names.next, 'the first start after the update');
+    await waitUntil(page, () => navigator.serviceWorker.getRegistration().then((r) => !!r.waiting));
+    assert.deepEqual((await state(page)).builds, ['aaaaaaaaaaaa', build].sort(), 'the new files wait next to the old ones');
+    await page.close();
+    page = await start();
+    await waitUntil(page, () => caches.keys().then((names) => names.filter((n) => n.startsWith('pdfedit-shell-')).length === 1));
+    assert.deepEqual(await state(page), { bundle: names.next, builds: ['aaaaaaaaaaaa'] });
+    await openFile(page, ten());
+    assert.deepEqual(own.requests.filter((r) => r.status >= 400).map((r) => r.path), []);
+  } finally {
+    await ctx.close();
+    await own.close();
   }
 });
 

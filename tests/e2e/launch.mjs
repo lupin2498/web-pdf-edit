@@ -132,8 +132,12 @@ export async function launchApp({ files = [], env = {}, server = null, pagePath 
     });
   };
   ctx.on('page', attach);
-  // Test documents are served straight from the repository.
-  await ctx.route('**/__fixtures/**', (route) => {
+  // Test documents are served straight from the repository. (Not on a host
+  // that only serves files, tests/e2e/static-host.mjs: its tests pick files by
+  // hand, and Playwright turns the browser's own cache off where there is a
+  // route. What an update of the site does to that cache is tested there.)
+  const fileHost = srv.app.billing === null;
+  if (!fileHost) await ctx.route('**/__fixtures/**', (route) => {
     const rel = decodeURIComponent(new URL(route.request().url()).pathname.replace(/^\/__fixtures\//, ''));
     const file = path.resolve(ROOT, rel);
     if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: 'not found' });
@@ -276,9 +280,25 @@ export async function waitNewDownload(ctx, name, before, timeout = 30000) {
 
 /** Pages shown in the header (free + purchased). */
 /**
+ * Waits until `fn`, run in the page, gives something true; `fn` may give a
+ * promise. (Playwright's waitForFunction takes the promise itself for true
+ * and does not wait at all.)
+ */
+export async function waitUntil(page, fn, arg = undefined, timeout = 15000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const value = await page.evaluate(fn, arg);
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`Still not true after ${timeout} ms: ${fn}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+/**
  * Empties the browser's own cache. The installed app must start from what its
  * service worker keeps: GitHub Pages lets a browser use its copies for ten
- * minutes only, and a test that runs in seconds would never notice.
+ * minutes only, and a test that runs in seconds would never notice. (In a
+ * context with a route Playwright has that cache off anyway.)
  */
 export async function forgetCache(ctx) {
   const cdp = await ctx.context.newCDPSession(ctx.page);

@@ -63,9 +63,10 @@ export function runWorker(code, { site = {}, caches: existing = null } = {}) {
       return stores.delete(name);
     },
   };
-  env.fetch = async (req) => {
+  env.fetch = async (req, options = {}) => {
     const url = new URL(urlOf(req));
     env.fetched.push(url.pathname + url.search);
+    env.options = options;
     if (!env.online) throw new TypeError('Failed to fetch');
     if (env.hang) await new Promise(() => {});
     if (env.down) return new Response('Bad gateway', { status: 502 });

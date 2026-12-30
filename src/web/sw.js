@@ -87,7 +87,12 @@ async function keepPage(response) {
 }
 
 function editorPage(event) {
-  const answer = fetch(event.request).then(
+  // The server is asked every time. A host may let browsers use the page
+  // without asking for a while (GitHub Pages: ten minutes); after an update
+  // that copy is the page of the old build, and its files are gone. (By its
+  // address: Chromium takes no options for the request of a navigation. A
+  // redirect is the browser's to follow, as before.)
+  const answer = fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'manual' }).then(
     async (response) => {
       // The server (or the proxy in front of it) is down: the kept editor is better than its error page.
       if (response.status >= 500) return (await keptPage()) || response;
