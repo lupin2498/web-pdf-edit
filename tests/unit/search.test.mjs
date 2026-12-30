@@ -2,7 +2,14 @@
 // (the same rectangles are used by "search and redact").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findInPage } from '../../src/renderer/js/doc/search.js';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { PDFDocument } from '@cantoo/pdf-lib';
+import { buildPdf } from '../../src/core/builder.js';
+import { analyzePageContent } from '../../src/core/content-editor.js';
+import { allTextRuns } from '../../src/core/interpreter.js';
+import { exactRects, findInObject, findInPage, redactionRects } from '../../src/renderer/js/doc/search.js';
+import { hasPoppler, pdfText } from './helpers.mjs';
+import { assetStore, nodeFontRegistry } from './node-env.mjs';
 
 // One text item per string, 10 units per character, starting at x = 100.
 const page = (...strs) => ({
@@ -45,4 +52,58 @@ test('a match running over two text items gets a rectangle on each', () => {
   assert.equal(m.rects.length, 2);
   assert.deepEqual(xs(m.rects[0]), [100, 140]);
   assert.deepEqual(xs(m.rects[1]), [140, 160]);
+});
+
+const textBox = (text, extra = {}) => ({ id: 't', type: 'text', rect: [50, 300, 560, 320], rot: 0, text, size: 11, font: { family: 'Liberation Serif' }, color: [0, 0, 0], align: 'left', wrap: true, ...extra });
+const build = (bytes, extra) => buildPdf({ registry: nodeFontRegistry(), assets: assetStore(), sources: { a: { bytes } }, baseId: 'a', pages: [{ uid: 'p', src: { doc: 'a', index: 0 }, rotate: 0, objects: [], removals: [], imageEdits: [], annotEdits: {}, ...extra }] });
+async function onPaper(...objects) {
+  const doc = await PDFDocument.create();
+  doc.addPage([600, 400]);
+  return (await build(await doc.save(), { objects })).bytes;
+}
+async function search(bytes, query) {
+  const pdf = await pdfjs.getDocument({ data: bytes.slice(), verbosity: 0 }).promise;
+  const lib = await PDFDocument.load(bytes);
+  const glyphs = allTextRuns(analyzePageContent(lib, lib.getPage(0))).flatMap(({ run }) => run.glyphs);
+  return { matches: findInPage(await (await pdf.getPage(1)).getTextContent(), query), glyphs };
+}
+
+test('a word in a long line is marked where it stands, so that redacting it takes all of it and nothing else', { skip: !hasPoppler() && 'poppler not installed' }, async () => {
+  const line = 'Kính gửi: ông Nguyễn Văn Kín, WIMMWAM lilit, trưởng phòng office affine tại Công ty Mai Linh, số 0912 345 678.';
+  // Upright, turned, and with the text drawn twice to make it bold.
+  for (const objects of [[textBox(line)], [textBox(line, { rect: [300, 20, 320, 390], rot: 90, size: 7 })], [textBox(line), textBox(line, { rect: [50.3, 300, 560.3, 320] })]]) {
+    const bytes = await onPaper(...objects);
+    const before = pdfText(bytes).normalize('NFC').split(/\s+/).filter(Boolean);
+    for (const query of ['Nguyễn Văn Kín', 'lilit', 'office', 'Linh', '345', 'Kính gửi', '678']) {
+      const { matches, glyphs } = await search(bytes, query);
+      assert.equal(matches.length, objects.length, query);
+      const rects = matches.flatMap((m) => redactionRects(m, glyphs));
+      const { bytes: out } = await build(bytes, { removals: rects.map((region, i) => ({ id: `r${i}`, kind: 'redact', region })) });
+      const words = query.split(' ');
+      const expected = before.map((w) => (words.some((q) => w.replace(/[,.:]$/, '') === q) ? w.replace(/[^,.:]/g, '') : w)).filter(Boolean);
+      assert.deepEqual(pdfText(out).normalize('NFC').split(/\s+/).filter(Boolean).sort(), expected.sort(), query);
+    }
+  }
+});
+
+test('where letters and glyphs do not match, more is marked rather than less', async () => {
+  const { matches, glyphs } = await search(await onPaper(textBox('Kính gửi: ông Nguyễn Văn Kín, trưởng phòng')), 'Nguyễn Văn Kín');
+  const [exact] = exactRects(matches[0], glyphs);
+  const [wide] = redactionRects(matches[0], glyphs.slice(1));
+  assert.ok(wide[0] < exact[0] && wide[2] > exact[2]);
+  assert.ok(wide[2] - wide[0] < (exact[2] - exact[0]) * 1.7);
+  assert.deepEqual(exactRects(matches[0], glyphs.slice(1)), matches[0].rects);
+});
+
+test('text boxes of the editor are searched too', async () => {
+  const shaper = await nodeFontRegistry().getShaper('Liberation Serif', false, false, '');
+  const obj = textBox('Người nhận: Nguyễn Văn Kín, địa chỉ: số 5 phố Huế', { rect: [50, 200, 200, 320] });
+  const [m, ...more] = findInObject(obj, 'nguyễn văn kín, địa', {}, shaper);
+  assert.equal(more.length, 0);
+  assert.equal(m.match, 'Nguyễn Văn Kín, địa');
+  // It is broken into lines; the name goes on in the second one.
+  assert.equal(m.rects.length, 2);
+  const [first, second] = m.rects;
+  assert.ok(first[0] > 50 + shaper.measure('Người nhận: ') * 11 - 0.1 && first[2] <= 200.1, String(first));
+  assert.ok(Math.abs(second[0] - 50) < 0.1 && second[3] < first[3], String(second));
 });

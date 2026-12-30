@@ -16,6 +16,7 @@ import {
   imageMatrix,
 } from './graphics.js';
 import { frameForRect, localToUser } from './text-layout.js';
+import { rectContainsRect } from './matrix.js';
 import { N } from './pdf-objects.js';
 
 export const ANNOTATION_SUBTYPES = {
@@ -40,6 +41,55 @@ export const ANNOTATION_SUBTYPES = {
 
 export function isAnnotationObject(obj) {
   return Object.prototype.hasOwnProperty.call(ANNOTATION_SUBTYPES, obj.type);
+}
+
+// Drawings that are nothing but their line.
+const OUTLINES = new Set(['Square', 'Circle', 'Line', 'PolyLine', 'Polygon']);
+
+/**
+ * Whether an annotation goes with what is redacted where it lies. It is drawn
+ * over the page, over the black box as well, and what it holds is not part
+ * of the page: the address of a link, the text of a note, the value of a
+ * field. parts: its rectangles; areas: those redacted; rotation: how the page
+ * is shown (text runs along its lines). An area next to it, that of the line
+ * above, touches it by a hair.
+ */
+export function goesWithRedaction(subtype, parts, areas, rotation = 0) {
+  const across = rotation % 180 ? 0 : 1;
+  const overlap = (a, b, i) => {
+    const over = Math.min(a[i + 2], b[i + 2]) - Math.max(a[i], b[i]);
+    const part = over / Math.min(a[i + 2] - a[i], b[i + 2] - b[i]);
+    return part > 0.3 || (i !== across && over > 3);
+  };
+  return parts.some((p) => areas.some((a) => (OUTLINES.has(subtype) ? rectContainsRect(a, p, 1) : overlap(p, a, 0) && overlap(p, a, 1))));
+}
+
+// The rectangles an annotation of the file is about (a link or a highlight
+// may run over several lines), where the user moved it to.
+function partsOf(annot, edit) {
+  const [dx, dy] = [edit?.dx || 0, edit?.dy || 0];
+  const parts = [];
+  const quads = annot.quadPoints || [];
+  for (let i = 0; i + 7 < quads.length; i += 8) {
+    const xs = [0, 2, 4, 6].map((k) => quads[i + k]);
+    const ys = [1, 3, 5, 7].map((k) => quads[i + k]);
+    parts.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+  }
+  return (parts.length ? parts : [annot.rect]).map((r) => [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]);
+}
+
+/**
+ * The ids of the annotations of a page, as pdf.js lists them, that go with
+ * what is redacted there, and of the answers to them. edits: `annotEdits` of
+ * the page.
+ */
+export function annotationsUnder(annots, edits, areas, rotation) {
+  const ids = new Set(annots.filter((a) => a.rect && a.subtype !== 'Popup' && goesWithRedaction(a.subtype, partsOf(a, edits?.[a.id]), areas, rotation)).map((a) => a.id));
+  for (let before = -1; before < ids.size; ) {
+    before = ids.size;
+    for (const a of annots) if (ids.has(a.inReplyTo)) ids.add(a.id);
+  }
+  return [...ids];
 }
 
 export function pdfDate(d = new Date()) {

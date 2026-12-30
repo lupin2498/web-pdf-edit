@@ -440,7 +440,7 @@ export default {
   'protect.setPassword': 'Set password',
   'redact.applied': 'Redactions applied. The content will be removed permanently when you save.',
   'redact.apply': 'Apply redactions',
-  'redact.applyConfirm': 'Apply {n} redactions? Text and images underneath will be removed permanently when you save.',
+  'redact.applyConfirm': 'Apply {n} redactions? Text, images, notes, links and form fields underneath will be removed permanently when you save.',
   'redact.marked': 'Marked {n} places for redaction.',
   'redact.noneMarked': 'No redactions are marked.',
   'redact.overlayText': 'Overlay text',

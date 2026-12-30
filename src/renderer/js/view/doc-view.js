@@ -15,7 +15,8 @@ import { OutlinePanel, CommentsPanel, SearchPanel, AttachmentsPanel } from './pa
 import { viewRect } from './viewport.js';
 import { getShaper } from '../pdf/fonts.js';
 import { layoutTextBox, frameForRect, rectFromLocal } from '../../../core/text-layout.js';
-import { searchDocument } from '../doc/search.js';
+import { ANNOTATION_SUBTYPES, annotationsUnder, goesWithRedaction, isAnnotationObject } from '../../../core/annotations.js';
+import { exactRects, redactionRects, searchDocument } from '../doc/search.js';
 import { prepareImageFile, imageDataToBytes, jpegAsStored } from '../doc/image-tools.js';
 import { decodeImage } from '../doc/image-xobject.js';
 import { settings } from '../settings.js';
@@ -968,11 +969,23 @@ export class DocView {
     for (const pv of this.viewer.pageViews.values()) this.renderSearchHits(pv);
   }
 
+  // Puts matches where their letters really are: this takes the content of
+  // the page, so it is done for the pages that are looked at.
+  async placeMatches(entry, matches) {
+    const loose = matches.filter((m) => m.parts && !m.placed);
+    if (!loose.length) return false;
+    for (const m of loose) m.placed = true;
+    const glyphs = await this.session.getGlyphs(entry);
+    for (const m of loose) m.rects = exactRects(m, glyphs);
+    return true;
+  }
+
   renderSearchHits(pv) {
     clear(pv.searchLayer);
     const { results, active } = this.searchHits;
     if (!results.length || !pv.geometry) return;
     const vp = pv.getViewport();
+    this.placeMatches(pv.entry, results.filter((r) => r.pageUid === pv.entry.uid)).then((moved) => moved && this.searchHits.results === results && this.renderSearchHits(pv));
     results.forEach((r, i) => {
       if (r.pageUid !== pv.entry.uid) return;
       for (const rect of r.rects) {
@@ -985,34 +998,57 @@ export class DocView {
   async searchAndRedact(query, opts) {
     if (!query || !query.trim()) return;
     if (this.isReadOnly()) return this.warnReadOnly();
-    const results = await withBusy(t('search.searching'), () => searchDocument(this.session, query.trim(), opts));
+    const results = await withBusy(t('search.searching'), async () => {
+      const found = await searchDocument(this.session, query.trim(), opts);
+      for (const p of this.session.state.pages) {
+        const own = found.filter((r) => r.pageUid === p.uid);
+        const glyphs = own.some((r) => r.parts) ? await this.session.getGlyphs(p) : [];
+        for (const r of own) r.rects = redactionRects(r, glyphs);
+      }
+      return found;
+    });
     if (!results.length) return toast(t('search.none'));
     this.session.update('markRedactions', (s) => {
       for (const r of results) {
         const p = s.pages.find((x) => x.uid === r.pageUid);
-        for (const rect of r.rects) p.objects.push({ id: uid('o'), type: 'redact', rect: [rect[0] - 1, rect[1] - 1, rect[2] + 1, rect[3] + 1], fill: [0, 0, 0], created: new Date().toISOString() });
+        for (const rect of r.rects) p.objects.push({ id: uid('o'), type: 'redact', rect, fill: [0, 0, 0], created: new Date().toISOString() });
       }
     });
     toast(t('redact.marked', { n: results.length }), { type: 'success' });
   }
 
   async applyRedactions() {
-    const marks = [];
-    for (const p of this.session.state.pages) for (const o of p.objects || []) if (o.type === 'redact' && !o.applied) marks.push(o);
-    if (!marks.length) return toast(t('redact.noneMarked'));
-    const ok = await confirmDialog(t('redact.applyConfirm', { n: marks.length }), { danger: true, okLabel: t('redact.apply') });
+    const isMark = (o) => o.type === 'redact' && !o.applied;
+    const areasOf = (p) => (p.objects || []).filter(isMark).map((o) => o.rect);
+    const n = this.session.state.pages.reduce((sum, p) => sum + areasOf(p).length, 0);
+    if (!n) return toast(t('redact.noneMarked'));
+    const ok = await confirmDialog(t('redact.applyConfirm', { n }), { danger: true, okLabel: t('redact.apply') });
     if (!ok) return;
+    // Links, notes and fields of the file lie over the page.
+    const over = new Map();
+    for (const p of this.session.state.pages) {
+      const areas = areasOf(p);
+      if (!areas.length) continue;
+      const { rotation } = await this.session.pageGeometry(p);
+      over.set(p.uid, { rotation, ids: annotationsUnder(await this.session.getAllAnnotations(p), p.annotEdits, areas, rotation) });
+    }
     this.overlay.selection = null;
     this.session.update('applyRedactions', (s) => {
       for (const p of s.pages) {
+        const areas = areasOf(p);
+        if (!areas.length) continue;
+        const { rotation = 0, ids = [] } = over.get(p.uid) || {};
+        p.annotEdits = { ...p.annotEdits };
+        for (const id of ids) p.annotEdits[id] = { ...p.annotEdits[id], deleted: true };
         const keep = [];
-        for (const o of p.objects || []) {
-          if (o.type === 'redact' && !o.applied) {
+        for (const o of p.objects) {
+          if (isMark(o)) {
             p.removals = p.removals || [];
             p.removals.push({ id: uid('r'), region: o.rect, kind: 'redact' });
-            keep.push({ id: uid('o'), type: 'box', rect: o.rect, fill: o.fill || [0, 0, 0] });
+            // (redaction: what lies under it in the list is taken off as well)
+            keep.push({ id: uid('o'), type: 'box', rect: o.rect, fill: o.fill || [0, 0, 0], redaction: true });
             if (o.overlayText) keep.push({ id: uid('o'), type: 'text', rect: o.rect, rot: 0, text: o.overlayText, size: Math.max(6, Math.min(12, (o.rect[3] - o.rect[1]) * 0.6)), color: [1, 1, 1], font: { family: 'Liberation Sans' }, align: 'center', wrap: true });
-          } else keep.push(o);
+          } else if (!isAnnotationObject(o) || !goesWithRedaction(ANNOTATION_SUBTYPES[o.type], o.rects || [objectBounds(o)], areas, rotation)) keep.push(o);
         }
         p.objects = keep;
       }

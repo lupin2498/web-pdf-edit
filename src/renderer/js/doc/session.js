@@ -1,7 +1,9 @@
 // Document session: sources, editable page model, undo/redo, previews, save.
 import { openPdfjs, destroyPdf } from '../pdf/pdfjs.js';
 import { registry } from '../pdf/fonts.js';
-import { buildPdf, buildPagePreview, loadPdf } from '../../../core/builder.js';
+import { buildPdf, buildPagePreview, contentEditsOf, loadPdf } from '../../../core/builder.js';
+import { allTextRuns } from '../../../core/interpreter.js';
+import { rectContainsPoint } from '../../../core/matrix.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { checkPassword } from '../../../core/security.js';
 import { uid, basename } from '../ui/dom.js';
@@ -204,6 +206,22 @@ export class DocSession extends EventTarget {
     return this.analysis.get(key);
   }
 
+  /** Measures the text of a text box as it is drawn. */
+  shaperFor(obj) {
+    return registry.getShaper(obj.font?.family, obj.font?.bold, obj.font?.italic, obj.text || '');
+  }
+
+  /** The letters the page draws, where they stand (see interpreter.js), without those that were taken off it. */
+  async getGlyphs(entry) {
+    if (!entry.src) return [];
+    const { removeTextRegions, redactRegions } = contentEditsOf(entry);
+    const off = [...removeTextRegions, ...redactRegions];
+    // (content that cannot be read: the places are reckoned, see search.js)
+    return allTextRuns(await this.analyze(entry).catch(() => null))
+      .flatMap(({ run }) => (run.render === 3 || run.render === 7 ? run.glyphs.map((g) => ({ ...g, hidden: true })) : run.glyphs))
+      .filter((g) => !off.some((r) => rectContainsPoint(r, g.cx, g.cy)));
+  }
+
   // Page used for rendering (preview with content edits when needed).
   async getRenderPage(entry) {
     if (!entry.src) return null;
@@ -269,6 +287,13 @@ export class DocSession extends EventTarget {
       );
     }
     return this.annotationCache.get(key);
+  }
+
+  /** Those that are not shown as well (what a reader hides is in the file all the same). */
+  async getAllAnnotations(entry) {
+    if (!entry.src) return [];
+    const page = await this.getPdfPage(entry.src.doc, entry.src.index);
+    return page.getAnnotations({ intent: 'any' });
   }
 
   // Basic geometry of an entry: { view: [x0,y0,x1,y1], rotation, width, height } in points.

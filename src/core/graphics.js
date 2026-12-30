@@ -1,6 +1,7 @@
 // Helpers that produce PDF content operators for objects created in the
 // editor (text boxes, images, shapes) and for annotation appearances.
 import { formatNumber as fmt } from './content-stream.js';
+import { rectContainsPoint } from './matrix.js';
 import { layoutTextBox, frameForRect, localToUser } from './text-layout.js';
 import { N, getDict, shallowCloneDict } from './pdf-objects.js';
 import { PDFDict } from '@cantoo/pdf-lib';
@@ -176,7 +177,8 @@ export function arrowHeadPoints(from, tip, width, kind = 'OpenArrow') {
  * shaper: from FontRegistry.getShaper
  * embedFace(descriptor) -> Promise<PDFFont>
  */
-export async function textBlockOps(obj, shaper, embedFace, collector, { frame = null, padding = 0 } = {}) {
+/** Lines of a text box: { layout, frame, size }, see layoutTextBox(). */
+export function layoutTextObject(obj, shaper, { frame = null, padding = 0 } = {}) {
   const f = frame || frameForRect(obj.rect, obj.rot || 0);
   const size = Math.max(1, Number(obj.size) || 12);
   const layout = layoutTextBox({
@@ -191,6 +193,33 @@ export async function textBlockOps(obj, shaper, embedFace, collector, { frame = 
     descent: shaper.metrics.descent,
     padding,
   });
+  return { layout, frame: f, size };
+}
+
+// The pieces of a run that are left without the letters whose middle is in
+// one of the areas: [{ text, x }], x from the start of the run.
+function uncovered(text, measure, isCovered) {
+  const out = [];
+  let last = null;
+  const letter = /\P{M}\p{M}*|\p{M}+/gu;
+  let m;
+  while ((m = letter.exec(text))) {
+    const from = measure(text.slice(0, m.index));
+    const to = measure(text.slice(0, m.index + m[0].length));
+    if (isCovered((from + to) / 2)) last = null;
+    else if (last) last.text += m[0];
+    else out.push((last = { text: m[0], x: from }));
+  }
+  return out;
+}
+
+/**
+ * Content operators for a text box. hidden: areas (user space) of redactions
+ * that lie over it; their letters are left out.
+ */
+export async function textBlockOps(obj, shaper, embedFace, collector, { frame = null, padding = 0, hidden = [] } = {}) {
+  const { layout, frame: f, size } = layoutTextObject(obj, shaper, { frame, padding });
+  const middle = ((shaper.metrics.ascent + shaper.metrics.descent) / 2) * size;
   const ops = ['q'];
   const gs = collector.opacity(obj.opacity ?? 1);
   if (gs) ops.push(`/${gs} gs`);
@@ -207,18 +236,21 @@ export async function textBlockOps(obj, shaper, embedFace, collector, { frame = 
       const synthBold = run.face.synthBold || shaper.synthBold;
       const synthItalic = run.face.synthItalic || shaper.synthItalic;
       const skew = synthItalic ? 0.21 : 0;
-      const p = localToUser(f, x, line.baseline);
       const r = f.right;
       const up = [-f.down[0], -f.down[1]];
-      const tm = [r[0], r[1], up[0] + skew * r[0], up[1] + skew * r[1], p[0], p[1]];
       ops.push(`/${key} ${fmt(size)} Tf`);
       const thicker = (synthBold ? 0.035 : 0) + (obj.weight || 0);
       // (round corners: a sharp one would stick out of the letter)
       if (thicker) ops.push(`2 Tr ${obj.weight ? '1 j ' : ''}${fmt(size * thicker)} w`);
       else ops.push('0 Tr');
-      ops.push(`${matrixStr(tm)} Tm`);
-      ops.push(`${pdfFont.encodeText(run.text).toString()} Tj`);
-      x += run.face.metrics.measure(run.text) * size;
+      const measure = (s) => run.face.metrics.measure(s) * size;
+      const pieces = hidden.length ? uncovered(run.text, measure, (u) => hidden.some((h) => rectContainsPoint(h, ...localToUser(f, x + u, line.baseline - middle)))) : [{ text: run.text, x: 0 }];
+      for (const piece of pieces) {
+        const p = localToUser(f, x + piece.x, line.baseline);
+        ops.push(`${matrixStr([r[0], r[1], up[0] + skew * r[0], up[1] + skew * r[1], p[0], p[1]])} Tm`);
+        ops.push(`${pdfFont.encodeText(piece.text).toString()} Tj`);
+      }
+      x += measure(run.text);
     }
     if (obj.underline) decorations.push({ line, offset: -0.12 * size });
     if (obj.strike) decorations.push({ line, offset: 0.28 * size });

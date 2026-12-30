@@ -3,12 +3,16 @@
 // (or of all pages together) went on naming the picture or the form it was
 // drawn from: the whole original stayed in the file, for anyone who looks at
 // its objects.
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PDFDocument, PDFName, PDFString, StandardFonts } from '@cantoo/pdf-lib';
 import { buildPdf } from '../../src/core/builder.js';
+import { annotationsUnder, goesWithRedaction } from '../../src/core/annotations.js';
 import { pageContentBytes } from '../../src/core/pdf-objects.js';
-import { pdfText, hasPoppler } from './helpers.mjs';
+import { ROOT, pdfText, hasPoppler } from './helpers.mjs';
 import { leftIn, nodeFontRegistry, assetStore } from './node-env.mjs';
 
 const N = (s) => PDFName.of(s);
@@ -216,4 +220,104 @@ test('the structure of the document refers to the form as it is after the redact
   const piece = out.catalog.lookup(N('StructTreeRoot')).lookup(N('K')).lookup(N('K')).lookup(0).lookup(N('K'));
   const drawn = out.getPage(0).node.Resources().lookup(N('XObject')).values();
   assert.deepEqual([piece.get(N('Stm'))], drawn);
+});
+
+// The black box a redaction leaves (applyRedactions() in doc-view.js).
+const blackBox = (rect) => ({ id: `o${++uid}`, type: 'box', rect, fill: [0, 0, 0], redaction: true });
+const typed = (text, rect, extra = {}) => ({ id: `o${++uid}`, type: 'text', rect, rot: 0, text, size: 14, font: { family: 'Liberation Serif' }, color: [0, 0, 0], align: 'left', wrap: true, ...extra });
+
+test('letters the user typed are not in the file where a redaction covers them', { skip: !hasPoppler() && 'poppler not installed' }, async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([400, 400]);
+  const { measure } = await nodeFontRegistry().getShaper('Liberation Serif', false, false, '');
+  const at = (s) => 50 + measure(s) * 14;
+  const line = 'Người nhận: Nguyễn Văn Kín, điện thoại 0912';
+  // From the first letter of the name to its last.
+  const name = [at('Người nhận: ') - 1, 290, at('Người nhận: Nguyễn Văn Kín') + 1, 325];
+  const objects = [typed(line, [50, 300, 390, 320]), blackBox(name), typed('ĐÃ XÓA', name, { color: [1, 1, 1], size: 10 })];
+  const lines = async (list) => pdfText((await build(doc, [entry(0, { objects: list })])).bytes).split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).sort();
+  assert.deepEqual((await lines(objects)).join(' ').split(' ').sort(), 'Người nhận: , điện thoại 0912 ĐÃ XÓA'.split(' ').sort());
+  // Turned text, and a box that is just a box.
+  const upright = { ...objects[0], rect: [300, 50, 320, 390], rot: 90 };
+  assert.deepEqual(await lines([upright, blackBox([290, at('Người nhận: ') - 1, 330, 390])]), ['Người nhận:']);
+  assert.deepEqual(await lines([objects[0], { ...objects[1], redaction: undefined }]), [line]);
+});
+
+test('nor are the parts of a picture the user put there', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([400, 400]);
+  const image = new Uint8Array(fs.readFileSync(path.join(ROOT, 'tests/fixtures/sample.png')));
+  const objects = (rect) => [{ id: 'i', type: 'image', rect: [100, 100, 200, 200], rot: 0, asset: 'pic' }, blackBox(rect)];
+  const asked = [];
+  const run = (rect, replacer) =>
+    doc.save().then((bytes) => buildPdf({ registry: nodeFontRegistry(), assets: assetStore({ pic: { bytes: image, mime: 'image/png' } }), sources: { a: { bytes } }, baseId: 'a', pages: [entry(0, { objects: objects(rect) })], imageReplacer: replacer }));
+  const pictures = async ({ bytes }) => {
+    const out = await PDFDocument.load(bytes);
+    return out.context.enumerateIndirectObjects().filter(([, o]) => o.dict && String(o.dict.get(N('Subtype'))) === '/Image').length;
+  };
+  const replace = async (d, img, change) => {
+    asked.push({ matrix: img.ctm.map((v) => v + 0), ...change });
+    return picture(d.context, 'BLACKED');
+  };
+  const part = await run([150, 150, 250, 250], replace);
+  assert.deepEqual(asked, [{ matrix: [100, 0, 0, 100, 100, 100], redact: [[150, 150, 250, 250]], scan: [] }]);
+  // The picture as it was is not there, only the one made from it.
+  assert.deepEqual([await leftIn(part.bytes, ['BLACKED']), await pictures(part)], [['BLACKED'], 1]);
+  assert.equal(await pictures(await run([90, 90, 210, 210], replace)), 0);
+  assert.ok((await pictures(await run([210, 90, 230, 210], replace))) >= 1);
+  assert.equal(asked.length, 1);
+  await assert.rejects(run([150, 150, 250, 250], async () => Promise.reject(new Error('damaged'))), { code: 'redactImage', params: { page: 1 } });
+});
+
+test('which annotations go with what is redacted under them', () => {
+  const line = [100, 500, 300, 514];
+  const goes = (subtype, parts, areas = [line], rotation = 0) => goesWithRedaction(subtype, parts, areas, rotation);
+  // A link of which the last letters are covered; those of the lines above and below.
+  assert.equal(goes('Link', [[290, 500, 390, 513]]), true);
+  assert.equal(goes('Link', [[100, 512, 300, 526]]), false);
+  assert.equal(goes('Link', [[100, 488, 300, 502]]), false);
+  assert.equal(goes('Link', [[302, 500, 390, 513]]), false);
+  // One that runs over two lines, the second of them covered.
+  assert.equal(goes('Highlight', [[350, 520, 400, 534], [90, 500, 130, 514]]), true);
+  assert.equal(goes('Text', [[200, 495, 218, 513]]), true);
+  assert.equal(goes('Widget', [[90, 495, 310, 520]]), true);
+  // The frame around a paragraph stays, unless it is covered itself.
+  assert.equal(goes('Square', [[50, 400, 350, 600]]), false);
+  assert.equal(goes('Square', [[120, 502, 180, 512]]), true);
+  // On a page that is shown turned the lines run upwards.
+  assert.equal(goes('Link', [[500, 290, 513, 390]], [[500, 100, 514, 300]], 90), true);
+  assert.equal(goes('Link', [[512, 100, 526, 300]], [[500, 100, 514, 300]], 90), false);
+});
+
+test('a note that is deleted is not in the file, whatever refers to it; nor are the hidden ones and the answers', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([400, 400]);
+  const ctx = doc.context;
+  const text = (s) => PDFString.of(s);
+  const note = (rect, contents, more = {}) => ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: rect, Contents: text(contents), ...more }));
+  const secret = note([100, 100, 118, 118], 'SECRETNOTE', { F: 4 });
+  const popup = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Popup', Rect: [300, 300, 390, 390], Parent: secret, Contents: text('SECRETPOPUP') }));
+  // Answers are drawn nowhere, and stand anywhere.
+  const answer = note([0, 0, 0, 0], 'SECRETANSWER', { IRT: secret, F: 2 });
+  const further = note([0, 0, 0, 0], 'SECRETFURTHER', { IRT: answer, F: 2 });
+  const hidden = note([102, 102, 116, 116], 'SECRETHIDDEN', { F: 2 });
+  const other = note([200, 200, 218, 218], 'KEPTNOTE');
+  const field = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: text('name'), V: text('SECRETVALUE'), Rect: [90, 95, 190, 115] }));
+  page.node.set(N('Annots'), ctx.obj([secret, popup, answer, further, hidden, other, field]));
+  doc.catalog.set(N('AcroForm'), ctx.obj({ Fields: [field], CO: [field] }));
+  const element = ctx.register(ctx.obj({ Type: 'StructElem', S: 'Annot', Pg: page.ref, K: { Type: 'OBJR', Obj: secret }, Alt: text('SECRETALT') }));
+  doc.catalog.set(N('StructTreeRoot'), ctx.obj({ Type: 'StructTreeRoot', K: [element] }));
+
+  const file = await doc.save();
+  const seen = await (await (await pdfjs.getDocument({ data: file.slice(), verbosity: 0 }).promise).getPage(1)).getAnnotations({ intent: 'any' });
+  const ids = annotationsUnder(seen, {}, [[95, 95, 125, 125]], 0);
+  assert.equal(ids.length, 5);
+  const annotEdits = Object.fromEntries(ids.map((id) => [id, { deleted: true }]));
+  const { bytes } = await build(doc, [entry(0, { annotEdits })]);
+  const words = ['SECRETNOTE', 'SECRETPOPUP', 'SECRETANSWER', 'SECRETFURTHER', 'SECRETHIDDEN', 'SECRETVALUE', 'SECRETALT', 'KEPTNOTE'];
+  assert.deepEqual(await leftIn(await doc.save(), words), [...words].sort());
+  assert.deepEqual(await leftIn(bytes, words), ['KEPTNOTE']);
+  // A note the user moved lies where it was moved to.
+  const moved = seen.find((a) => a.contentsObj.str === 'KEPTNOTE').id;
+  assert.deepEqual(annotationsUnder(seen, { [moved]: { dx: 0, dy: 100 } }, [[195, 295, 225, 325]], 0), [moved]);
 });

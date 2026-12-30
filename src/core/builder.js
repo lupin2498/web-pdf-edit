@@ -28,7 +28,8 @@ import {
 import { N, get, getDict, getArray, resolve, textOf, nameOf, numberOf, refToString, shallowCloneDict } from './pdf-objects.js';
 import { applyContentEdits } from './content-editor.js';
 import { createAnnotation, addAnnotationToPage, isAnnotationObject, pdfText, pdfDate } from './annotations.js';
-import { privatePageResources, ResourceCollector, textBlockOps, imageOps, boxOps } from './graphics.js';
+import { privatePageResources, ResourceCollector, textBlockOps, imageMatrix, imageOps, boxOps } from './graphics.js';
+import { rectContainsRect, rectsIntersect, transformRect } from './matrix.js';
 import { DocFontEmbedder, DEFAULT_FAMILY } from './fonts.js';
 import { collectGarbage, copyPages, dropPages, dropReplaced, resourcesOf, xobjectsOf } from './pdf-gc.js';
 import { writeOutline, pruneOutline, readOutline } from './outline.js';
@@ -324,28 +325,22 @@ function moveAnnotation(context, dict, dx, dy) {
   }
 }
 
-function applyAnnotationEdits(doc, page, edits) {
+// gone: gets the tags of the annotations that were deleted.
+function applyAnnotationEdits(doc, page, edits, gone = new Set()) {
   if (!edits || !Object.keys(edits).length) return;
   const context = doc.context;
   const entries = annotationEntries(context, page);
+  const editOf = (e) => (e.srcId && edits[e.srcId]) || {};
   const removeRefs = new Set();
   for (const e of entries) {
-    if (!e.srcId || !edits[e.srcId]) continue;
-    const edit = edits[e.srcId];
-    if (edit.deleted) {
-      removeRefs.add(e.ref);
-      const popup = e.dict.get(N('Popup'));
-      if (popup) removeRefs.add(popup);
-      continue;
-    }
-    if (edit.dx || edit.dy) moveAnnotation(context, e.dict, edit.dx || 0, edit.dy || 0);
-    if (edit.contents !== undefined) {
-      e.dict.set(N('Contents'), pdfText(edit.contents));
-      e.dict.delete(N('RC'));
-      e.dict.set(N('M'), PDFString.of(pdfDate()));
-    }
+    if (!editOf(e).deleted) continue;
+    removeRefs.add(e.ref);
+    const popup = e.dict.get(N('Popup'));
+    if (popup) removeRefs.add(popup);
   }
   if (removeRefs.size) {
+    for (const e of entries) if (nameOf(get(context, e.dict, 'Subtype')) === 'Popup' && removeRefs.has(e.dict.get(N('Parent')))) removeRefs.add(e.ref);
+    for (const r of removeRefs) if (r instanceof PDFRef) gone.add(r.tag);
     const arr = privateAnnots(context, page);
     const keep = context.obj([]);
     for (let i = 0; i < arr.size(); i++) {
@@ -355,6 +350,16 @@ function applyAnnotationEdits(doc, page, edits) {
       if (!removed) keep.push(r);
     }
     page.node.set(N('Annots'), keep);
+  }
+  for (const e of entries) {
+    const edit = editOf(e);
+    if (edit.deleted) continue;
+    if (edit.dx || edit.dy) moveAnnotation(context, e.dict, edit.dx || 0, edit.dy || 0);
+    if (edit.contents !== undefined) {
+      e.dict.set(N('Contents'), pdfText(edit.contents));
+      e.dict.delete(N('RC'));
+      e.dict.set(N('M'), PDFString.of(pdfDate()));
+    }
   }
 }
 
@@ -454,6 +459,23 @@ async function applyFormValues(doc, pages, entriesBySource, formValues, registry
   }
 }
 
+// A picture the user put on the page, without what redactions cover of it:
+// its reference, null when nothing of it is left.
+async function pictureRef(ctx, obj, hidden, pageNumber) {
+  const ctm = imageMatrix(obj.rect, obj.rot || 0);
+  const bbox = transformRect(ctm, [0, 0, 1, 1]);
+  if (hidden.some((h) => rectContainsRect(h, bbox, 0.5))) return null;
+  const image = await ctx.embedImage(obj.asset);
+  const redact = hidden.filter((h) => rectsIntersect(h, bbox));
+  if (!redact.length) return image.ref;
+  const ref = await embeddedRef(image);
+  try {
+    return (await ctx.changeImage({ stream: ctx.doc.context.lookup(ref), ref, ctm, bbox }, { redact, scan: [] })) || ref;
+  } catch (err) {
+    throw refusal({ code: 'redactImage', detail: err && err.message ? err.message : String(err) }, pageNumber);
+  }
+}
+
 async function drawContentObjects(ctx, page, objects, pageCtx = null) {
   const list = objects.filter((o) => !isAnnotationObject(o) && !o.hidden);
   if (!list.length) return;
@@ -463,7 +485,9 @@ async function drawContentObjects(ctx, page, objects, pageCtx = null) {
   const collector = new ResourceCollector(context, resources);
   const over = [];
   const under = [];
-  for (const obj of list) {
+  for (const [i, obj] of list.entries()) {
+    // What was put on the page before a redaction lies under its black box.
+    const hidden = list.slice(i + 1).filter((o) => o.type === 'box' && o.redaction).map((o) => o.rect);
     if (MARK_TYPES.has(obj.type)) {
       if (!pageCtx) continue;
       const ops = await markOps(obj, pageCtx, {
@@ -479,11 +503,11 @@ async function drawContentObjects(ctx, page, objects, pageCtx = null) {
     if (obj.type === 'text') {
       const shaper = await ctx.registry.getShaper(obj.font?.family, obj.font?.bold, obj.font?.italic, obj.text || '');
       if (obj.fill) over.push(boxOps(obj.rect, { fill: obj.fill, opacity: obj.opacity ?? 1 }, collector));
-      const { ops } = await textBlockOps(obj, shaper, ctx.embedFace, collector);
+      const { ops } = await textBlockOps(obj, shaper, ctx.embedFace, collector, { hidden });
       over.push(ops);
     } else if (obj.type === 'image') {
-      const image = await ctx.embedImage(obj.asset);
-      over.push(imageOps(image.ref, obj.rect, obj.rot || 0, collector, obj.opacity ?? 1));
+      const ref = await pictureRef(ctx, obj, hidden, pageCtx && pageCtx.pageNumber);
+      if (ref) over.push(imageOps(ref, obj.rect, obj.rot || 0, collector, obj.opacity ?? 1));
     } else if (obj.type === 'box' || obj.type === 'whiteout') {
       over.push(boxOps(obj.rect, { fill: obj.fill || [1, 1, 1], stroke: obj.stroke || null, width: obj.width || 1, opacity: obj.opacity ?? 1 }, collector));
     }
@@ -504,7 +528,7 @@ async function drawContentObjects(ctx, page, objects, pageCtx = null) {
 }
 
 // What the removals of a page entry ask for, as applyContentEdits() takes it.
-function contentEditsOf(entry) {
+export function contentEditsOf(entry) {
   const removals = entry.removals || [];
   const scans = removals.filter((r) => r.kind === 'scan');
   return {
@@ -526,6 +550,10 @@ function contentProblem(stats) {
   const worst = failed.find((pi) => pi.redact.length) || failed[0];
   return { code: worst.redact.length ? 'redactImage' : 'scanImage', detail: worst.error || 'no image replacer' };
 }
+
+// What was redacted is still in the file, or the line that was changed still
+// reads as before: such a file is not handed over.
+const refusal = (problem, page) => Object.assign(new Error(`${problem.code}, page ${page}: ${problem.detail}`), { code: problem.code, params: { page } });
 
 // pdf-lib writes an embedded picture when the document is saved; pixels of
 // it can be changed before only when it is there.
@@ -666,6 +694,10 @@ export async function buildPdf(opts) {
     embedImage,
     author: opts.author || '',
     pageRefFor: (uid) => pageRefByUid.get(uid) || null,
+    changeImage: (image, change) => {
+      if (!opts.imageReplacer) throw new Error('no image replacer');
+      return opts.imageReplacer(base, image, change);
+    },
   };
 
   const entrySource = entries.map((e) => (e.src ? e.src.doc : null));
@@ -692,9 +724,7 @@ export async function buildPdf(opts) {
         if (edits.redactRegions.length) problem = { code: 'redactPage', detail };
         else warnings.push(`content-edit:${i + 1}:${detail}`);
       }
-      // What was redacted is still in the file, or the line that was changed
-      // still reads as before: such a file is not handed over.
-      if (problem) throw Object.assign(new Error(`${problem.code}, page ${i + 1}: ${problem.detail}`), { code: problem.code, params: { page: i + 1 } });
+      if (problem) throw refusal(problem, i + 1);
       // A small picture of the page as it was, and what other programs keep
       // about it for themselves (often a copy of its content).
       if (edits.redactRegions.length) for (const key of ['Thumb', 'PieceInfo', 'Metadata']) page.node.delete(N(key));
@@ -722,7 +752,7 @@ export async function buildPdf(opts) {
     }
     // 3. Existing annotation edits.
     try {
-      applyAnnotationEdits(base, page, e.annotEdits);
+      applyAnnotationEdits(base, page, e.annotEdits, gone);
     } catch (err) {
       warnings.push(`annot-edit:${i + 1}:${err && err.message ? err.message : err}`);
     }

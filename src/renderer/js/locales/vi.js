@@ -440,7 +440,7 @@ export default {
   'protect.setPassword': 'Đặt mật khẩu',
   'redact.applied': 'Đã áp dụng biên tập. Nội dung sẽ bị xóa vĩnh viễn khi lưu.',
   'redact.apply': 'Áp dụng biên tập',
-  'redact.applyConfirm': 'Áp dụng {n} vùng biên tập? Văn bản, hình ảnh bên dưới sẽ bị xóa vĩnh viễn khi lưu tệp.',
+  'redact.applyConfirm': 'Áp dụng {n} vùng biên tập? Văn bản, hình ảnh, ghi chú, liên kết và ô biểu mẫu bên dưới sẽ bị xóa vĩnh viễn khi lưu tệp.',
   'redact.marked': 'Đã đánh dấu {n} vị trí cần biên tập.',
   'redact.noneMarked': 'Chưa có vùng biên tập nào được đánh dấu.',
   'redact.overlayText': 'Chữ hiển thị trên vùng biên tập',
