@@ -323,6 +323,7 @@ Giới hạn của bản này:
 
 - Đổi tên repo hoặc chuyển sang tên miền riêng thì phải xuất lại với `--base` mới.
 - Mọi trang GitHub Pages của một tài khoản chung một địa chỉ gốc (`<tên tài khoản>.github.io`), nên trình duyệt để chúng dùng chung bộ nhớ (danh sách tệp gần đây, cài đặt của trình sửa). Đừng đặt cạnh nó một trang không do bạn kiểm soát. Nếu một trang khác của bạn có service worker tự xóa mọi bộ nhớ đệm, nó xóa luôn bản trình sửa giữ để chạy khi mất mạng; mở lại trình sửa lúc có mạng là có lại.
+- Muốn chạy hai bản trình sửa cạnh nhau (bản đang dùng và bản mới) thì đặt mỗi bản ở một repo, với `--base` và `--name` riêng: chúng cài được thành hai ứng dụng và không xóa bản giữ sẵn của nhau. Đừng đặt bản thứ hai vào thư mục con của bản thứ nhất: ứng dụng đã cài của bản thứ nhất nhận cả thư mục con là của nó.
 - Máy chủ tệp tĩnh không gửi được tiêu đề bảo mật: chính sách nội dung (CSP) được ghi ngay trong trang, còn việc chống nhúng trang vào khung của trang khác thì không có.
 
 ## Kiểm thử

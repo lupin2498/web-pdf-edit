@@ -66,11 +66,25 @@ self.addEventListener('install', (event) => {
   );
 });
 
+/**
+ * Whether a store holds files of this site. The sites of one GitHub account
+ * share a host, and with it their stores: another edition of the editor next
+ * to this one keeps its own. (An empty store says nothing: the other edition
+ * may be filling it just now.)
+ */
+async function holdsThisSite(name) {
+  const kept = await (await caches.open(name)).keys();
+  return kept.some((request) => {
+    const { pathname } = new URL(request.url);
+    return pathname === PAGE || FILES.some((dir) => pathname.startsWith(dir));
+  });
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       for (const name of await caches.keys()) {
-        if (name.startsWith(PREFIX) && name !== SHELL && name !== ASSETS) await caches.delete(name);
+        if (name.startsWith(PREFIX) && name !== SHELL && name !== ASSETS && (await holdsThisSite(name))) await caches.delete(name);
       }
       // The page that registered the worker is served by it from now on.
       await self.clients.claim();

@@ -220,6 +220,31 @@ test('a new build takes its own caches and deletes those of the old one, nothing
   assert.match(await res.text(), /app-BBBBBBBB/);
 });
 
+test('two editions side by side on one host (GitHub Pages) leave each other alone', async () => {
+  const below = (base, b) => ({ build: `${b.build}-${base.slice(1, -1)}`, appJs: base + b.appJs.slice(1), precache: b.precache.map((p) => base + p.slice(1)) });
+  const start = async (base, b, stores) => {
+    const x = below(base, b);
+    const site = { [`${base}app/`]: page(x.appJs), [`${base}assets/late-12345678.js`]: 'late', ...Object.fromEntries(x.precache.map((p) => [p, p])) };
+    const env = runWorker(await workerOf(x.build, x.precache, x.appJs), { site, caches: stores, at: `${base}app/sw.js` });
+    await env.lifecycle('install');
+    await env.lifecycle('activate');
+    await env.request(`${base}assets/late-12345678.js`);
+    return env;
+  };
+  const one = await start('/one/', A, null);
+  const stores = one.stores;
+  // The name of the second begins like the first, and it is there next to it.
+  await start('/one/two/', A, stores);
+  const both = ['pdfedit-assets-aaaa-one', 'pdfedit-assets-aaaa-one/two', 'pdfedit-shell-aaaa-one', 'pdfedit-shell-aaaa-one/two'];
+  assert.deepEqual([...stores.keys()].sort(), both);
+  one.online = false;
+  assert.match(await (await one.request('/one/app/', { mode: 'navigate' })).text(), /app-AAAAAAAA/, 'the first still starts without a connection');
+
+  // An update of the first replaces what the first kept, and that alone.
+  await start('/one/', B, stores);
+  assert.deepEqual([...stores.keys()].sort(), ['pdfedit-assets-aaaa-one/two', 'pdfedit-assets-bbbb-one', 'pdfedit-shell-aaaa-one/two', 'pdfedit-shell-bbbb-one']);
+});
+
 test('a new worker never takes over an editor that is open', () => {
   // skipWaiting would hand an open editor to a worker that has just deleted
   // the files it started with. (Comments may name it; the code may not.)

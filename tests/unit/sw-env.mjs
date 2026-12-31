@@ -42,12 +42,13 @@ class FakeCache {
  * Runs `code` as a service worker of ORIGIN.
  *
  *   site     path -> body (string) or { status, body }: what the server has
+ *   at       the address of the worker below ORIGIN
  *   state    { online, down }: no connection / the server answers 502
  *
  * Returns the caches, the list of fetched paths and functions that fire the
  * worker's events.
  */
-export function runWorker(code, { site = {}, caches: existing = null } = {}) {
+export function runWorker(code, { site = {}, caches: existing = null, at = '/app/sw.js' } = {}) {
   const env = { online: true, down: false, site, fetched: [], claimed: 0, unregistered: 0, skippedWaiting: 0, timers: [] };
   const stores = existing || new Map();
   env.stores = stores;
@@ -82,7 +83,7 @@ export function runWorker(code, { site = {}, caches: existing = null } = {}) {
     addEventListener: (type, fn) => {
       handlers[type] = fn;
     },
-    location: new URL(`${ORIGIN}/app/sw.js`),
+    location: new URL(at, ORIGIN),
     clients: {
       claim: async () => {
         env.claimed++;
