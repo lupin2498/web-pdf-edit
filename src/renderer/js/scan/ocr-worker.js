@@ -6,25 +6,40 @@
 //               { id, type: 'read', width, height, dpi, rgba, matrix, rot, texts }
 //                 the page as a picture, see readPage() in src/core/scan-read.js
 // Messages out: { id, ok: true, result } | { id, error, stage } | { id, progress: 0..1 }
+//               | { id, alive: true }   work goes on (whoever waits long for a sign takes the engine for stuck)
 /* global TesseractCore */
 import { readPage } from '../../../core/scan-read.js';
 
 let engine = null;
 let api = null;
 // The page being read, for the progress of its first reading: looking at
-// single places again takes a moment only.
+// single places again only gives signs of life.
 let current = null;
+let reading = null;
 
-async function load({ core, wasm, data }) {
+/** Fetches a file. Every part that arrives is a sign of life: a slow connection is no stuck engine. */
+async function fetchBytes(address, alive) {
+  const res = await fetch(address);
+  if (!res.ok) throw new Error(`${address}: ${res.status}`);
+  const parts = [];
+  const reader = res.body.getReader();
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    parts.push(part.value);
+    alive();
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
+async function load({ id, core, wasm, data }) {
   if (api) return;
+  const alive = () => self.postMessage({ id, alive: true });
   // The trained data first: without a connection this fails before the
   // bigger download starts.
-  const res = await fetch(data);
-  if (!res.ok) throw new Error(`${data}: ${res.status}`);
-  const trained = new Uint8Array(await res.arrayBuffer());
+  const trained = await fetchBytes(data, alive);
+  const wasmBinary = await fetchBytes(wasm, alive);
   importScripts(core);
   engine = await TesseractCore({
-    locateFile: () => wasm,
+    wasmBinary,
     // Layout analysis counts up to 30, reading from there to 100.
     TesseractProgress: (percent) => {
       if (current !== null) self.postMessage({ id: current, progress: Math.max(0, Math.min(1, percent / 100)) });
@@ -51,6 +66,7 @@ const recogniser = {
     if (api.SetImageFile(1, 0) === 1) throw new Error('The picture could not be read');
   },
   read(rect, mode) {
+    if (current === null) self.postMessage({ id: reading, alive: true });
     api.SetVariable('tessedit_pageseg_mode', String(mode));
     if (rect) api.SetRectangle(...rect);
     api.Recognize(null);
@@ -73,7 +89,7 @@ self.onmessage = async ({ data: m }) => {
       await load(m);
       self.postMessage({ id: m.id, ok: true });
     } else if (m.type === 'read') {
-      current = m.id;
+      current = reading = m.id;
       const result = readPage({ ...m, img: { width: m.width, height: m.height, data: new Uint8ClampedArray(m.rgba) }, engine: recogniser });
       current = null;
       self.postMessage({ id: m.id, ok: true, result });

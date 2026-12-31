@@ -14,7 +14,8 @@ const FILES = {
 // A worker that is not needed any more gives its memory back (100-200 MB).
 const IDLE_MS = 60000;
 // Without a sign of life for this long the engine is taken for stuck. The
-// slowest phones need about a minute for a page and report on the way.
+// slowest phones need about a minute for a page and report on the way; so
+// does a slow connection, with every part of a file.
 const SILENT_MS = 90000;
 
 // WebAssembly with SIMD is about twice as fast. Safari has it since 16.4.
@@ -50,6 +51,7 @@ class Recogniser {
       const w = this.waiting.get(m.id);
       if (!w) return;
       w.alive();
+      if (m.alive) return;
       if (m.progress !== undefined) {
         if (w.onProgress) w.onProgress(m.progress);
         return;
@@ -77,7 +79,7 @@ class Recogniser {
       let timer = null;
       const alive = () => {
         clearTimeout(timer);
-        timer = setTimeout(() => this.stop(Object.assign(new Error('The recogniser does not answer'), { code: 'ocrFailed' })), SILENT_MS);
+        timer = setTimeout(() => this.stop(Object.assign(new Error('The recogniser does not answer'), { code: message.type === 'load' ? 'ocrUnavailable' : 'ocrFailed' })), SILENT_MS);
       };
       const done = (fn) => (v) => {
         clearTimeout(timer);
