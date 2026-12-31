@@ -32,6 +32,7 @@ export class PageView {
     this.renderedKey = null;
     this.renderToken = 0;
     this.renderTask = null;
+    this.pdfPage = null; // the page of pdf.js that was drawn last
     this.textLayer = null;
     this.visible = false;
     this.el = h('div', { class: 'page', dataset: { uid: entry.uid } });
@@ -135,7 +136,13 @@ export class PageView {
   release() {
     this.cancel();
     this.renderToken++;
+    // (iOS keeps the memory of a canvas until it is made small)
+    for (const c of this.canvasWrap.querySelectorAll('canvas')) c.width = c.height = 0;
     clear(this.canvasWrap);
+    // pdf.js keeps the decoded pictures of a page for the next drawing: 15 MB
+    // for a scan of 200 dpi, for every page that was ever shown.
+    if (this.pdfPage) this.pdfPage.cleanup();
+    this.pdfPage = null;
     clear(this.textLayerDiv);
     clear(this.annotationLayerDiv);
     this.renderedKey = null;
@@ -163,6 +170,7 @@ export class PageView {
       return;
     }
     if (token !== this.renderToken || this.session.closed) return;
+    this.pdfPage = pdfPage;
     const vp = this.makeViewport(pdfPage);
     this.viewport = vp;
     this.applySize();

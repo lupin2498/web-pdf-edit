@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, account, openDoc, fileUrl, waitDownload, appErrors } from './launch.mjs';
+import { launchApp, startServer, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, account, openDoc, fileUrl, waitDownload, waitUntil, appErrors } from './launch.mjs';
 import { notPdf, unreadable, noPages, repairable, unwritable, slowPage, manyPages, scanLike } from '../fixtures/odd-pdfs.mjs';
 import { pdfText, hasPoppler } from '../unit/helpers.mjs';
 
@@ -350,6 +350,53 @@ test('closing a document gives its memory back', async () => {
   assert.ok(last.listeners - idle.listeners < perDoc.listeners * 0.5, `their event listeners too: ${report}`);
   assert.equal(await workersLeft(page), 0, 'no PDF worker is left running');
   await cdp.detach();
+});
+
+// pdf.js keeps the decoded pictures of a page for the next time it is drawn.
+// Without letting go of them a scan of 60 pages, looked through once, took
+// more than 1 GB, which a phone does not give to a tab.
+test('looking through a scan does not keep the pictures of every page in memory', async () => {
+  const { page } = ctx;
+  const count = 24;
+  const file = path.join(DIR, 'scan-24.pdf');
+  fs.writeFileSync(file, scanLike(count, 700));
+  await closeAll(page);
+  await page.evaluate(() => {
+    window.__let = 0;
+    window.__close ??= ImageBitmap.prototype.close;
+    ImageBitmap.prototype.close = function close() {
+      // (the thumbnails, bitmaps of the editor itself, are smaller)
+      if (this.width === 700) window.__let++;
+      return window.__close.call(this);
+    };
+  });
+  try {
+    await openDoc(page, file);
+    const drawn = await page.evaluate(async () => {
+      const { viewer } = window.__app.activeDoc;
+      const seen = new Set();
+      const v = viewer.container;
+      const until = Date.now() + 40000;
+      for (let i = 0; i < viewer.order.length; i++) {
+        v.scrollTop = viewer.positions[i].top;
+        while (!viewer.pageViewAt(i).renderedKey && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+        if (viewer.pageViewAt(i).renderedKey) seen.add(i);
+      }
+      await new Promise((r) => setTimeout(r, 500));
+      return { pages: seen.size, shown: v.querySelectorAll('canvas.page-canvas').length, let: window.__let };
+    });
+    assert.ok(drawn.pages === count, `every page was drawn: ${JSON.stringify(drawn)}`);
+    assert.ok(drawn.shown < count / 2, `only the pages near the window are kept drawn: ${JSON.stringify(drawn)}`);
+    assert.ok(drawn.let >= count - drawn.shown, `the pictures of the others are gone: ${JSON.stringify(drawn)}`);
+    // A page that was let go of is drawn again when it comes back.
+    await page.evaluate(() => (window.__app.activeDoc.viewer.container.scrollTop = 0));
+    await waitUntil(page, () => !!window.__app.activeDoc.viewer.pageViewAt(0).renderedKey);
+    assert.deepEqual(appErrors(ctx.logs), []);
+  } finally {
+    await page.evaluate(() => (ImageBitmap.prototype.close = window.__close));
+    await closeAll(page);
+    fs.rmSync(file, { force: true });
+  }
 });
 
 test('a document closed while it is still being opened goes quietly and takes no other tab with it', async () => {

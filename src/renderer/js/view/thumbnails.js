@@ -78,6 +78,8 @@ export class ThumbnailService {
       const vp = makeViewport(page, { viewBox: geom.view, scale: scale * dpr, rotation: geom.rotation });
       // Thumbnails have no form layer: draw fields with their current values.
       await page.render({ canvasContext: ctx, canvas, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE }).promise;
+      // (its decoded pictures are big, and there is a thumbnail for every page)
+      page.cleanup();
     }
     const bitmap = await canvasBitmap(canvas);
     if (this.cache.size > 400) {
