@@ -41,7 +41,7 @@ Theo yêu cầu của chủ dự án: trước đó chỉ sửa được PDF có
 
 ### Lỗi có từ trước, tìm thấy và sửa trong lúc làm
 
-Các lỗi này có trong bản đang chạy trên GitHub Pages cho tới khi `docs/` được xuất lại.
+Các lỗi này có trong bản chạy trên GitHub Pages trước ngày 31/12/2026; bản xuất lại ngày đó đã có mọi bản sửa.
 
 | # | Mức độ | Lỗi (người dùng thấy gì) | Test hồi quy | Commit |
 |---|---|---|---|---|
