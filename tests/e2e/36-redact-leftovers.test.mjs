@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
 import { buildPdf } from '../../src/core/builder.js';
-import { launchApp, closeBrowser, openDoc, appErrors, clearToasts, OUT } from './launch.mjs';
+import { launchApp, closeBrowser, openDoc, appErrors, clearToasts, waitUntil, OUT } from './launch.mjs';
 import { inkIn, scan, startEdit, linesShown, lines, openAt, atRest, pressBeside, download, pageEntry, added, text, picture, PX, compose } from './scan-pages.mjs';
 import { hasPoppler } from '../unit/helpers.mjs';
 import { assetStore, nodeFontRegistry } from '../unit/node-env.mjs';
@@ -56,6 +56,8 @@ async function apply(page) {
   await page.click(`.rb-btn[data-cmd="applyRedact"]`);
   await page.click('.modal .btn.danger');
   await page.waitForSelector('.modal', { state: 'detached' });
+  // What was typed is stored first, then the marks are applied.
+  await waitUntil(page, () => !window.__app.activeDoc.session.state.pages.some((p) => p.objects.some((o) => o.type === 'redact')));
 }
 
 /** Marks a rectangle of the first page for redaction, and applies it. */
