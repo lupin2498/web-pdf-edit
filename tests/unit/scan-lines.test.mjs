@@ -48,6 +48,17 @@ test('a word is as wide as its ink on paper', () => {
 
 const is = (l) => `${l.font.family} ${l.font.bold ? (l.font.italic ? 'bolditalic' : 'bold') : l.font.italic ? 'italic' : 'regular'}`;
 
+test('a row of narrow letters (bars, ticks, a barcode read as I and l) does not keep the page from being read', () => {
+  for (const style of STYLES) {
+    for (const text of ['I I I I I I', 'l l l l l l', 'i i i i i i', 'f t f t f t', '( I ) ( I ) ( I )']) {
+      const [line, row] = read({ family: 'Liberation Serif', style, text: TEXT, y: 60 }, { family: 'Liberation Serif', style, text, y: 90 });
+      assert.equal(line.words.length, TEXT.split(' ').length, `${style} ${text}`);
+      assert.equal(row.font.family, 'Liberation Serif', `${style} ${text}: like the rest of the page`);
+      assert.ok(row.em > 8 && row.em < 17, `${style} ${text}: ${row.em}`);
+    }
+  }
+});
+
 test('a line gets the font, the style and the size it was printed in, even alone on a page', () => {
   // (a line of a typewriter alone on a page can be taken for the other
   // weight: its bold letters are as wide as the regular ones)

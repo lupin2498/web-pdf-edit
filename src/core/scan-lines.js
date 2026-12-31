@@ -506,13 +506,16 @@ function styles(lines, pixel) {
       if (fits.length) l.fits[family] = fits.reduce((a, b) => (b.error < a.error ? b : a));
     }
   }
-  const cost = (l, family) => (l.fits[family] ? Math.log(Math.max(0.006, l.fits[family].error)) * l.fits[family].count : 0);
+  // (a row of I or l can be measured in one font only: it speaks for none)
+  const count = (l) => Math.min(...FAMILIES.map((f) => (l.fits[f] ? l.fits[f].count : 0)));
+  const cost = (l, family) => (count(l) ? Math.log(Math.max(0.006, l.fits[family].error)) * count(l) : 0);
   const total = Object.fromEntries(FAMILIES.map((f) => [f, lines.reduce((s, l) => s + cost(l, f), 0)]));
   // (no letters to speak of: printed matter is mostly set in a serif font)
   const usualFamily = FAMILIES.reduce((a, b) => (total[b] < total[a] - 1e-6 ? b : a), 'Liberation Serif');
   for (const l of lines) {
     const own = Object.keys(l.fits).reduce((a, b) => (a === null || l.fits[b].error < l.fits[a].error ? b : a), null);
-    l.family = own && own !== usualFamily && l.fits[own].count >= 5 && l.fits[own].error < l.fits[usualFamily].error * 0.7 ? own : usualFamily;
+    const usual = l.fits[usualFamily];
+    l.family = own && usual && l.fits[own].count >= 5 && l.fits[own].error < usual.error * 0.7 ? own : usualFamily;
     l.faces = [false, true].map((bold) => tryFace(lettered(l), l.family, styleName(bold, l.italic)));
   }
   const gain = boldLines(lines);
