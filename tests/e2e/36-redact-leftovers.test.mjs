@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFHexString, PDFString, StandardFonts } from '@cantoo/pdf-lib';
 import { buildPdf } from '../../src/core/builder.js';
 import { launchApp, closeBrowser, openDoc, appErrors, clearToasts, waitUntil, OUT } from './launch.mjs';
 import { inkIn, scan, startEdit, linesShown, lines, openAt, atRest, pressBeside, download, pageEntry, added, text, picture, PX, compose } from './scan-pages.mjs';
@@ -248,5 +248,62 @@ test('scanned pages are not searched, and the user is told how many there are', 
   await page.evaluate(() => window.__app.activeDoc.searchAndRedact('SECRETONE', {}));
   await told(page, /Đã đánh dấu 1 vị trí/);
   assert.equal(await toldAbout(page, /chưa tìm được/), false);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
+test('search and redact says where else the words are, and which pages could not be read', { skip }, async () => {
+  const { page } = ctx;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const [one, two, three] = [1, 2, 3].map((n) => { const p = doc.addPage([595, 842]); p.drawText(`Page ${n} of the letter`, { x: 50, y: 800, size: 12, font }); return p; });
+  const annot = (p, d) => p.node.addAnnot(doc.context.register(doc.context.obj({ Type: 'Annot', F: 4, ...d })));
+  one.drawText('Dear SECRETONE and SECRETTWO', { x: 50, y: 700, size: 12, font });
+  // (over the word on the page: goes with it, nothing to say)
+  annot(one, { Subtype: 'Link', Rect: [75, 695, 150, 715], Border: [0, 0, 0], A: { S: 'URI', URI: PDFString.of('https://example.test/SECRETONE') } });
+  annot(two, { Subtype: 'Link', Rect: [50, 500, 150, 520], Border: [0, 0, 0], A: { S: 'URI', URI: PDFString.of('https://example.test/SECRETTWO') } });
+  annot(two, { Subtype: 'Text', Rect: [300, 500, 320, 520], T: PDFHexString.fromText('SECRETTWO'), Contents: PDFHexString.fromText('Seen') });
+  const form = doc.getForm();
+  for (const [name, p, value] of [['who', two, 'Mrs SECRETTWO'], ['other', three, '']]) {
+    const f = form.createTextField(name);
+    f.setText(value);
+    f.addToPage(p, { x: 50, y: 300, width: 200, height: 20, font });
+  }
+  doc.setTitle('Letter to SECRETTWO');
+  await doc.attach(new Uint8Array([1, 2, 3]), 'about SECRETTWO.txt', { mimeType: 'text/plain' });
+  const file = path.join(SOURCES, '36-beside.pdf');
+  fs.writeFileSync(file, await doc.save());
+  await openDoc(page, file);
+  const search = async (q) => { await clearToasts(page); await page.evaluate((w) => window.__app.activeDoc.searchAndRedact(w, {}), q); return page.locator('.toast').allTextContents(); };
+
+  assert.deepEqual(await search('SECRETONE'), ['Đã đánh dấu 1 vị trí cần biên tập.']);
+  const said = await search('SECRETTWO');
+  assert.equal(said.length, 2, said.join(' | '));
+  assert.match(said[0], /ô biểu mẫu \(trang 2\); ghi chú \(trang 2\); địa chỉ liên kết \(trang 2\); thuộc tính tài liệu [^;]*; tên tệp đính kèm/);
+  assert.match(said[1], /Đã đánh dấu 1 vị trí/);
+  // What was typed into the form here and what was changed or deleted here counts, not what the file said.
+  await page.evaluate(async () => {
+    const { session } = window.__app.activeDoc;
+    const [, second, third] = session.state.pages;
+    const src = session.sources.get(second.src.doc);
+    const id = (await session.getAllAnnotations(third)).find((a) => a.fieldName === 'other').id;
+    src.pdf.annotationStorage.setValue(id, { value: 'for secrettwo' });
+    for (const a of await session.getAllAnnotations(second)) window.__app.activeDoc.setAnnotEdit(second.uid, a.id, { deleted: true });
+    session.update('meta', (s) => { s.meta = { title: 'Letter' }; });
+    session.update('outline', (s) => { s.outline = [{ id: 'x', title: 'All', pageUid: null, children: [{ id: 'y', title: 'Of SecretTwo', pageUid: second.uid, children: [] }] }]; });
+  });
+  assert.match((await search('SECRETTWO')).join(' | '), /có ở: ô biểu mẫu \(trang 3\); dấu trang; tên tệp đính kèm\./);
+
+  // A page whose text cannot be read: once it is said, and it is read again the next time.
+  await page.evaluate(() => {
+    const { session } = window.__app.activeDoc;
+    const getRenderPage = session.getRenderPage.bind(session);
+    let broken = true;
+    session.textContents.clear();
+    session.getRenderPage = async (entry) => (broken && entry === session.state.pages[1] ? { getTextContent: async () => { throw new Error('unreadable'); } } : getRenderPage(entry));
+    window.mendPage = () => { broken = false; };
+  });
+  assert.match((await search('of the letter')).join(' | '), /Không đọc được chữ ở trang 2 nên.*Đã đánh dấu 2 vị trí/);
+  await page.evaluate(() => window.mendPage());
+  assert.deepEqual(await search('of the letter'), ['Đã đánh dấu 3 vị trí cần biên tập.']);
   assert.deepEqual(appErrors(ctx.logs), []);
 });

@@ -17,7 +17,7 @@ import { getShaper } from '../pdf/fonts.js';
 import { layoutTextBox, frameForRect, rectFromLocal } from '../../../core/text-layout.js';
 import { rectContainsRect } from '../../../core/matrix.js';
 import { ANNOTATION_SUBTYPES, annotationsUnder, goesWithRedaction, isAnnotationObject } from '../../../core/annotations.js';
-import { exactRects, redactionRects, searchDocument } from '../doc/search.js';
+import { exactRects, redactionRects, searchBeside, searchDocument } from '../doc/search.js';
 import { prepareImageFile, imageDataToBytes, jpegAsStored } from '../doc/image-tools.js';
 import { decodeImage } from '../doc/image-xobject.js';
 import { settings } from '../settings.js';
@@ -1008,13 +1008,16 @@ export class DocView {
     if (!query || !query.trim()) return;
     if (this.isReadOnly()) return this.warnReadOnly();
     let pictures = 0;
+    let beside = null;
+    const unread = [];
     const results = await withBusy(t('search.searching'), async () => {
       await this.session.settled();
-      const found = await searchDocument(this.session, query.trim(), opts);
+      const found = await searchDocument(this.session, query.trim(), opts, null, undefined, unread);
       // (a scan without a layer of text has nothing to search in: the user
       // must not think it was searched)
       for (const p of this.session.state.pages) {
-        const { items } = await this.session.getTextContent(p).catch(() => ({ items: [] }));
+        const { items } = await this.session.getTextContent(p).catch(() => ({ items: null }));
+        if (!items) continue; // (among the unread)
         if (items.reduce((n, i) => n + (i.str || '').length, 0) < 100 && (await this.editMode.scans.isScan(p))) pictures++;
       }
       for (const p of this.session.state.pages) {
@@ -1022,8 +1025,14 @@ export class DocView {
         const glyphs = own.some((r) => r.parts) ? await this.session.getGlyphs(p) : [];
         for (const r of own) r.rects = redactionRects(r, glyphs);
       }
+      beside = await searchBeside(this.session, query.trim(), opts, found);
       return found;
     });
+    // What was not marked has to be said, or the words are thought to be gone.
+    if (unread.length) toast(t('redact.unread', { pages: unread.map((i) => i + 1).join(', ') }), { timeout: 20000 });
+    const places = ['fields', 'notes', 'links'].filter((k) => beside[k].length).map((k) => t(`redact.in.${k}`, { pages: beside[k].join(', ') }));
+    places.push(...['bookmarks', 'properties', 'files'].filter((k) => beside[k]).map((k) => t(`redact.in.${k}`)));
+    if (places.length) toast(t('redact.alsoIn', { places: places.join('; ') }), { timeout: 20000 });
     if (pictures) toast(t('redact.notSearched', { n: pictures }), { timeout: 12000 });
     if (!results.length) return toast(t('search.none'));
     this.session.update('markRedactions', (s) => {

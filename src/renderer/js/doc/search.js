@@ -2,6 +2,7 @@
 import { layoutTextObject } from '../../../core/graphics.js';
 import { localToUser } from '../../../core/text-layout.js';
 import { rectContainsPoint } from '../../../core/matrix.js';
+import { annotationsUnder } from '../../../core/annotations.js';
 
 function itemGeometry(item, styles) {
   const [a, b, c, d, e, f] = item.transform;
@@ -221,7 +222,8 @@ async function findInObjects(session, entry, query, opts) {
   return out;
 }
 
-export async function searchDocument(session, query, opts = {}, onProgress = null, isCancelled = () => false) {
+/** unread: a list that takes the numbers (from 0) of the pages whose text could not be read. */
+export async function searchDocument(session, query, opts = {}, onProgress = null, isCancelled = () => false, unread = []) {
   const out = [];
   const pages = session.state.pages;
   for (let i = 0; i < pages.length; i++) {
@@ -230,11 +232,54 @@ export async function searchDocument(session, query, opts = {}, onProgress = nul
     let found = [];
     try {
       if (entry.src) found = findInPage(await session.getTextContent(entry), query, opts);
-    } catch {
-      // (a page that cannot be read)
+    } catch (e) {
+      console.warn('search', e);
+      unread.push(i);
     }
     for (const m of [...found, ...(await findInObjects(session, entry, query, opts))]) out.push({ pageUid: entry.uid, pageIndex: i, ...m });
     if (onProgress && i % 5 === 0) onProgress(i + 1, pages.length, out.length);
   }
   return out;
+}
+
+/**
+ * Where else in the file the words stand, that is not text of a page: values
+ * of form fields, notes and their authors, addresses of links, bookmarks, the
+ * properties of the document, names of attached files. Whoever redacts a name
+ * wherever it is found has to know. found: what was found in the pages; what
+ * lies under it goes with it. Returns { fields, notes, links: numbers of
+ * pages (from 1), bookmarks, properties, files: true or false }.
+ */
+export async function searchBeside(session, query, opts = {}, found = []) {
+  const has = (...texts) => texts.flat(3).some((s) => s != null && matchesIn(String(s), query, opts).length);
+  const typed = session.collectFormValues();
+  const pages = { fields: new Set(), notes: new Set(), links: new Set() };
+  for (const [i, entry] of session.state.pages.entries()) {
+    if (entry.objects.some((o) => has(o.contents))) pages.notes.add(i + 1);
+    if (entry.objects.some((o) => has(o.action?.url))) pages.links.add(i + 1);
+    const annots = (await session.getAllAnnotations(entry).catch(() => [])).filter((a) => a.subtype !== 'Popup' && !entry.annotEdits?.[a.id]?.deleted);
+    const areas = found.filter((r) => r.pageUid === entry.uid).flatMap((r) => r.rects);
+    const gone = new Set(annotationsUnder(annots, entry.annotEdits, areas, (await session.pageGeometry(entry)).rotation));
+    for (const a of annots) {
+      if (gone.has(a.id)) continue;
+      const value = typed[entry.src.doc]?.[a.id]?.value ?? a.fieldValue;
+      // (a choice is kept as its export value, which may not be what is read)
+      const shown = (a.options || []).filter((o) => [value].flat().includes(o.exportValue)).map((o) => o.displayValue);
+      if (a.subtype === 'Widget' && has(value, shown)) pages.fields.add(i + 1);
+      if (a.subtype === 'Link' && has(a.url, a.unsafeUrl)) pages.links.add(i + 1);
+      if (a.subtype !== 'Widget' && has(entry.annotEdits?.[a.id]?.contents ?? a.contentsObj?.str, a.titleObj?.str)) pages.notes.add(i + 1);
+    }
+  }
+  const { pdf } = session.sources.get(session.baseId) || {};
+  const titles = (list) => (list || []).flatMap((it) => [it.title, ...titles(it.items || it.children)]);
+  const { info = {} } = (await pdf?.getMetadata().catch(() => null)) || {};
+  const meta = session.state.meta || {};
+  return {
+    fields: [...pages.fields],
+    notes: [...pages.notes],
+    links: [...pages.links],
+    bookmarks: has(titles(session.state.outline !== undefined ? session.state.outline : await pdf?.getOutline().catch(() => null))),
+    properties: has(['Title', 'Author', 'Subject', 'Keywords'].map((k) => meta[k.toLowerCase()] ?? info[k])),
+    files: has([...((await pdf?.getAttachments().catch(() => null)) || new Map()).values()].map((f) => f.filename)),
+  };
 }

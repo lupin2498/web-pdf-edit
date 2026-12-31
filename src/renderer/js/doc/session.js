@@ -274,7 +274,9 @@ export class DocSession extends EventTarget {
     if (!page) return { items: [], styles: {} };
     const key = needsPreview(entry) ? `pv:${entry.uid}:${previewKey(entry)}` : `src:${entry.src.doc}:${entry.src.index}`;
     if (!this.textContents.has(key)) {
-      this.textContents.set(key, page.getTextContent({ includeMarkedContent: false }));
+      const reading = page.getTextContent({ includeMarkedContent: false });
+      this.textContents.set(key, reading);
+      reading.catch(() => this.textContents.delete(key));
     }
     return this.textContents.get(key);
   }
