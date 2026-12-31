@@ -34,10 +34,11 @@ function positionControls(doc, defaultIndex) {
 
 export async function insertBlank(doc, at) {
   if (doc.isReadOnly()) return doc.warnReadOnly();
-  const cur = doc.viewer.pageViewAt(Math.max(0, at - 1));
-  const g = cur && cur.geometry;
+  // Asked of the document: the viewer knows only the pages it has shown.
+  const g = await doc.session.pageGeometry(doc.session.state.pages[Math.max(0, at - 1)]).catch(() => null);
   const size = h('select', { class: 'input' }, h('option', { value: 'same' }, t('page.sameSize')), Object.keys(PAGE_SIZES).map((k) => h('option', { value: k }, k)));
   const orient = h('select', { class: 'input' }, h('option', { value: 'portrait' }, t('create.portrait')), h('option', { value: 'landscape' }, t('create.landscape')));
+  if (g && g.width > g.height) orient.value = 'landscape';
   const count = h('input', { class: 'input', type: 'number', min: 1, max: 100, value: 1 });
   const pos = positionControls(doc, at);
   const res = await openDialog({
@@ -156,12 +157,9 @@ export async function insertImagesDialog(doc, at) {
 export async function insertImagePages(doc, images, index) {
   if (doc.isReadOnly()) return doc.warnReadOnly();
   try {
-    const cur = doc.viewer.pageViewAt(Math.max(0, index - 1));
-    const g = cur && cur.geometry;
     const bytes = await imagesToPdfBytes(images, { pageSize: 'A4', margin: 20 });
     const src = await doc.session.addSource(bytes, { name: images[0].name });
     doc.session.insertSourcePages(src, Array.from({ length: src.numPages }, (_, i) => i), index);
-    void g;
   } catch (e) {
     alertDialog(t('error.imageFailed', { message: errorMessage(e) }));
   }

@@ -218,6 +218,7 @@ export function showBusy(label = t('common.working')) {
     busyEl._label = lbl;
     busyEl._bar = bar;
     document.body.appendChild(busyEl);
+    window.addEventListener('keydown', keepKeys, true);
   } else {
     busyEl._label.textContent = label;
   }
@@ -238,10 +239,24 @@ export function showBusy(label = t('common.working')) {
       if (busyDepth === 0 && busyEl) {
         busyEl.remove();
         busyEl = null;
+        window.removeEventListener('keydown', keepKeys, true);
       }
     },
   };
   return api;
+}
+
+// The overlay keeps the mouse away from the document while something works on
+// it, and this the keys: Ctrl+Z, Delete, or Enter on the button that was
+// clicked last. What is typed into a field of the page goes on (people type on
+// after Ctrl+S), and the keys of the browser itself (F5, Ctrl+R) are its own.
+function keepKeys(e) {
+  const command = e.ctrlKey || e.metaKey;
+  const field = /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if (field && !command && e.key !== 'Enter' && !e.target.closest('.modal')) return;
+  if (/^F\d+$/.test(e.key) || (command && /^[lnqrt]$/i.test(e.key))) return;
+  e.preventDefault();
+  e.stopPropagation();
 }
 
 export async function withBusy(label, fn) {

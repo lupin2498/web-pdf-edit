@@ -6,8 +6,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PDFDocument } from '@cantoo/pdf-lib';
-import { launchApp, closeBrowser, ensureFixtures, FIXTURES, ACTIVE, openDoc, appErrors, downloadCount, waitNewDownload } from './launch.mjs';
+import { PDFDocument, degrees } from '@cantoo/pdf-lib';
+import { launchApp, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, openDoc, appErrors, downloadCount, waitNewDownload } from './launch.mjs';
 import { pdfText, hasPoppler } from '../unit/helpers.mjs';
 
 let ctx;
@@ -200,5 +200,67 @@ test('going from one tab of the ribbon to another does not move the document, in
     same(await heights(), `en ${width}`);
   }
   await page.setViewportSize({ width: 1400, height: 900 });
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
+// The size "as the current page" comes with an orientation, and that one
+// always said portrait: beside a landscape page a portrait page was put in.
+test('a blank page of the same size as the current page has its orientation too', async () => {
+  const { page } = ctx;
+  for (const [w, h, rotate] of [[595, 842, 0], [842, 595, 0], [595, 842, 90]]) {
+    const file = path.join(OUT, `28-size-${w}-${rotate}.pdf`);
+    const lib = await PDFDocument.create();
+    lib.addPage([w, h]).setRotation(degrees(rotate));
+    fs.writeFileSync(file, await lib.save());
+    await page.click('.ribbon-tab[data-rtab="home"]');
+    await openDoc(page, file);
+    await page.click('.ribbon-tab[data-rtab="page"]');
+    await page.click('.rb-btn[data-cmd="insert"]');
+    await page.click('.menu-item >> nth=0');
+    await page.click('.modal .btn.primary');
+    await page.waitForFunction(() => window.__app.activeDoc.session.state.pages.length === 2, null, { timeout: 5000 });
+    const blank = await page.evaluate(() => window.__app.activeDoc.session.state.pages[1].blank);
+    const shown = rotate % 180 ? [h, w] : [w, h];
+    assert.deepEqual([Math.round(blank.width), Math.round(blank.height)], shown, `beside ${w} x ${h} turned by ${rotate}`);
+  }
+});
+
+// The overlay "working..." takes the mouse; the keys went through to the
+// document under it, and what they did was lost or came on top.
+test('keys do nothing to a document that is being worked on', async () => {
+  const { page } = ctx;
+  await page.click('.ribbon-tab[data-rtab="home"]');
+  await openDoc(page, path.join(FIXTURES, 'forms.pdf'));
+  // Something to undo and to save.
+  await page.click('.ribbon-tab[data-rtab="page"]');
+  await page.click('.rb-btn[data-cmd="rotR"]');
+  await page.click('.ribbon-tab[data-rtab="form"]');
+  // The document waits at the first step of the work until it is let go.
+  await page.evaluate(() => {
+    const s = window.__app.activeDoc.session;
+    const build = s.buildBytes.bind(s);
+    window.__builds = 0;
+    s.buildBytes = async (...args) => {
+      window.__builds++;
+      await new Promise((resolve) => (window.__go = resolve));
+      return build(...args);
+    };
+  });
+  await page.focus('.rb-btn[data-cmd="flattenForm"]');
+  await page.click('.rb-btn[data-cmd="flattenForm"]');
+  await page.click('.modal .btn.primary');
+  await page.waitForFunction(() => window.__builds === 1 && document.querySelector('.busy'), null, { timeout: 5000 });
+  const look = () => page.evaluate(() => ({ builds: window.__builds, dialogs: document.querySelectorAll('.modal').length, stamp: window.__app.activeDoc.session.changeStamp(), tab: window.__app.tabs.indexOf(window.__app.active) }));
+  const before = await look();
+  for (const key of ['Control+z', 'Control+s', 'Control+Tab', 'Delete', 'Enter', 'Escape']) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(100);
+    assert.deepEqual(await look(), before, key);
+  }
+  await page.evaluate(() => window.__go());
+  await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 15000 });
+  // And they work again.
+  await page.keyboard.press('Control+f');
+  await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT', null, { timeout: 5000 });
   assert.deepEqual(appErrors(ctx.logs), []);
 });
