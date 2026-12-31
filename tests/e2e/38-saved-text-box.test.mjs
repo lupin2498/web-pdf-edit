@@ -45,12 +45,16 @@ async function typeBox(page, x, y, lines) {
   await waitUntil(page, () => !window.__app.activeDoc.overlay.editing);
 }
 // The middle of the box on the page that is an annotation of the file and says `words`.
-const savedBox = async (page, words) => {
-  const box = page.locator(`${ACTIVE} .obj.existing-annot[title*="${words}"]`);
-  await box.waitFor();
-  const r = await box.boundingBox();
-  return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-};
+// (Asked in one go: the boxes are drawn anew at every change.)
+const savedBox = (page, words) =>
+  waitUntil(
+    page,
+    (sel) => {
+      const r = document.querySelector(sel)?.getBoundingClientRect();
+      return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    },
+    `${ACTIVE} .obj.existing-annot[title*="${words}"]`
+  );
 const objects = (page) => page.evaluate(() => window.__app.activeDoc.session.state.pages[0].objects.map((o) => [o.type, o.text ?? o.contents]));
 
 async function hasOnly(file, now, before) {
