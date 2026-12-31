@@ -361,6 +361,8 @@ test('looking through a scan does not keep the pictures of every page in memory'
   const file = path.join(DIR, 'scan-24.pdf');
   fs.writeFileSync(file, scanLike(count, 700));
   await closeAll(page);
+  // (the refusals of the tests before are in the log)
+  const before = appErrors(ctx.logs).length;
   await page.evaluate(() => {
     window.__let = 0;
     window.__close ??= ImageBitmap.prototype.close;
@@ -391,7 +393,7 @@ test('looking through a scan does not keep the pictures of every page in memory'
     // A page that was let go of is drawn again when it comes back.
     await page.evaluate(() => (window.__app.activeDoc.viewer.container.scrollTop = 0));
     await waitUntil(page, () => !!window.__app.activeDoc.viewer.pageViewAt(0).renderedKey);
-    assert.deepEqual(appErrors(ctx.logs), []);
+    assert.deepEqual(appErrors(ctx.logs).slice(before), []);
   } finally {
     await page.evaluate(() => (ImageBitmap.prototype.close = window.__close));
     await closeAll(page);
