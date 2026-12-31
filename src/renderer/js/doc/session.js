@@ -3,7 +3,7 @@ import { openPdfjs, destroyPdf } from '../pdf/pdfjs.js';
 import { registry } from '../pdf/fonts.js';
 import { buildPdf, buildPagePreview, contentEditsOf, loadPdf } from '../../../core/builder.js';
 import { allTextRuns } from '../../../core/interpreter.js';
-import { isNumberedByViewer, nameDirectAnnotations } from '../../../core/annotations.js';
+import { isNumberedByViewer, nameDirectAnnotations, redactionMarks } from '../../../core/annotations.js';
 import { rectContainsPoint } from '../../../core/matrix.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { checkPassword } from '../../../core/security.js';
@@ -59,6 +59,14 @@ function diffStates(a, b) {
     outline: JSON.stringify(a.outline) !== JSON.stringify(b.outline),
     security: JSON.stringify(a.security) !== JSON.stringify(b.security),
   };
+}
+
+// The black box of an applied redaction stands where something was taken out.
+// A box that was moved, or a copy of it, covers things that are still there:
+// it is a mark again, to be applied like every other.
+function toMark(o) {
+  o.type = 'redact';
+  delete o.redaction;
 }
 
 export class DocSession extends EventTarget {
@@ -301,6 +309,14 @@ export class DocSession extends EventTarget {
     return entry.src ? this.readAnnotations(entry, 'any') : [];
   }
 
+  /** The marks of a page that are to be redacted: [{ id, rects, fill, own }] (own: put on it here, not in the file). */
+  async getRedactionMarks(entry) {
+    const marks = entry.objects.filter((o) => o.type === 'redact').map((o) => ({ id: o.id, rects: [o.rect], fill: o.fill || [0, 0, 0], own: true }));
+    if (!entry.src) return marks;
+    const doc = await this.getLibDoc(entry.src.doc);
+    return [...marks, ...redactionMarks(doc.context, doc.getPage(entry.src.index), entry.src.index, entry.annotEdits)];
+  }
+
   // Basic geometry of an entry: { view: [x0,y0,x1,y1], rotation, width, height } in points.
   async pageGeometry(entry) {
     if (!entry.src) {
@@ -511,6 +527,7 @@ export class DocSession extends EventTarget {
   addObject(pageUid, obj, label = 'addObject') {
     const now = new Date().toISOString();
     const o = { created: now, modified: now, author: settings.author || '', ...obj, id: obj.id || uid('o') };
+    if (o.redaction) toMark(o);
     this.updatePage(pageUid, label, (p) => {
       p.objects = p.objects || [];
       p.objects.push(o);
@@ -529,7 +546,9 @@ export class DocSession extends EventTarget {
       for (const p of s.pages) {
         const o = (p.objects || []).find((x) => x.id === id);
         if (o) {
+          const at = o.redaction && o.rect.join();
           Object.assign(o, typeof patch === 'function' ? patch(o) || {} : patch, { modified: new Date().toISOString() });
+          if (at && o.rect.join() !== at) toMark(o);
           return;
         }
       }

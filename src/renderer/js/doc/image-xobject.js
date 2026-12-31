@@ -187,6 +187,30 @@ function pixelBox(inv, r, w, h) {
   return [Math.max(0, Math.floor(Math.min(...us) * w)), Math.max(0, Math.floor((1 - Math.max(...vs)) * h)), Math.min(w, Math.ceil(Math.max(...us) * w)), Math.min(h, Math.ceil((1 - Math.min(...vs)) * h))];
 }
 
+// Fills a box ([x0, y0, x1, y1], the last ones not included) of a picture with
+// a colour, or with the one that is usual around it: the colour of the paper.
+function fillBox({ data, width, height }, [x0, y0, x1, y1], color = null) {
+  if (x1 <= x0 || y1 <= y0) return;
+  if (!color) {
+    const ring = [[], [], []];
+    const add = (x, y) => {
+      if (x < 0 || y < 0 || x >= width || y >= height) return;
+      for (let c = 0; c < 3; c++) ring[c].push(data[(y * width + x) * 4 + c]);
+    };
+    for (let x = x0 - 1; x <= x1; x++) for (const y of [y0 - 1, y1]) add(x, y);
+    for (let y = y0; y < y1; y++) for (const x of [x0 - 1, x1]) add(x, y);
+    color = ring.map((list) => (list.length ? list.sort((a, b) => a - b)[list.length >> 1] : 255));
+  }
+  for (let y = y0; y < y1; y++) {
+    for (let o = (y * width + x0) * 4, end = (y * width + x1) * 4; o < end; o += 4) {
+      data[o] = color[0];
+      data[o + 1] = color[1];
+      data[o + 2] = color[2];
+      data[o + 3] = 255;
+    }
+  }
+}
+
 // One of the pictures an image is made of: its colours, its soft mask or its
 // stencil. Returns a changed copy, or null when nothing in it had to change.
 async function editLayer(ctx, stream, inv, kind, { redact, scan }) {
@@ -197,20 +221,27 @@ async function editLayer(ctx, stream, inv, kind, { redact, scan }) {
   // User space -> pixels of this picture (which grow downwards).
   const matrix = [inv[0] * w, -inv[1] * h, inv[2] * w, -inv[3] * h, inv[4] * w, h - inv[5] * h];
   let changed = false;
-  for (const op of scan) if (editLineInk(pixels, matrix, op.line, { erase: op.erase, move: op.move, cut: op.cut, bilevel: bits })) changed = true;
+  // A line that was changed after a redaction: what was redacted is taken off
+  // the paper first, so that none of its ink can be moved out from under the
+  // black (which is put there at the end).
+  const wiped = new Set();
+  const wipe = (r) => {
+    const key = r.join();
+    if (!wiped.has(key)) fillBox(pixels, pixelBox(inv, r, w, h));
+    wiped.add(key);
+  };
+  for (const op of scan) {
+    if (op.after) op.after.forEach(wipe);
+    if (editLineInk(pixels, matrix, op.line, { erase: op.erase, move: op.move, cut: op.cut, bilevel: bits })) changed = true;
+  }
   // What is blacked out is gone in all of them: black in the colours, opaque
   // in the masks. An image that is a stencil itself paints nothing there.
   const stencil = kind === 'image' && getBool(ctx, stream.dict, 'ImageMask');
   const value = kind === 'soft' || stencil ? 255 : 0;
   for (const r of redact) {
-    const [x0, y0, x1, y1] = pixelBox(inv, r, w, h);
-    for (let y = y0; y < y1; y++) {
-      for (let o = (y * w + x0) * 4, end = (y * w + x1) * 4; o < end; o += 4) {
-        pixels.data[o] = pixels.data[o + 1] = pixels.data[o + 2] = value;
-        pixels.data[o + 3] = 255;
-      }
-    }
-    if (x1 > x0 && y1 > y0) changed = true;
+    const box = pixelBox(inv, r, w, h);
+    fillBox(pixels, box, [value, value, value]);
+    if (box[2] > box[0] && box[3] > box[1]) changed = true;
   }
   if (!changed) return null;
   return encodeImage(ctx, stream, pixels, { jpeg, bits, colors: stencil || kind === 'stencil' ? [[0, 0, 0], [255, 255, 255]] : colors, soft: kind === 'soft' });
@@ -222,7 +253,8 @@ async function editLayer(ctx, stream, inv, kind, { redact, scan }) {
  * cannot be read.
  *   image    { stream, ctm } of the page model
  *   redact   rectangles in user space to black out for good
- *   scan     changed lines of scanned text: [{ line, erase, move, cut }], see editLineInk()
+ *   scan     changed lines of scanned text: [{ line, erase, move, cut, after }], see editLineInk();
+ *            after: those of the redactions that were there before the line was changed
  */
 export async function editImagePixels(doc, image, { redact = [], scan = [] }) {
   const ctx = doc.context;

@@ -982,6 +982,7 @@ export class App {
     try {
       // What is edited from here on is not in the file being built.
       const stamp = s.changeStamp();
+      const marked = s.state.pages.flatMap((p) => p.objects).filter((o) => o.type === 'redact').length;
       const built = await withBusy(t('file.saving'), (busy) => s.buildBytes({ onProgress: (f) => busy.set(f * 0.9, t('file.saving')) }));
       if (ticket && !(await ticket.commit())) return false;
       // Building and charging (a request to the server) take time, and the
@@ -1020,6 +1021,7 @@ export class App {
       this.renderRibbon();
       if (current) toast(t('file.saved', { name: basename(path), size: formatBytes(res.size) }), { type: 'success' });
       else toast(t('file.savedEarlier', { name: basename(path), size: formatBytes(res.size) }), { type: 'success', timeout: 9000 });
+      if (marked) toast(t('redact.stillMarked', { n: marked }), { timeout: 12000 });
       if (res.warnings && res.warnings.length) console.warn('save warnings', res.warnings);
       return true;
     } catch (e) {

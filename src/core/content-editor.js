@@ -500,7 +500,8 @@ function matrixToCm(m) {
  *   removeTextRegions: [[x0,y0,x1,y1], ...],
  *   redactRegions: [[x0,y0,x1,y1], ...],   // text + images + covered paths
  *   imageEdits: [{ path, action: 'delete'|'transform'|'replace', matrix?, replacementRef? }],
- *   scanEdits: [{ line, erase, move, cut }],  // changed lines of scanned text (see scan-ink.js)
+ *   scanEdits: [{ line, erase, move, cut, after }],  // changed lines of scanned text (see scan-ink.js);
+ *       after: the redactions that were there before the line was changed
  *   imageReplacer: async (image, { redact, scan }) => PDFRef|null, changes pixels of an image
  *                  (null: nothing in it had to change; throws when it cannot)
  * }

@@ -10,10 +10,15 @@
 //                                   whole; where it starts and ends now
 // and the new words as text objects that name the record and their place in
 // it (`fromScan`, `piece`): they can be changed like any other text.
+// The order of the removals is the order in which things happened to the
+// picture. A line a redaction fell on is closed (redactLines()): its record
+// stays in front of the redaction and is a part of the picture from then on,
+// as it is after a download, and what is left of the line is read again.
 import { uid } from '../ui/dom.js';
 import { getShaper } from '../pdf/fonts.js';
 import { isDots, layoutEdit, splitWords } from '../../../core/scan-text.js';
-import { lineRectToUser } from '../../../core/scan-ink.js';
+import { lineReach, lineRectToUser } from '../../../core/scan-ink.js';
+import { rectsIntersect } from '../../../core/matrix.js';
 import { STROKES } from '../../../core/scan-fonts.js';
 
 const baselineAt = (line, u) => line.base + line.slope * u;
@@ -34,7 +39,46 @@ export function sameLine(a, b) {
   return Math.abs(baselineAt(a, (u0 + u1) / 2) - baselineAt(b, (u0 + u1) / 2)) < Math.min(a.em, b.em) * 0.35;
 }
 
-export const scanRecords = (entry) => (entry.removals || []).filter((r) => r.kind === 'scan');
+const lastRedaction = (removals) => removals.map((r) => r.kind).lastIndexOf('redact');
+
+/** The records of the lines that can still be changed: those no redaction was made after. */
+export const scanRecords = ({ removals = [] }) => removals.slice(lastRedaction(removals) + 1).filter((r) => r.kind === 'scan');
+
+/** The removals a page is read with: all but the lines that can still be changed. */
+export function removalsBelow(entry) {
+  const open = new Set(scanRecords(entry));
+  return (entry.removals || []).filter((r) => !open.has(r));
+}
+
+// All a changed line reaches: from its first word to where it may grow.
+function reachOf({ source, extent }) {
+  const { up, down } = lineReach(source);
+  const v = [source.left, source.right].map((u) => baselineAt(source, u));
+  return lineRectToUser(source.rot, [Math.min(source.left, extent[0]), Math.min(...v) - source.em * down, Math.max(source.right, source.limit || 0, extent[1]), Math.max(...v) + source.em * up]);
+}
+
+/**
+ * Puts redactions ([{ kind: 'redact', region }]) into a page entry and closes
+ * the changed lines they fall on. The words that were typed in such a line are
+ * text of their own from now on (what lies under the redaction goes when the
+ * file is built), and the page is read again around them (`typed`).
+ */
+export function redactLines(entry, redactions) {
+  const records = scanRecords(entry);
+  const open = new Set(records.filter((r) => !redactions.some((a) => rectsIntersect(a.region, reachOf(r)))));
+  const closed = new Set(records.filter((r) => !open.has(r)).map((r) => r.id));
+  const typed = new Map([...closed].map((id) => [id, []]));
+  entry.objects = (entry.objects || []).map((o) => {
+    if (!closed.has(o.fromScan)) return o;
+    const { fromScan, piece, ...text } = o;
+    typed.get(fromScan).push(o.rect);
+    return text;
+  });
+  entry.removals = [...(entry.removals || []).filter((r) => !open.has(r)).map((r) => (closed.has(r.id) ? { ...r, typed: typed.get(r.id) } : r)), ...redactions, ...open];
+}
+
+/** Where a page must not be read: under its redactions and where the words of closed lines stand. */
+export const coveredRects = (entry) => removalsBelow(entry).flatMap((r) => (r.kind === 'redact' ? [r.region] : r.typed || []));
 
 /**
  * The lines of a page as they can be edited: [{ line, record, text }].

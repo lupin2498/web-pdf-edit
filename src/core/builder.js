@@ -533,12 +533,15 @@ async function drawContentObjects(ctx, page, objects, pageCtx = null) {
 export function contentEditsOf(entry) {
   const removals = entry.removals || [];
   const scans = removals.filter((r) => r.kind === 'scan');
+  // (the list tells the order of the changes: a line that was changed after a
+  // redaction moves the ink the redaction left, never what was under it)
+  const redactedBefore = (r) => removals.slice(0, removals.indexOf(r)).filter((x) => x.kind === 'redact').map((x) => x.region);
   return {
     // (the hidden text a scanner's own recognition left behind a line goes
     // with the words that were changed)
     removeTextRegions: [...removals.filter((r) => !['redact', 'artifact', 'scan'].includes(r.kind) && r.region).map((r) => r.region), ...scans.flatMap((r) => r.regions || [])],
     redactRegions: removals.filter((r) => r.kind === 'redact').map((r) => r.region),
-    scanEdits: scans.map(({ line, erase, move, cut }) => ({ line, erase, move, cut })),
+    scanEdits: scans.map((r) => ({ line: r.line, erase: r.erase, move: r.move, cut: r.cut, after: redactedBefore(r) })),
     removeArtifacts: [...new Set(removals.filter((r) => r.kind === 'artifact').flatMap((r) => r.subtypes || []))],
     imageEdits: [],
   };

@@ -6,6 +6,7 @@ import { allImages } from '../../../core/interpreter.js';
 import { drawableCanvas } from '../doc/image-tools.js';
 import { buildTextBlocks } from '../doc/text-blocks.js';
 import { recogniser } from './ocr.js';
+import { coveredRects, removalsBelow } from './scan-edit.js';
 
 // Resolution of the picture. Below the lower one letters are too small for
 // the recogniser, above the upper one it only gets slower. A photo of a
@@ -20,11 +21,11 @@ const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]
 
 /** What the result of a page depends on: its pictures without the changed lines, and which way up it is shown. */
 export function scanKey(entry) {
-  return JSON.stringify([entry.src, entry.rotate || 0, (entry.removals || []).filter((r) => r.kind !== 'scan' && r.kind !== 'text'), entry.imageEdits || []]);
+  return JSON.stringify([entry.src, entry.rotate || 0, removalsBelow(entry).filter((r) => r.kind !== 'text'), entry.imageEdits || []]);
 }
 
 /** The page as it is without the changes made to scanned lines. */
-const originalOf = (entry) => ({ ...entry, removals: (entry.removals || []).filter((r) => r.kind !== 'scan'), annotEdits: {} });
+const originalOf = (entry) => ({ ...entry, removals: removalsBelow(entry), annotEdits: {} });
 
 /**
  * What a page consists of: { images: resolution and place of its pictures,
@@ -74,6 +75,9 @@ export async function isScan(session, entry) {
   return (await inspect(session, entry, await session.getPdfPage(entry.src.doc, entry.src.index))).scan;
 }
 
+// (the black of a redaction covers the pixels at its edge as a whole)
+const grown = ([x0, y0, x1, y1], by) => [x0 - by, y0 - by, x1 + by, y1 + by];
+
 /** Draws a page for the recogniser (see Recogniser.read). */
 async function pagePicture(session, entry) {
   const original = originalOf(entry);
@@ -95,7 +99,7 @@ async function pagePicture(session, entry) {
     canvas.width = canvas.height = 1;
     const matrix = viewport.transform;
     const dpi = Math.hypot(matrix[0], matrix[1]) * 72;
-    return { width, height, dpi: dpi >= 100 && dpi <= 450 ? dpi : Math.max(100, Math.min(400, Math.max(width, height) / 11.7)), rgba: data.buffer, matrix, rot: rotation, texts: info.texts };
+    return { width, height, dpi: dpi >= 100 && dpi <= 450 ? dpi : Math.max(100, Math.min(400, Math.max(width, height) / 11.7)), rgba: data.buffer, matrix, rot: rotation, texts: [...info.texts, ...coveredRects(entry).map((r) => grown(r, 1 / scale))] };
   } finally {
     done();
   }
@@ -123,6 +127,7 @@ export class ScanPages {
         key,
         isScan(this.session, entry).catch((e) => {
           console.warn('page could not be looked at', e);
+          this.kinds.delete(key);
           return false;
         }),
       );

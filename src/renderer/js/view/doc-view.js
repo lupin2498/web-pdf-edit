@@ -7,7 +7,7 @@ import { Viewer, ZOOM_STEPS } from './viewer.js';
 import { Overlay, objectBounds, translateObject } from './overlay.js';
 import { ToolController, MARKUP_TOOLS } from './tools.js';
 import { EditMode } from './edit-mode.js';
-import { changedLine, storeLine } from '../scan/scan-edit.js';
+import { changedLine, redactLines, storeLine } from '../scan/scan-edit.js';
 import { PropertiesPanel, toolStyle } from './props.js';
 import { PageGrid } from './page-grid.js';
 import { ThumbnailService } from './thumbnails.js';
@@ -15,6 +15,7 @@ import { OutlinePanel, CommentsPanel, SearchPanel, AttachmentsPanel } from './pa
 import { viewRect } from './viewport.js';
 import { getShaper } from '../pdf/fonts.js';
 import { layoutTextBox, frameForRect, rectFromLocal } from '../../../core/text-layout.js';
+import { rectContainsRect } from '../../../core/matrix.js';
 import { ANNOTATION_SUBTYPES, annotationsUnder, goesWithRedaction, isAnnotationObject } from '../../../core/annotations.js';
 import { exactRects, redactionRects, searchDocument } from '../doc/search.js';
 import { prepareImageFile, imageDataToBytes, jpegAsStored } from '../doc/image-tools.js';
@@ -614,7 +615,7 @@ export class DocView {
     if (!obj) return;
     const pageUid = this.overlay.selection.pageUid;
     const copy = { ...structuredClone(obj), ...translateObject(obj, 10, -10), id: uid('o') };
-    delete copy.fromBlock;
+    for (const key of ['fromBlock', 'fromScan', 'piece']) delete copy[key];
     this.session.addObject(pageUid, copy, 'duplicate');
     this.overlay.select(pageUid, copy.id);
   }
@@ -644,7 +645,7 @@ export class DocView {
     const sameDoc = clipboard.from === this.session.id;
     Object.assign(obj, translateObject(obj, sameDoc ? 12 : 0, sameDoc ? -12 : 0));
     obj.id = uid('o');
-    delete obj.fromBlock;
+    for (const key of ['fromBlock', 'fromScan', 'piece']) delete obj[key];
     this.session.addObject(pv.entry.uid, obj, 'paste');
     this.overlay.select(pv.entry.uid, obj.id);
     clipboard.obj = structuredClone(obj);
@@ -998,9 +999,16 @@ export class DocView {
   async searchAndRedact(query, opts) {
     if (!query || !query.trim()) return;
     if (this.isReadOnly()) return this.warnReadOnly();
+    let pictures = 0;
     const results = await withBusy(t('search.searching'), async () => {
       await this.session.settled();
       const found = await searchDocument(this.session, query.trim(), opts);
+      // (a scan without a layer of text has nothing to search in: the user
+      // must not think it was searched)
+      for (const p of this.session.state.pages) {
+        const { items } = await this.session.getTextContent(p).catch(() => ({ items: [] }));
+        if (items.reduce((n, i) => n + (i.str || '').length, 0) < 100 && (await this.editMode.scans.isScan(p))) pictures++;
+      }
       for (const p of this.session.state.pages) {
         const own = found.filter((r) => r.pageUid === p.uid);
         const glyphs = own.some((r) => r.parts) ? await this.session.getGlyphs(p) : [];
@@ -1008,6 +1016,7 @@ export class DocView {
       }
       return found;
     });
+    if (pictures) toast(t('redact.notSearched', { n: pictures }), { timeout: 12000 });
     if (!results.length) return toast(t('search.none'));
     this.session.update('markRedactions', (s) => {
       for (const r of results) {
@@ -1019,46 +1028,51 @@ export class DocView {
   }
 
   async applyRedactions() {
-    const isMark = (o) => o.type === 'redact' && !o.applied;
-    const areasOf = (p) => (p.objects || []).filter(isMark).map((o) => o.rect);
-    const n = this.session.state.pages.reduce((sum, p) => sum + areasOf(p).length, 0);
+    // Per page: what is marked, and what lies over it (links, notes and
+    // fields of the file). It is looked for again when the document changed
+    // in the meantime.
+    const look = async () => {
+      for (;;) {
+        // (a text that was just typed is stored first: it may lie under a mark)
+        await this.session.settled();
+        const stamp = this.session.changeStamp();
+        const pages = new Map();
+        for (const p of this.session.state.pages) {
+          const marks = await this.session.getRedactionMarks(p);
+          if (!marks.length) continue;
+          const { rotation } = await this.session.pageGeometry(p);
+          const areas = marks.flatMap((m) => m.rects);
+          const over = annotationsUnder(await this.session.getAllAnnotations(p), p.annotEdits, areas, rotation);
+          pages.set(p.uid, { rotation, areas, marks, ids: [...over, ...marks.filter((m) => !m.own).map((m) => m.id)] });
+        }
+        if (stamp === this.session.changeStamp()) return pages;
+      }
+    };
+    const n = [...(await withBusy(t('common.working'), look)).values()].reduce((sum, p) => sum + p.marks.length, 0);
     if (!n) return toast(t('redact.noneMarked'));
     const ok = await confirmDialog(t('redact.applyConfirm', { n }), { danger: true, okLabel: t('redact.apply') });
     if (!ok) return;
-    // (a text that was just typed is stored first: it may lie under a mark)
-    await this.session.settled();
-    // Links, notes and fields of the file lie over the page. They are looked
-    // for again when the document changed in the meantime.
-    const over = new Map();
-    for (let stamp; stamp !== this.session.changeStamp(); ) {
-      stamp = this.session.changeStamp();
-      over.clear();
-      for (const p of this.session.state.pages) {
-        const areas = areasOf(p);
-        if (!areas.length) continue;
-        const { rotation } = await this.session.pageGeometry(p);
-        over.set(p.uid, { rotation, ids: annotationsUnder(await this.session.getAllAnnotations(p), p.annotEdits, areas, rotation) });
-      }
-    }
+    const pages = await look();
     this.overlay.selection = null;
     this.session.update('applyRedactions', (s) => {
       for (const p of s.pages) {
-        const areas = areasOf(p);
-        if (!areas.length) continue;
-        const { rotation = 0, ids = [] } = over.get(p.uid) || {};
+        if (!pages.has(p.uid)) continue;
+        const { rotation, areas, marks, ids } = pages.get(p.uid);
         p.annotEdits = { ...p.annotEdits };
         for (const id of ids) p.annotEdits[id] = { ...p.annotEdits[id], deleted: true };
+        redactLines(p, areas.map((region) => ({ id: uid('r'), region, kind: 'redact' })));
+        // (redaction: what lies under it in the list is taken off as well)
+        const box = (rect, fill) => ({ id: uid('o'), type: 'box', rect, fill, redaction: true });
         const keep = [];
         for (const o of p.objects) {
-          if (isMark(o)) {
-            p.removals = p.removals || [];
-            p.removals.push({ id: uid('r'), region: o.rect, kind: 'redact' });
-            // (redaction: what lies under it in the list is taken off as well)
-            keep.push({ id: uid('o'), type: 'box', rect: o.rect, fill: o.fill || [0, 0, 0], redaction: true });
+          if (o.type === 'redact') {
+            keep.push(box(o.rect, o.fill || [0, 0, 0]));
             if (o.overlayText) keep.push({ id: uid('o'), type: 'text', rect: o.rect, rot: 0, text: o.overlayText, size: Math.max(6, Math.min(12, (o.rect[3] - o.rect[1]) * 0.6)), color: [1, 1, 1], font: { family: 'Liberation Sans' }, align: 'center', wrap: true });
+          } else if (['text', 'image'].includes(o.type) && areas.some((a) => rectContainsRect(a, o.rect))) {
+            // (nothing of it is left)
           } else if (!isAnnotationObject(o) || !goesWithRedaction(ANNOTATION_SUBTYPES[o.type], o.rects || [objectBounds(o)], areas, rotation)) keep.push(o);
         }
-        p.objects = keep;
+        p.objects = [...keep, ...marks.filter((m) => !m.own).flatMap((m) => m.rects.map((r) => box(r, m.fill)))];
       }
     });
     toast(t('redact.applied'), { type: 'success' });

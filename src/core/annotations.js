@@ -17,7 +17,7 @@ import {
 } from './graphics.js';
 import { frameForRect, localToUser } from './text-layout.js';
 import { rectContainsRect } from './matrix.js';
-import { N, get, getArray, getRect, nameOf } from './pdf-objects.js';
+import { N, arrayToNumbers, get, getArray, getRect, nameOf, refToString } from './pdf-objects.js';
 
 export const ANNOTATION_SUBTYPES = {
   highlight: 'Highlight',
@@ -102,14 +102,39 @@ export const isNumberedByViewer = (a) => /^annot_/.test(a.id);
 // may run over several lines), where the user moved it to.
 function partsOf(annot, edit) {
   const [dx, dy] = [edit?.dx || 0, edit?.dy || 0];
+  const parts = quadRects(annot.quadPoints || []);
+  return (parts.length ? parts : [annot.rect]).map((r) => [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]);
+}
+
+function quadRects(quads) {
   const parts = [];
-  const quads = annot.quadPoints || [];
   for (let i = 0; i + 7 < quads.length; i += 8) {
     const xs = [0, 2, 4, 6].map((k) => quads[i + k]);
     const ys = [1, 3, 5, 7].map((k) => quads[i + k]);
     parts.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
   }
-  return (parts.length ? parts : [annot.rect]).map((r) => [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]);
+  return parts;
+}
+
+/**
+ * The redaction marks that are in the file: those of a document that was
+ * downloaded before its marks were applied, or marked in another program.
+ * edits: `annotEdits` of the page. Returns [{ id, rects, fill }].
+ */
+export function redactionMarks(context, page, pageIndex, edits) {
+  const list = getArray(context, page.node, 'Annots');
+  const marks = [];
+  for (let k = 0; list && k < list.size(); k++) {
+    const dict = context.lookup(list.get(k));
+    if (!(dict instanceof PDFDict) || nameOf(get(context, dict, 'Subtype')) !== 'Redact') continue;
+    const id = list.get(k) instanceof PDFDict ? directAnnotationId(pageIndex, k) : refToString(list.get(k));
+    const rect = getRect(context, dict, 'Rect');
+    if (!rect || edits?.[id]?.deleted) continue;
+    const fill = arrayToNumbers(context, get(context, dict, 'IC'));
+    const rects = partsOf({ rect, quadPoints: arrayToNumbers(context, get(context, dict, 'QuadPoints')) }, edits?.[id]);
+    marks.push({ id, rects, fill: fill.length === 3 ? fill : [0, 0, 0] });
+  }
+  return marks;
 }
 
 /**
