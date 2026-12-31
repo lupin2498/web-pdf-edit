@@ -9,6 +9,8 @@ import { toast } from '../ui/dialogs.js';
 
 // Tools that need the interaction layer to capture pointer events.
 const DRAW_TOOLS = new Set(['note', 'freetext', 'addText', 'rect', 'ellipse', 'line', 'arrow', 'polyline', 'polygon', 'ink', 'eraser', 'stamp', 'signature', 'image', 'link', 'redact', 'whiteout', 'crop', 'areaHighlight']);
+// A click with these puts something of a size of its own on the page.
+const CLICK_TOOLS = new Set(['note', 'stamp']);
 export const MARKUP_TOOLS = new Set(['highlight', 'underline', 'strikeout', 'squiggly']);
 export const TEXT_SELECT_TOOLS = new Set(['select', 'highlight', 'underline', 'strikeout', 'squiggly', 'redactText']);
 
@@ -58,6 +60,9 @@ export class ToolController {
   bindEvents() {
     const container = this.viewer.container;
     container.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+    // (where the button went down, for onDoubleClick; before the box of a
+    // selection keeps the press to itself)
+    container.addEventListener('pointerdown', (e) => (this.pressedAt = [e.clientX, e.clientY]), true);
     container.addEventListener('dblclick', (e) => this.onDoubleClick(e));
     container.addEventListener('mouseup', (e) => this.onMouseUp(e));
     container.addEventListener('contextmenu', (e) => this.onContextMenu(e));
@@ -184,11 +189,14 @@ export class ToolController {
       this.finishPoly(true);
       return;
     }
-    const objEl = e.target.closest('.obj');
-    if (objEl && objEl.dataset.id) {
-      const obj = (this.session.page(pv.entry.uid)?.objects || []).find((o) => o.id === objEl.dataset.id);
-      if (obj) this.docView.objectDoubleClicked(pv, obj, e);
-    }
+    if (DRAW_TOOLS.has(this.tool)) return;
+    // What is selected under the pointer opens. Its box does not hear of the
+    // double click: the layer of the page holds the pointer while a button is
+    // down (startDrag() in overlay.js), and the clicks arrive there. A quick
+    // drag right after a click is a drag.
+    const [x, y] = this.pressedAt || [e.clientX, e.clientY];
+    if (Math.hypot(e.clientX - x, e.clientY - y) > 4) return;
+    this.docView.overlay.openSelected(pv, e);
   }
 
   onMouseUp(e) {
@@ -321,6 +329,12 @@ export class ToolController {
     const start = this.local(pv, e);
     const startPdf = vp.convertToPdfPoint(...start);
     const tool = this.tool;
+    // The second press of a double click puts no second note on the first one.
+    if (CLICK_TOOLS.has(tool)) {
+      const last = this.lastPlaced;
+      this.lastPlaced = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+      if (last && e.timeStamp - last.at < 500 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6) return;
+    }
     const layer = pv.interactionLayer;
     layer.setPointerCapture(e.pointerId);
     const preview = svgEl('svg', { class: 'draw-preview', width: '100%', height: '100%' });

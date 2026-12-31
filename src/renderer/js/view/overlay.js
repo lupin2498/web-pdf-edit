@@ -506,11 +506,6 @@ export class Overlay {
       const move = h('div', { class: 'move-area' });
       box.appendChild(move);
       move.addEventListener('pointerdown', (e) => this.startDrag(e, pv, 'move', bounds, obj, annot));
-      move.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        if (obj) this.docView.objectDoubleClicked(pv, obj, e);
-        else if (annot) this.docView.annotDoubleClicked(pv, annot);
-      });
       move.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         this.docView.objectContextMenu(e, pv, obj, annot);
@@ -538,6 +533,20 @@ export class Overlay {
       }
     }
     pv.objectsLayer.appendChild(box);
+  }
+
+  /** Opens the selected object or annotation when `e` is on its box. */
+  openSelected(pv, e) {
+    const sel = this.selection;
+    const box = pv.objectsLayer.querySelector('.sel-box .move-area')?.getBoundingClientRect();
+    if (!box || !sel || sel.pageUid !== pv.entry.uid) return;
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) return;
+    if (sel.kind === 'annot') {
+      if (sel.annot && !this.docView.isReadOnly()) this.docView.annotDoubleClicked(pv, sel.annot);
+      return;
+    }
+    const obj = this.session.findObject(sel.id)?.object;
+    if (obj) this.docView.objectDoubleClicked(pv, obj, e);
   }
 
   startDrag(e, pv, mode, bounds, obj, annot) {
