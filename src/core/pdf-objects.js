@@ -137,6 +137,16 @@ export function pageContentBytes(context, pageNode) {
   return concatBytes(parts);
 }
 
+// Makes a page ready for more content: call it before anything is added to
+// its contents. Pages can hold one and the same list of streams (a page and
+// its copy, a page inserted twice, some files from the start); what one of
+// them were given would stand on all of them, without the fonts it needs.
+export function openContents(context, pageNode) {
+  const contents = resolve(context, pageNode.get(N('Contents')));
+  if (contents instanceof PDFArray) pageNode.set(N('Contents'), context.obj(contents.asArray().slice()));
+  pageNode.normalize();
+}
+
 export function shallowCloneDict(context, dict) {
   const clone = context.obj({});
   for (const [k, v] of dict.entries()) clone.set(k, v);

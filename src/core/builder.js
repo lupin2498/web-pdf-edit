@@ -25,7 +25,7 @@ import {
   PDFDropdown,
   PDFOptionList,
 } from '@cantoo/pdf-lib';
-import { N, get, getDict, getArray, resolve, textOf, nameOf, numberOf, refToString, shallowCloneDict } from './pdf-objects.js';
+import { N, get, getDict, getArray, resolve, textOf, nameOf, numberOf, openContents, refToString, shallowCloneDict } from './pdf-objects.js';
 import { applyContentEdits } from './content-editor.js';
 import { createAnnotation, addAnnotationToPage, directAnnotationId, isAnnotationObject, pdfText, pdfDate } from './annotations.js';
 import { privatePageResources, ResourceCollector, textBlockOps, imageMatrix, imageOps, boxOps } from './graphics.js';
@@ -571,7 +571,7 @@ async function drawContentObjects(ctx, page, objects, pageCtx = null) {
     }
   }
   if (!over.length && !under.length) return;
-  page.node.normalize();
+  openContents(context, page.node);
   if (over.length) {
     const stream = context.flateStream(over.join('\n'), {});
     page.node.addContentStream(context.register(stream));

@@ -6,6 +6,8 @@ import { PDFArray, PDFDocument, PDFName, PDFDict } from '@cantoo/pdf-lib';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { buildPdf, buildPagePreview, readOutline } from '../../src/core/builder.js';
 import { FontRegistry } from '../../src/core/fonts.js';
+import { flattenAnnotations } from '../../src/core/flatten.js';
+import { pageContentBytes } from '../../src/core/pdf-objects.js';
 import { ensureFixtures, fixture, pdfText, wordBoxes, findWord, approx, writeOut, ROOT } from './helpers.mjs';
 import { nodeFontRegistry, assetStore } from './node-env.mjs';
 import { formFieldsPdf } from '../fixtures/form-fields.mjs';
@@ -336,4 +338,46 @@ test('copying a page with form fields twice keeps fields consistent', async () =
     const annots = await (await js.getPage(p)).getAnnotations();
     assert.ok(annots.some((a) => a.fieldType === 'Tx'), `page ${p} has the text field widget`);
   }
+});
+
+test('what is put on one page does not appear on a page that has the same content', async () => {
+  await ensureFixtures();
+  // Pages with a list of content streams, the way many programs write them (and
+  // this one, when something was added to a page): the list in the page itself,
+  // and two pages that name one and the same list.
+  const listed = async (shared) => {
+    const doc = await PDFDocument.load(fixture('standard.pdf'));
+    const node = doc.getPage(0).node;
+    const list = doc.context.obj([...node.normalizedEntries().Contents.asArray()]);
+    node.set(PDFName.of('Contents'), shared ? doc.context.register(list) : list);
+    if (shared) doc.insertPage(1).node.set(PDFName.of('Contents'), node.get(PDFName.of('Contents')));
+    return doc.save();
+  };
+  const own = await listed(false);
+  const shared = await listed(true);
+  // One font for both: a letter whose font is missing from the page is not found by pdftotext.
+  const typed = (text) => ({ objects: [{ id: `o-${text}`, type: 'text', rect: [100, 60, 400, 90], rot: 0, text, size: 14, color: [0, 0, 0], font: { family: 'Liberation Sans' } }] });
+  const first = typed('FIRST');
+  const second = typed('SECOND');
+  const cases = [
+    ['a page and its copy', { s: { bytes: own } }, 's', [entry('s', 0, first), entry('s', 0, second), entry('s', 0)]],
+    ['a page of another file, inserted twice', { b: { bytes: fixture('ten-pages.pdf') }, s: { bytes: own } }, 'b', [entry('s', 0, first), entry('s', 0, second), entry('s', 0)]],
+    ['two pages that share their list', { s: { bytes: shared } }, 's', [entry('s', 0, first), entry('s', 1, second), entry('s', 1)]],
+  ];
+  const seen = {};
+  for (const [what, sources, baseId, pages] of cases) {
+    const { bytes, warnings } = await build({ sources, baseId, pages });
+    assert.deepEqual(warnings, [], what);
+    seen[what] = pageTexts(bytes, 3).map((t) => ['FIRST', 'SECOND'].filter((w) => t.includes(w)).join('+'));
+  }
+  assert.deepEqual(seen, Object.fromEntries(cases.map(([what]) => [what, ['FIRST', 'SECOND', '']])));
+
+  // The same for notes and fields that are drawn into the pages they stand on.
+  const note = (text) => ({ objects: [{ id: `n-${text}`, type: 'freetext', rect: [100, 60, 400, 90], text, size: 14, color: [0, 0, 0], font: { family: 'Liberation Sans' } }] });
+  const { bytes } = await build({ sources: { s: { bytes: shared } }, baseId: 's', pages: [entry('s', 0, note('FIRST')), entry('s', 1, note('SECOND')), entry('s', 1)] });
+  const doc = await PDFDocument.load(bytes);
+  assert.equal(flattenAnnotations(doc), 2);
+  const saved = await PDFDocument.load(await doc.save());
+  const drawn = saved.getPages().map((p) => (new TextDecoder('latin1').decode(pageContentBytes(saved.context, p.node)).match(/ Do\b/g) || []).length);
+  assert.deepEqual(drawn, [1, 1, 0]);
 });

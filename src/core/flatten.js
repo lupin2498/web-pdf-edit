@@ -1,6 +1,6 @@
 // Flattening: draws annotation appearances and form fields into page content.
 import { PDFDict, PDFArray, PDFStream, PDFName, PDFRef } from '@cantoo/pdf-lib';
-import { N, get, getDict, getArray, resolve, nameOf, numberOf } from './pdf-objects.js';
+import { N, get, getDict, getArray, resolve, nameOf, numberOf, openContents } from './pdf-objects.js';
 import { transformRect, rectToRectMatrix } from './matrix.js';
 import { privatePageResources, ResourceCollector, matrixStr } from './graphics.js';
 
@@ -68,7 +68,7 @@ export function flattenAnnotations(doc, { includeForms = false, onlyForms = fals
       count++;
     }
     if (ops.length) {
-      page.node.normalize();
+      openContents(context, page.node);
       page.node.addContentStream(context.register(context.flateStream(ops.join('\n'), {})));
     }
     page.node.set(N('Annots'), keep);
