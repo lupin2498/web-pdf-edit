@@ -264,3 +264,63 @@ test('keys do nothing to a document that is being worked on', async () => {
   await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT', null, { timeout: 5000 });
   assert.deepEqual(appErrors(ctx.logs), []);
 });
+
+// A page and its copy began with one list of contents in the built file, and
+// whatever was put on one of them stood on the other as well.
+test('numbers on a duplicated page: each page of the file has its own and no other', { skip: !hasPoppler() && 'poppler not installed' }, async () => {
+  const { page } = ctx;
+  await page.click('.ribbon-tab[data-rtab="home"]');
+  await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+  const n = await page.evaluate(() => window.__app.activeDoc.session.state.pages.length);
+  await page.click('.ribbon-tab[data-rtab="page"]');
+  await page.click(`${ACTIVE} .org-item >> nth=0`);
+  await page.click('.rb-btn[data-cmd="dup"]');
+  await page.waitForFunction((k) => window.__app.activeDoc.session.state.pages.length === k, n + 1, { timeout: 5000 });
+  await page.click('.ribbon-tab[data-rtab="edit"]');
+  await page.click('.rb-btn[data-cmd="bates"]');
+  await page.click('.menu-item >> nth=0');
+  await page.click('.modal .btn.primary');
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages.every((p) => p.objects.some((o) => o.type === 'bates')), null, { timeout: 5000 });
+  const count = downloadCount(ctx, 'standard.pdf');
+  await page.keyboard.press('Control+s');
+  const file = await waitNewDownload(ctx, 'standard.pdf', count);
+  const texts = pdfText(fs.readFileSync(file)).split('\f').slice(0, n + 1);
+  assert.equal(texts.length, n + 1);
+  for (const [i, text] of texts.entries()) assert.deepEqual(text.match(/0{3,}\d+/g), [String(i + 1).padStart(6, '0')], `page ${i + 1}`);
+});
+
+// Turning a page takes its measures away until they are read again. A drawing
+// that was waiting for the page meanwhile went on without them and failed.
+test('a page is turned while it is about to be drawn', async () => {
+  const { page } = ctx;
+  await page.evaluate(() => {
+    const doc = window.__app.activeDoc;
+    const s = doc.session;
+    const get = s.getRenderPage.bind(s);
+    window.__held = [];
+    s.getRenderPage = async (entry) => {
+      if (window.__held) await new Promise((resolve) => window.__held.push(resolve));
+      return get(entry);
+    };
+    const geometry = s.pageGeometry.bind(s);
+    s.pageGeometry = async (entry) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return geometry(entry);
+    };
+  });
+  await page.keyboard.press('Control+=');
+  await page.waitForFunction(() => window.__held.length, null, { timeout: 5000 });
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    const doc = window.__app.activeDoc;
+    window.__turned = doc.viewer.currentIndex;
+    doc.session.rotatePages(doc.session.state.pages.map((p) => p.uid), 90);
+    for (const go of window.__held.splice(0)) go();
+    window.__held = null;
+  });
+  await page.waitForFunction(() => {
+    const canvas = document.querySelectorAll('.doc-view:not(.hidden) .page')[window.__turned]?.querySelector('canvas.page-canvas');
+    return canvas && canvas.width > canvas.height;
+  }, null, { timeout: 10000 });
+  assert.deepEqual(appErrors(ctx.logs), []);
+});

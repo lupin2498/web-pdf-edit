@@ -170,6 +170,9 @@ export class PageView {
       return;
     }
     if (token !== this.renderToken || this.session.closed) return;
+    // (the page was turned or cropped while this waited: its new measures are
+    // being read, and the drawing with them comes next)
+    if (!this.geometry) return;
     this.pdfPage = pdfPage;
     const vp = this.makeViewport(pdfPage);
     this.viewport = vp;
