@@ -3,6 +3,7 @@ import { openPdfjs, destroyPdf } from '../pdf/pdfjs.js';
 import { registry } from '../pdf/fonts.js';
 import { buildPdf, buildPagePreview, contentEditsOf, loadPdf } from '../../../core/builder.js';
 import { allTextRuns } from '../../../core/interpreter.js';
+import { isNumberedByViewer, nameDirectAnnotations } from '../../../core/annotations.js';
 import { rectContainsPoint } from '../../../core/matrix.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { checkPassword } from '../../../core/security.js';
@@ -276,24 +277,28 @@ export class DocSession extends EventTarget {
     if (!this.annotationCache.has(key)) {
       this.annotationCache.set(
         key,
-        (async () => {
-          const page = await this.getPdfPage(entry.src.doc, entry.src.index);
-          try {
-            return await page.getAnnotations({ intent: 'display' });
-          } catch {
-            return [];
-          }
-        })(),
+        this.readAnnotations(entry, 'display').catch((e) => {
+          console.warn('annotations', e);
+          this.annotationCache.delete(key);
+          return [];
+        }),
       );
     }
     return this.annotationCache.get(key);
   }
 
+  async readAnnotations(entry, intent) {
+    const { doc: srcId, index } = entry.src;
+    const page = await this.getPdfPage(srcId, index);
+    const annots = await page.getAnnotations({ intent });
+    if (!annots.some(isNumberedByViewer)) return annots;
+    const doc = await this.getLibDoc(srcId);
+    return nameDirectAnnotations(annots, doc.context, doc.getPage(index), index);
+  }
+
   /** Those that are not shown as well (what a reader hides is in the file all the same). */
   async getAllAnnotations(entry) {
-    if (!entry.src) return [];
-    const page = await this.getPdfPage(entry.src.doc, entry.src.index);
-    return page.getAnnotations({ intent: 'any' });
+    return entry.src ? this.readAnnotations(entry, 'any') : [];
   }
 
   // Basic geometry of an entry: { view: [x0,y0,x1,y1], rotation, width, height } in points.

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PDFDocument, PDFName, PDFString, StandardFonts } from '@cantoo/pdf-lib';
 import { buildPdf } from '../../src/core/builder.js';
-import { annotationsUnder, goesWithRedaction } from '../../src/core/annotations.js';
+import { annotationsUnder, goesWithRedaction, nameDirectAnnotations } from '../../src/core/annotations.js';
 import { pageContentBytes } from '../../src/core/pdf-objects.js';
 import { ROOT, pdfText, hasPoppler } from './helpers.mjs';
 import { leftIn, nodeFontRegistry, assetStore } from './node-env.mjs';
@@ -297,4 +297,43 @@ test('a note that is deleted is not in the file, whatever refers to it; nor are 
   // A note the user moved lies where it was moved to.
   const moved = seen.find((a) => a.contentsObj.str === 'KEPTNOTE').id;
   assert.deepEqual(annotationsUnder(seen, { [moved]: { dx: 0, dy: 100 } }, [[195, 295, 225, 325]], 0), [moved]);
+});
+
+test('notes, links and fields written into the list of the page itself (jsPDF writes its links so) are found, taken off, moved and filled in like the others', async () => {
+  const doc = await PDFDocument.create();
+  const ctx = doc.context;
+  const str = (s) => PDFString.of(s);
+  const own = (rect, more) => ctx.obj({ Type: 'Annot', Rect: rect, F: 4, ...more });
+  const link = (rect, uri) => own(rect, { Subtype: 'Link', Border: [0, 0, 0], A: { S: 'URI', URI: str(uri) } });
+  page(doc, ctx.obj({}), '');
+  const p = page(doc, ctx.obj({}), '');
+  p.node.set(
+    N('Annots'),
+    ctx.obj([
+      link([20, 20, 80, 40], 'https://example.com/KEPTLINK'),
+      ctx.register(link([100, 200, 120, 220], 'https://example.com/SECRETOBJECT')),
+      // (drawn from its upper right corner to the lower left one)
+      link([120, 120, 100, 100], 'https://example.com/SECRETLINK'),
+      own([100, 100, 118, 118], { Subtype: 'Text', Contents: str('SECRETNOTE') }),
+      own([300, 300, 318, 318], { Subtype: 'Text', Contents: str('MOVEDNOTE') }),
+      own([200, 20, 300, 40], { Subtype: 'Widget', FT: 'Tx', T: str('who'), V: str('OLDVALUE'), DA: str('/Helv 9 Tf 0 g') }),
+    ]),
+  );
+  const file = await doc.save();
+  const listed = await (await (await pdfjs.getDocument({ data: file.slice(), verbosity: 0 }).promise).getPage(2)).getAnnotations({ intent: 'any' });
+  const read = await PDFDocument.load(file);
+  const seen = nameDirectAnnotations(listed, read.context, read.getPage(1), 1);
+  assert.equal(new Set(seen.map((a) => a.id)).size, 6);
+  const ids = annotationsUnder(seen, {}, [[95, 95, 125, 225]], 0);
+  assert.equal(ids.length, 3);
+  const annotEdits = Object.fromEntries(ids.map((id) => [id, { deleted: true }]));
+  annotEdits[seen.find((a) => a.contentsObj?.str === 'MOVEDNOTE').id] = { dx: 10, dy: -20 };
+  const field = seen.find((a) => a.fieldName === 'who').id;
+  const { bytes } = await buildPdf({ registry: nodeFontRegistry(), assets: assetStore(), sources: { a: { bytes: file } }, baseId: 'a', pages: [entry(0), entry(1, { annotEdits })], formValues: { a: { [field]: { value: 'NEWVALUE' } } } });
+  const words = ['SECRETLINK', 'SECRETNOTE', 'SECRETOBJECT', 'OLDVALUE', 'NEWVALUE', 'KEPTLINK', 'MOVEDNOTE'];
+  assert.deepEqual(await leftIn(bytes, words), ['KEPTLINK', 'MOVEDNOTE', 'NEWVALUE']);
+  const out = await (await (await pdfjs.getDocument({ data: bytes, verbosity: 0 }).promise).getPage(2)).getAnnotations({ intent: 'any' });
+  // (pdf.js draws the icon of a note in a size of its own, from the upper left corner)
+  const { rect } = out.find((a) => a.contentsObj?.str === 'MOVEDNOTE');
+  assert.deepEqual([rect[0], rect[3]], [310, 298]);
 });

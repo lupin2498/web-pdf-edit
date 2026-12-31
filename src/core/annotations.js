@@ -17,7 +17,7 @@ import {
 } from './graphics.js';
 import { frameForRect, localToUser } from './text-layout.js';
 import { rectContainsRect } from './matrix.js';
-import { N } from './pdf-objects.js';
+import { N, get, getArray, getRect, nameOf } from './pdf-objects.js';
 
 export const ANNOTATION_SUBTYPES = {
   highlight: 'Highlight',
@@ -63,6 +63,40 @@ export function goesWithRedaction(subtype, parts, areas, rotation = 0) {
   };
   return parts.some((p) => areas.some((a) => (OUTLINES.has(subtype) ? rectContainsRect(a, p, 1) : overlap(p, a, 0) && overlap(p, a, 1))));
 }
+
+/**
+ * The name of an annotation that is written into the list of its page instead
+ * of being an object of its own (jsPDF writes its links that way): it has no
+ * number, so it goes by its page and its place in the list.
+ */
+export const directAnnotationId = (pageIndex, k) => `direct:${pageIndex}:${k}`;
+
+/**
+ * Gives the annotations of a page as pdf.js lists them the names the builder
+ * knows. Those without a number of their own are numbered by pdf.js as they
+ * come (`annot_...`), and what was done to such a one, deleted, moved, filled
+ * in or taken along by a redaction, never reached the file. They are told
+ * apart by kind and place. `viewerId` keeps the name pdf.js uses.
+ */
+export function nameDirectAnnotations(annots, context, page, pageIndex) {
+  const list = getArray(context, page.node, 'Annots');
+  if (!list) return annots;
+  const left = [];
+  for (let k = 0; k < list.size(); k++) {
+    const dict = list.get(k);
+    if (dict instanceof PDFDict) left.push({ id: directAnnotationId(pageIndex, k), subtype: nameOf(get(context, dict, 'Subtype')), rect: getRect(context, dict, 'Rect') });
+  }
+  const away = (a, d) => (d.rect && a.rect ? d.rect.reduce((sum, v, i) => sum + Math.abs(v - a.rect[i]), 0) : 1e9);
+  return annots.map((a) => {
+    if (!isNumberedByViewer(a)) return a;
+    const same = left.filter((d) => d.subtype === a.subtype).sort((d, e) => away(a, d) - away(a, e));
+    if (!same.length) return a;
+    left.splice(left.indexOf(same[0]), 1);
+    return { ...a, id: same[0].id, viewerId: a.id };
+  });
+}
+
+export const isNumberedByViewer = (a) => /^annot_/.test(a.id);
 
 // The rectangles an annotation of the file is about (a link or a highlight
 // may run over several lines), where the user moved it to.

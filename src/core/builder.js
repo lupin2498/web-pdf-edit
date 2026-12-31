@@ -27,7 +27,7 @@ import {
 } from '@cantoo/pdf-lib';
 import { N, get, getDict, getArray, resolve, textOf, nameOf, numberOf, refToString, shallowCloneDict } from './pdf-objects.js';
 import { applyContentEdits } from './content-editor.js';
-import { createAnnotation, addAnnotationToPage, isAnnotationObject, pdfText, pdfDate } from './annotations.js';
+import { createAnnotation, addAnnotationToPage, directAnnotationId, isAnnotationObject, pdfText, pdfDate } from './annotations.js';
 import { privatePageResources, ResourceCollector, textBlockOps, imageMatrix, imageOps, boxOps } from './graphics.js';
 import { rectContainsRect, rectsIntersect, transformRect } from './matrix.js';
 import { DocFontEmbedder, DEFAULT_FAMILY } from './fonts.js';
@@ -62,10 +62,12 @@ function tagAnnotations(doc, pageIndices) {
     if (!annots) continue;
     for (let k = 0; k < annots.size(); k++) {
       const ref = annots.get(k);
-      if (!(ref instanceof PDFRef)) continue;
-      const dict = context.lookup(ref);
+      const direct = !(ref instanceof PDFRef);
+      const dict = direct ? ref : context.lookup(ref);
       if (!(dict instanceof PDFDict)) continue;
-      dict.set(N(SRC_TAG), PDFString.of(refToString(ref)));
+      dict.set(N(SRC_TAG), PDFString.of(direct ? directAnnotationId(i, k) : refToString(ref)));
+      // Written into the list itself: from here on an object like the others.
+      if (direct) annots.set(k, context.register(dict));
       // Avoid copying whole donor pages through the optional /P back-reference.
       dict.delete(N('P'));
     }

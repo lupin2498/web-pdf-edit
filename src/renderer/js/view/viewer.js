@@ -254,11 +254,12 @@ export class PageView {
   async placeOwnCanvases(ownCanvases, pdfPage, vp, outputScale, ctx) {
     const fromSource = !needsPreview(this.entry);
     const formsShown = !this.session.readOnlyForms;
-    const layerIds = fromSource ? new Set((await this.layerAnnotations()).map((a) => a.id)) : new Set();
+    // (by the name pdf.js drew them under: `viewerId` where the editor has one of its own)
+    const layerIds = new Map(fromSource ? (await this.layerAnnotations()).map((a) => [a.viewerId || a.id, a.id]) : []);
     const attached = new Map();
     const rest = [];
     for (const [id, c] of ownCanvases) {
-      if (layerIds.has(id) && (formsShown || !Array.isArray(c))) attached.set(id, c);
+      if (layerIds.has(id) && (formsShown || !Array.isArray(c))) attached.set(layerIds.get(id), c);
       else rest.push([id, c]);
     }
     this.annotationCanvases = attached;
@@ -274,7 +275,7 @@ export class PageView {
         // Check box / radio button states. With interactive forms the HTML
         // control shows the live state (see app.css).
         if (formsShown) continue;
-        const stored = storage?.getRawValue(id);
+        const stored = storage?.getRawValue(layerIds.get(id) || id);
         const on = stored && 'value' in stored ? !!stored.value : data.checkBox ? data.fieldValue === data.exportValue : data.fieldValue === data.buttonValue;
         cv = c.find((x) => x.getAttribute('data-canvas-name') === (on ? 'checked' : 'unchecked'));
         if (!cv) continue;

@@ -999,6 +999,7 @@ export class DocView {
     if (!query || !query.trim()) return;
     if (this.isReadOnly()) return this.warnReadOnly();
     const results = await withBusy(t('search.searching'), async () => {
+      await this.session.settled();
       const found = await searchDocument(this.session, query.trim(), opts);
       for (const p of this.session.state.pages) {
         const own = found.filter((r) => r.pageUid === p.uid);
@@ -1011,7 +1012,7 @@ export class DocView {
     this.session.update('markRedactions', (s) => {
       for (const r of results) {
         const p = s.pages.find((x) => x.uid === r.pageUid);
-        for (const rect of r.rects) p.objects.push({ id: uid('o'), type: 'redact', rect, fill: [0, 0, 0], created: new Date().toISOString() });
+        for (const rect of p ? r.rects : []) p.objects.push({ id: uid('o'), type: 'redact', rect, fill: [0, 0, 0], created: new Date().toISOString() });
       }
     });
     toast(t('redact.marked', { n: results.length }), { type: 'success' });
@@ -1024,13 +1025,20 @@ export class DocView {
     if (!n) return toast(t('redact.noneMarked'));
     const ok = await confirmDialog(t('redact.applyConfirm', { n }), { danger: true, okLabel: t('redact.apply') });
     if (!ok) return;
-    // Links, notes and fields of the file lie over the page.
+    // (a text that was just typed is stored first: it may lie under a mark)
+    await this.session.settled();
+    // Links, notes and fields of the file lie over the page. They are looked
+    // for again when the document changed in the meantime.
     const over = new Map();
-    for (const p of this.session.state.pages) {
-      const areas = areasOf(p);
-      if (!areas.length) continue;
-      const { rotation } = await this.session.pageGeometry(p);
-      over.set(p.uid, { rotation, ids: annotationsUnder(await this.session.getAllAnnotations(p), p.annotEdits, areas, rotation) });
+    for (let stamp; stamp !== this.session.changeStamp(); ) {
+      stamp = this.session.changeStamp();
+      over.clear();
+      for (const p of this.session.state.pages) {
+        const areas = areasOf(p);
+        if (!areas.length) continue;
+        const { rotation } = await this.session.pageGeometry(p);
+        over.set(p.uid, { rotation, ids: annotationsUnder(await this.session.getAllAnnotations(p), p.annotEdits, areas, rotation) });
+      }
     }
     this.overlay.selection = null;
     this.session.update('applyRedactions', (s) => {

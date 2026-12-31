@@ -48,9 +48,11 @@ before(async () => {
   const note = annot([x1 - 4, 706, x1 + 14, 724], { Subtype: 'Text', Contents: str('SECRETNOTE') });
   const answer = annot([0, 0, 0, 0], { Subtype: 'Text', Contents: str('SECRETANSWER'), IRT: note, F: 2 });
   const field = annot([x0, 698, x0 + 40, 712], { Subtype: 'Widget', FT: 'Tx', T: str('who'), V: str('SECRETVALUE'), DA: str('/Helv 9 Tf 0 g') });
+  // (written into the list itself, the way jsPDF writes its links)
+  const own = (rect, uri) => ctxt.lookup(link(rect, uri));
   page.node.set(
     PDFName.of('Annots'),
-    ctxt.obj([link([x0, 700, x1, 714], 'https://example.com/SECRETLINK'), note, answer, field, link([50, 658, 200, 674], 'https://example.com/KEPTLINK'), annot([400, 600, 418, 618], { Subtype: 'Text', Contents: str('KEPTNOTE') })]),
+    ctxt.obj([own([x0 + 2, 701, x1, 713], 'https://example.com/SECRETDIRECT'), own([300, 658, 400, 674], 'https://example.com/KEPTDIRECT'), link([x0, 700, x1, 714], 'https://example.com/SECRETLINK'), note, answer, field, link([50, 658, 200, 674], 'https://example.com/KEPTLINK'), annot([400, 600, 418, 618], { Subtype: 'Text', Contents: str('KEPTNOTE') })]),
   );
   doc.catalog.set(PDFName.of('AcroForm'), ctxt.obj({ Fields: [field] }));
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
@@ -104,8 +106,8 @@ test('a name is searched, marked and redacted with everything that lies over it'
   await page.click('.rb-btn[data-cmd="applyRedact"]');
   await page.click('.modal .btn.danger');
   await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].removals?.length === 2 && !document.querySelector('.modal'));
-  // (link, note, its answer and the field)
-  assert.equal((await state(page)).deleted, 4);
+  // (two links, note, its answer and the field)
+  assert.equal((await state(page)).deleted, 5);
   await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length < n, [`${ACTIVE} .page [data-annot], ${ACTIVE} .page .annotationLayer section`, shown]);
 
   // What is covered is not found again.
@@ -121,7 +123,7 @@ test('a name is searched, marked and redacted with everything that lies over it'
   const words = text.split(/\s+/).filter(Boolean).sort();
   const expected = 'Kính gửi: ông , WIMMWAM lilit, trưởng phòng Kế hoạch, số 0912 345 678. Dòng này không có gì phải giấu. Người ký: (đã ký)';
   assert.deepEqual(words, expected.split(' ').sort());
-  assert.deepEqual(await leftIn(bytes, ['SECRETNOTE', 'SECRETANSWER', 'SECRETVALUE', 'SECRETLINK', 'KEPTLINK', 'KEPTNOTE']), ['KEPTLINK', 'KEPTNOTE']);
+  assert.deepEqual(await leftIn(bytes, ['SECRETNOTE', 'SECRETANSWER', 'SECRETVALUE', 'SECRETLINK', 'SECRETDIRECT', 'KEPTLINK', 'KEPTDIRECT', 'KEPTNOTE']), ['KEPTDIRECT', 'KEPTLINK', 'KEPTNOTE']);
   assert.deepEqual(appErrors(ctx.logs), []);
 });
 
@@ -140,11 +142,42 @@ test('until the file is handed over, undo brings all of it back', async () => {
   await page.click('.rb-btn[data-cmd="applyRedact"]');
   await page.click('.modal .btn.danger');
   await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].removals?.length === 1);
-  assert.equal((await state(page)).deleted, 4);
+  assert.equal((await state(page)).deleted, 5);
   await page.click(`${ACTIVE} .viewer`, { position: { x: 5, y: 5 } });
   await page.keyboard.press('Control+z');
   await page.waitForFunction(() => !window.__app.activeDoc.session.state.pages[0].removals?.length);
   assert.equal((await state(page)).deleted, 0);
   await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length === n, [`${ACTIVE} .page [data-annot], ${ACTIVE} .page .annotationLayer section`, shown]);
+  assert.deepEqual(appErrors(ctx.logs), []);
+});
+
+test('a line that was rewritten and then redacted in part does not bring the old line back', { skip }, async () => {
+  const { page } = ctx;
+  const copy = path.join(path.dirname(FILE), '33-rewritten.pdf');
+  fs.copyFileSync(FILE, copy);
+  await openDoc(page, copy);
+  await page.click('.ribbon-tab[data-rtab="edit"]');
+  await page.waitForSelector(`${ACTIVE} .edit-block`, { state: 'attached' });
+  const box = await page.locator(`${ACTIVE} .page`).first().boundingBox();
+  const scale = box.width / 595;
+  await page.mouse.click(box.x + 90 * scale, box.y + (842 - 668) * scale, { delay: 80 });
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Mã hồ sơ MATMA99 đã duyệt.');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'text' && o.text.includes('MATMA99')));
+  await page.keyboard.press('Control+f');
+  await page.fill(`${ACTIVE} .search-box input[type=search]`, 'MATMA99');
+  await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 1, `${ACTIVE} .page .search-hit`);
+  await page.click(`${ACTIVE} .search-box .btn.redact-results`);
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'redact'));
+  await page.click('.ribbon-tab[data-rtab="protect"]');
+  await page.click('.rb-btn[data-cmd="applyRedact"]');
+  await page.click('.modal .btn.danger');
+  await page.waitForFunction(() => window.__app.activeDoc.session.state.pages[0].removals?.some((r) => r.kind === 'redact'));
+  const had = downloadCount(ctx, path.basename(copy));
+  await page.keyboard.press('Control+s');
+  const text = pdfText(fs.readFileSync(await waitNewDownload(ctx, path.basename(copy), had))).normalize('NFC');
+  for (const gone of ['MATMA99', 'không có gì', 'giấu']) assert.ok(!text.includes(gone), `${gone}: ${text}`);
+  for (const kept of ['Mã hồ sơ', 'đã duyệt.', 'WIMMWAM']) assert.ok(text.includes(kept), `${kept}: ${text}`);
   assert.deepEqual(appErrors(ctx.logs), []);
 });
