@@ -678,7 +678,7 @@ export class DocSession extends EventTarget {
       loadedDocs = new Map();
       for (const id of usedIds) loadedDocs.set(id, this.getLibDoc(id));
     }
-    return buildPdf({
+    const built = await buildPdf({
       sources,
       loadedDocs,
       baseId: !standalone && this.baseId && sources[this.baseId] ? this.baseId : null,
@@ -693,6 +693,14 @@ export class DocSession extends EventTarget {
       onProgress,
       imageReplacer: editImagePixels,
     });
+    // A change that could not be written is missing in the file: the user is
+    // told on which page, whatever the file is for.
+    const lost = built.warnings.map((w) => /^(?:form|annotation|annot-edit|content-edit):(\d+):/.exec(w)).filter(Boolean);
+    if (lost.length) {
+      console.warn('changes missing in the file', built.warnings);
+      this.emit('incomplete', { pages: [...new Set(lost.map((m) => Number(m[1])))].sort((a, b) => a - b) });
+    }
+    return built;
   }
 
   /**

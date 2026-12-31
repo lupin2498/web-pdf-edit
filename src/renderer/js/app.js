@@ -1022,7 +1022,6 @@ export class App {
       if (current) toast(t('file.saved', { name: basename(path), size: formatBytes(res.size) }), { type: 'success' });
       else toast(t('file.savedEarlier', { name: basename(path), size: formatBytes(res.size) }), { type: 'success', timeout: 9000 });
       if (marked) toast(t('redact.stillMarked', { n: marked }), { timeout: 12000 });
-      if (res.warnings && res.warnings.length) console.warn('save warnings', res.warnings);
       return true;
     } catch (e) {
       console.error(e);

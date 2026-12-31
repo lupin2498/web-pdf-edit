@@ -33,6 +33,7 @@ export async function ensureCssFace(descriptor) {
     return name;
   })();
   cssPending.set(descriptor.id, p);
+  p.catch(() => cssPending.delete(descriptor.id));
   return p;
 }
 

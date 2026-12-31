@@ -207,7 +207,7 @@ export class FontRegistry {
       } catch (e) {
         // (no connection: the next use tries again, the failure is not kept)
         this.pending.delete(descriptor.id);
-        throw e;
+        throw Object.assign(new Error(`font ${descriptor.id}: ${(e && e.message) || e}`), { code: 'fontUnavailable' });
       }
       if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
       if (bytes[0] === 0x74 && bytes[1] === 0x74 && bytes[2] === 0x63 && bytes[3] === 0x66) {

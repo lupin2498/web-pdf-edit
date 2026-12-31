@@ -248,6 +248,7 @@ export class DocView {
       const page = this.session.state.pages.findIndex((p) => p.uid === detail.uid) + 1;
       if (page) toast(errorMessage(Object.assign(new Error(detail.detail), { code: detail.code, params: { page } })), { type: 'error', timeout: 12000 });
     });
+    this.session.addEventListener('incomplete', ({ detail }) => toast(t('file.incomplete', { pages: detail.pages.join(', ') }), { type: 'error', timeout: 15000 }));
     this.session.addEventListener('restrictions', () => {
       this.updateBanner();
       this.app.updateRibbonState();

@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PDFDocument, PDFName, PDFDict } from '@cantoo/pdf-lib';
+import { PDFArray, PDFDocument, PDFName, PDFDict } from '@cantoo/pdf-lib';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { buildPdf, buildPagePreview, readOutline } from '../../src/core/builder.js';
+import { FontRegistry } from '../../src/core/fonts.js';
 import { ensureFixtures, fixture, pdfText, wordBoxes, findWord, approx, writeOut, ROOT } from './helpers.mjs';
 import { nodeFontRegistry, assetStore } from './node-env.mjs';
+import { formFieldsPdf } from '../fixtures/form-fields.mjs';
 
 const registry = nodeFontRegistry();
 let uid = 0;
@@ -223,6 +225,64 @@ test('edits and deletes existing annotations, fills forms', async () => {
   assert.ok(names.includes('name'));
   assert.equal(form.getTextField('name').getText(), 'Trần Văn Ơn');
   assert.ok(pdfText(bytes, { page: 1 }).includes('Trần Văn Ơn'));
+});
+
+test('a choice in a form replaces the one before, is written with the value of the option and drawn with its text', async () => {
+  const src = await formFieldsPdf();
+  const jsDoc = await pdfjsDoc(src);
+  const widget = Object.fromEntries((await (await jsDoc.getPage(1)).getAnnotations()).filter((a) => a.fieldName).map((a) => [a.fieldName, a.id]));
+  const fill = async (values) => {
+    const formValues = { a: Object.fromEntries(Object.entries(values).map(([name, value]) => [widget[name], { value }])) };
+    const { bytes, warnings } = await build({ sources: { a: { bytes: src } }, baseId: 'a', pages: [entry('a', 0)], formValues });
+    assert.deepEqual(warnings, []);
+    const lib = await PDFDocument.load(bytes, { updateMetadata: false });
+    const field = (name) => {
+      const dict = lib.getForm().getField(name).acroField.dict;
+      const one = (o) => (o && o.decodeText ? o.decodeText() : o);
+      const v = lib.context.lookup(dict.get(PDFName.of('V')));
+      const idx = lib.context.lookup(dict.get(PDFName.of('I')));
+      return { v: v instanceof PDFArray ? v.asArray().map(one) : one(v), i: idx ? idx.asArray().map((n) => n.asNumber()) : undefined };
+    };
+    // The words drawn inside the drop-down "combo" (at the top of the page).
+    const inCombo = wordBoxes(bytes, 1).filter((w) => w.rect[0] > 145 && w.rect[1] > 665 && w.rect[3] < 695).map((w) => w.text);
+    return { field, inCombo, text: pdfText(bytes, { page: 1 }), out: await (await (await pdfjsDoc(bytes)).getPage(1)).getAnnotations() };
+  };
+
+  // A drop-down that had a value already: one value again, not both.
+  const one = await fill({ combo: 'SG', comboedit: 'b', list: 'SG', multi: ['SG', 'HN'], 'group.many': ['DN', 'SG'] });
+  assert.deepEqual(one.field('combo'), { v: 'SG', i: undefined });
+  assert.deepEqual(one.field('comboedit'), { v: 'b', i: undefined });
+  assert.deepEqual(one.field('list'), { v: 'SG', i: undefined });
+  assert.deepEqual(one.field('multi'), { v: ['HN', 'SG'], i: [0, 2] });
+  assert.deepEqual(one.field('group.many'), { v: ['DN', 'SG'], i: [1, 2] });
+  assert.equal(one.out.find((a) => a.fieldName === 'combo').multiSelect, false, 'a drop-down does not become a list of many');
+  assert.deepEqual(one.out.find((a) => a.fieldName === 'combo').fieldValue, ['SG']);
+  // What is seen is the text of the option, not its value.
+  assert.deepEqual(one.inCombo, ['Sài', 'Gòn']);
+  assert.doesNotMatch(one.text, /\b(HN|SG|DN)\b/);
+
+  // Text of one's own where the field takes it; nothing chosen any more.
+  const two = await fill({ comboedit: 'Tự gõ', combo: ' ', list: null, multi: [] });
+  assert.equal(two.field('comboedit').v, 'Tự gõ');
+  assert.match(two.text, /Tự gõ/);
+  assert.equal(two.field('combo').v, undefined);
+  assert.equal(two.field('multi').v, undefined);
+});
+
+test('a file whose text cannot be drawn is not made: the fonts could not be loaded', async () => {
+  await ensureFixtures();
+  const src = fixture('forms.pdf');
+  const textWidget = (await (await (await pdfjsDoc(src)).getPage(1)).getAnnotations()).find((a) => a.fieldType === 'Tx');
+  const refused = new FontRegistry(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  await assert.rejects(
+    buildPdf({ registry: refused, assets: assetStore({}), sources: { a: { bytes: src } }, baseId: 'a', pages: [entry('a', 0)], formValues: { a: { [textWidget.id]: { value: 'Trần Văn Ơn' } } } }),
+    { code: 'fontUnavailable' }
+  );
+  // A note with text of its own is no different.
+  const note = { id: 'n', type: 'stamp', rect: [50, 50, 200, 90], label: 'ĐÃ DUYỆT', color: [0.8, 0, 0] };
+  await assert.rejects(buildPdf({ registry: refused, assets: assetStore({}), sources: { a: { bytes: src } }, baseId: 'a', pages: [entry('a', 0, { objects: [note] })] }), { code: 'fontUnavailable' });
 });
 
 test('encrypts output and opens encrypted sources', async () => {

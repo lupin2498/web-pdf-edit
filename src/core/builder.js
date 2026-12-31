@@ -365,6 +365,63 @@ function applyAnnotationEdits(doc, page, edits, gone = new Set()) {
   }
 }
 
+/**
+ * Chooses from a drop-down or a list. An option may have a value of its own
+ * next to the text that is shown ("HN", shown as "Hà Nội"): the value is
+ * what the field holds, the text is what is drawn. The library knows only the
+ * text: it refused a value, or added the new choice to the old one.
+ */
+function fillChoice(field, dict, vals, { many, list, font }) {
+  const text = (o) => o.decodeText();
+  const acro = field.acroField;
+  const options = acro.getOptions();
+  const chosen = [];
+  for (const v of many ? vals : vals.slice(0, 1)) {
+    let at = options.findIndex((o) => text(o.value) === v);
+    if (at < 0) at = options.findIndex((o) => text(o.display) === v);
+    if (at >= 0) chosen.push({ at, value: v === text(options[at].value) ? v : text(options[at].value), shown: text(options[at].display) });
+    // (typed into a drop-down that takes other texts; a blank entry is none)
+    else if (v.trim()) chosen.push({ at: -1, value: v, shown: v });
+  }
+  chosen.sort((a, b) => a.at - b.at);
+  const context = dict.context;
+  const setValue = (texts) => {
+    if (!texts.length) dict.delete(N('V'));
+    else dict.set(N('V'), texts.length > 1 ? context.obj(texts.map(pdfText)) : pdfText(texts[0]));
+  };
+  // A list is drawn from its first option on: one that is further down than
+  // the box is high would be chosen and not be seen.
+  const stored = dict.get(N('Opt'));
+  const top = list && chosen.length ? firstShown(field, options.length, chosen[0].at, font) : 0;
+  if (list) {
+    if (top) dict.set(N('TI'), PDFNumber.of(top));
+    else dict.delete(N('TI'));
+  }
+  try {
+    setValue(chosen.map((c) => c.shown));
+    if (top) dict.set(N('Opt'), context.obj(options.slice(top).map((o) => o.display)));
+    field.updateAppearances(font);
+  } finally {
+    if (top) dict.set(N('Opt'), stored);
+    setValue(chosen.map((c) => c.value));
+    const at = chosen.map((c) => c.at).filter((i) => i >= 0);
+    if (many && at.length) dict.set(N('I'), context.obj(at));
+    else dict.delete(N('I'));
+  }
+}
+
+// The option a list starts with so that option `at` is inside its box. (A
+// list without a font size is written as small as it takes to show them all.)
+function firstShown(field, count, at, font) {
+  const widget = field.acroField.getWidgets()[0];
+  const da = widget && (widget.getDefaultAppearance() || field.acroField.getDefaultAppearance());
+  const size = Number((/([\d.]+)\s+Tf/.exec(da || '') || [])[1]);
+  if (!(size > 0) || at < 0) return 0;
+  const line = font.heightAtSize(size) * 1.2;
+  const rows = Math.max(1, Math.floor((widget.getRectangle().height - 2) / line));
+  return at < rows ? 0 : Math.min(at, Math.max(0, count - rows));
+}
+
 async function applyFormValues(doc, pages, entriesBySource, formValues, registry, warnings) {
   if (!formValues) return;
   const context = doc.context;
@@ -389,17 +446,20 @@ async function applyFormValues(doc, pages, entriesBySource, formValues, registry
       // Terminal field: the widget itself when merged, else its parent.
       let fieldDict = e.dict.get(N('T')) || e.dict.get(N('FT')) ? e.dict : resolve(context, e.dict.get(N('Parent')));
       if (!(fieldDict instanceof PDFDict)) continue;
-      let ft = nameOf(get(context, fieldDict, 'FT'));
-      let cur = fieldDict;
-      let guard = 0;
-      while (!ft && guard++ < 32) {
-        cur = resolve(context, cur.get(N('Parent')));
-        if (!(cur instanceof PDFDict)) break;
-        ft = nameOf(get(context, cur, 'FT'));
-      }
+      // (its kind and its flags may be those of the field it belongs to)
+      const inherited = (key) => {
+        let cur = fieldDict;
+        for (let guard = 0; cur instanceof PDFDict && guard < 32; guard++) {
+          const found = get(context, cur, key);
+          if (found !== undefined) return found;
+          cur = resolve(context, cur.get(N('Parent')));
+        }
+        return undefined;
+      };
+      const ft = nameOf(inherited('FT'));
       const fieldRef = context.getObjectRef(fieldDict) || (e.ref instanceof PDFRef ? e.ref : null);
       if (!fieldRef) continue;
-      const flags = numberOf(context, fieldDict.get(N('Ff')), 0);
+      const flags = numberOf(context, inherited('Ff'), 0);
       try {
         if (ft === 'Tx') {
           if (handledFields.has(fieldRef.tag)) continue;
@@ -442,20 +502,14 @@ async function applyFormValues(doc, pages, entriesBySource, formValues, registry
           handledFields.add(fieldRef.tag);
           const isCombo = (flags & (1 << 17)) !== 0;
           const vals = Array.isArray(value) ? value.map(String) : value == null ? [] : [String(value)];
-          if (isCombo) {
-            const field = PDFDropdown.of(PDFAcroComboBox.fromDict(fieldDict, fieldRef), fieldRef, doc);
-            if (vals.length) field.select(vals[0], true);
-            else field.clear();
-            field.updateAppearances(await getFont());
-          } else {
-            const field = PDFOptionList.of(PDFAcroListBox.fromDict(fieldDict, fieldRef), fieldRef, doc);
-            if (vals.length) field.select(vals, false);
-            else field.clear();
-            field.updateAppearances(await getFont());
-          }
+          const field = isCombo
+            ? PDFDropdown.of(PDFAcroComboBox.fromDict(fieldDict, fieldRef), fieldRef, doc)
+            : PDFOptionList.of(PDFAcroListBox.fromDict(fieldDict, fieldRef), fieldRef, doc);
+          fillChoice(field, fieldDict, vals, { many: !isCombo && (flags & (1 << 21)) !== 0, list: !isCombo, font: await getFont() });
         }
       } catch (err) {
-        warnings.push(`form:${e.srcId}:${err && err.message ? err.message : err}`);
+        if (err && err.code === 'fontUnavailable') throw err;
+        warnings.push(`form:${i + 1}:${e.srcId}:${err && err.message ? err.message : err}`);
       }
     }
   }
@@ -787,7 +841,8 @@ export async function buildPdf(opts) {
         const ref = await createAnnotation(ctx, page, obj);
         if (ref) addAnnotationToPage(base, page, ref);
       } catch (err) {
-        warnings.push(`annotation:${obj.type}:${err && err.message ? err.message : err}`);
+        if (err && err.code === 'fontUnavailable') throw err;
+        warnings.push(`annotation:${i + 1}:${obj.type}:${err && err.message ? err.message : err}`);
       }
     }
     if (opts.onProgress) opts.onProgress((i + 1) / total);
