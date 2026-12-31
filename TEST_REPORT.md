@@ -1,12 +1,88 @@
 # Báo cáo kiểm thử
 
-Đợt mới nhất: 20–21/11/2026 (đợt 2 trước khi chạy thật có thu tiền); bổ sung 23/12/2026 (cài đặt như ứng dụng) và 30/12/2026 (bản miễn phí cho GitHub Pages; sửa chữ trên bản scan) · Node.js 22.23 · Chromium (Playwright 1.63) · Linux · CI GitHub Actions (ubuntu-latest).
-Các đợt trước: 19/11/2026 (đợt 1) và 12/11/2026, ở phần sau của báo cáo.
+Đợt mới nhất: 31/12/2026 (đợt 3, soát mã mới và bản miễn phí đang chạy) · Node.js 22.23 · Chromium (Playwright 1.63), WebKitGTK · Linux · CI GitHub Actions (ubuntu-latest).
+Các đợt trước, ở phần sau của báo cáo: bổ sung 30/12/2026 (bản miễn phí cho GitHub Pages; sửa chữ trên bản scan) và 23/12/2026 (cài đặt như ứng dụng); 20–21/11/2026 (đợt 2 trước khi chạy thật có thu tiền); 19/11/2026 (đợt 1); 12/11/2026.
 
 ```bash
 npm test            # unit + API
 npm run test:e2e    # build rồi chạy test giao diện
 ```
+
+## Đợt 3 – 31/12/2026 (sau khi bản miễn phí đã lên GitHub Pages)
+
+Soát lại khoảng 12.400 dòng mã mới chưa ai đọc lại (sửa chữ trên bản scan, biên tập xóa vĩnh viễn, ứng dụng cài đặt, bản tĩnh), chạy bản tĩnh như người dùng GitHub Pages dùng, và săn lỗi bằng thao tác ngẫu nhiên. **Sửa 28 lỗi: 4 nghiêm trọng, 8 cao, 7 trung bình, 9 thấp.** Tệp giao ra được kiểm bằng công cụ độc lập (poppler, pypdf), không chỉ bằng hàm của dự án.
+
+**Cả 28 lỗi đều có trong bản đang chạy trên GitHub Pages** (xuất từ `af2f8f7`), và chỉ hết khi xuất lại `docs/` (README, mục GitHub Pages). Đợt này không động tới `docs/`.
+
+### Lỗi đã sửa
+
+| # | Mức độ | Lỗi (người dùng thấy gì) | Test hồi quy | Commit |
+|---|---|---|---|---|
+| D1 | Nghiêm trọng | Sửa một dòng chữ rồi biên tập một phần của chính dòng đó: chữ cũ đã thay hiện lại trong tệp | unit `redact-content` | cbfaa1c |
+| D2 | Nghiêm trọng | Biên tập bỏ sót chữ và hình vẽ bằng mẫu tô (pattern), mặt nạ, đường cắt, chữ đã chuyển thành nét vẽ, form lồng nhau: nhìn thì đen, nội dung còn trong tệp. Nay xóa thật; chỗ không đọc được thì từ chối xuất | unit `redact-content` | cbfaa1c |
+| D3 | Nghiêm trọng | Ghi chú, liên kết, trường biểu mẫu ghi thẳng trong danh sách của trang (không có số riêng) nằm dưới vùng biên tập vẫn còn trong tệp | unit `redact-leftovers`, e2e 33 | a54e190 |
+| D4 | Nghiêm trọng | Trang scan: biên tập xong rồi sửa một dòng gần đó thì nét mực hoặc chữ vừa bị xóa trở lại | unit `scan-redact`, e2e 36 | 4905f92 |
+| D5 | Cao | Với ghi chú, trường ghi thẳng như ở D3: xóa, dời, điền chỉ thấy trên màn hình, tệp tải về vẫn như cũ | e2e 33 | a54e190 |
+| D6 | Cao | Tải về khi còn vùng đánh dấu chưa áp dụng: mở lại tệp thì không áp dụng được các dấu đó nữa, và không ai báo rằng nội dung còn nguyên | e2e 36 | 4905f92 |
+| D7 | Cao | Sao chép hoặc dời ô đen của một lần biên tập: ô mới chỉ che, không xóa. Nay nó trở lại thành dấu chờ áp dụng | e2e 36 | 4905f92 |
+| D8 | Cao | Biểu mẫu: chọn giá trị khác ở danh sách thả xuống đã có giá trị thì tệp ghi cả hai | e2e 37 | 2637d82 |
+| D9 | Cao | Biểu mẫu: ô chọn có mã khác với chữ hiển thị thì lựa chọn mất im lặng, hoặc tệp hiện mã thay cho chữ | e2e 37 | 2637d82 |
+| D10 | Cao | Điền biểu mẫu khi không tải được phông: vẫn giao tệp với chữ cũ, vẫn trừ trang. Nay dừng, báo rõ, không trừ trang | e2e 37 | 2637d82 |
+| D11 | Cao | Đổi chữ của ô chữ đã lưu trong tệp (hoặc do phần mềm khác tạo): danh sách ghi chú đổi, chữ trên trang và trong tệp vẫn là chữ cũ | unit `free-text`, e2e 38 | 3b877e5 |
+| D12 | Cao | Trang nhân bản, hoặc trang chèn hai lần: chữ, chữ ký, dấu, số trang đặt lên một trang hiện cả ở trang kia trong tệp tải về | unit `builder`, e2e 28 | 9b9b819 |
+| D13 | Trung bình | Bấm "Áp dụng" ngay sau khi gõ chữ vào vùng đã đánh dấu, lúc phông chưa tải xong: chữ đó không bị xóa, nằm lại trong tệp | e2e 25 | a54e190 |
+| D14 | Trung bình | "Tìm và biên tập" bỏ qua trang scan mà không nói: người dùng tưởng cái tên đã hết | e2e 36 | 4905f92 |
+| D15 | Trung bình | Mạng hoặc máy chậm: bộ nhận dạng chữ bị coi là treo sau 90 giây dù vẫn đang chạy, báo lỗi sai (suy từ mã, dựng lại bằng đồng hồ giả) | unit `ocr-engine` | 1ef1e3e |
+| D16 | Trung bình | Tài liệu scan dài: ảnh giải nén của mọi trang đã xem nằm lại trong bộ nhớ (60 trang: 1,7 GB, nay 1,0 GB) | e2e 22 | 15e802f |
+| D17 | Trung bình | "Tìm và biên tập" không nói về trang đọc không được, và về cùng chữ đó trong trường biểu mẫu, ghi chú, liên kết, mục lục, thuộc tính, tên tệp đính kèm. Nay báo rõ ở đâu | e2e 36 | 05cc5af |
+| D18 | Trung bình | Bấm đúp bằng công cụ Chọn không mở gì: chữ đã gõ, ô chữ, ghi chú, liên kết. Hồi quy từ đợt 2 (sửa lỗi kéo) | e2e 26 | e0b32bc |
+| D19 | Trung bình | "Sửa ghi chú" ở bảng ghi chú mở ô trống cho ô chữ vừa đặt, bấm OK không đổi gì | e2e 38 | 3b877e5 |
+| D20 | Thấp | Đổi cỡ ô chữ khi chưa tải được phông: báo lỗi và mất thay đổi | e2e 25 | 87deff6 |
+| D21 | Thấp | Đang hiện "Đang xử lý" mà phím tắt vẫn chạy: hoàn tác, lưu, đổi thẻ | e2e 28 | 85efd30 |
+| D22 | Thấp | "Chèn trang trắng, cùng cỡ trang hiện tại" cạnh trang ngang lại ra trang dọc | e2e 28 | 85efd30 |
+| D23 | Thấp | Bấm đúp bằng công cụ ghi chú đặt hai ghi chú chồng nhau | e2e 26 | e0b32bc |
+| D24 | Thấp | Sửa ghi chú nhiều dòng thì mất chỗ xuống dòng | e2e 38 | 3b877e5 |
+| D25 | Thấp | Tài liệu cấm sửa: sửa và xóa ghi chú từ bảng ghi chú không bị từ chối bằng thông báo | e2e 08 | 3b877e5 |
+| D26 | Thấp | Trang scan có dòng chỉ gồm vài chữ hẹp (l, i, 1) có thể làm hỏng việc đọc cả trang | unit `scan-lines` | 415874a |
+| D27 | Thấp | Gõ ngay khi hộp thoại vừa mở thì mất vài chữ đầu | e2e 38 | 5bdc5ad |
+| D28 | Thấp | Xoay trang đúng lúc nó đang được vẽ: lỗi trong bảng điều khiển của trình duyệt, không thấy gì trên trang | e2e 28 | 42708b4 |
+
+Mọi lỗi được dựng lại trên mã cũ, trừ các dòng ghi "suy từ mã". Test mới đều đỏ trên mã cũ hoặc khi bỏ bản sửa.
+
+### Test mới
+
+| Bộ test | Thêm | Kiểm gì |
+|---|---|---|
+| Unit `redact-content`, `redact-leftovers`, `scan-redact` | 14 | Biên tập trên mẫu tô, mặt nạ, chữ thành nét, form lồng nhau, ghi chú ghi thẳng trong trang, dòng scan đã sửa; không đọc được thì không giao tệp |
+| Unit `builder`, `free-text`, `ocr-engine`, `scan-lines` | 12 | Hai trang dùng chung nội dung; ô chữ có sẵn được viết lại; bộ nhận dạng trên mạng chậm (đồng hồ giả); dòng chỉ có chữ hẹp |
+| Giao diện `36-redact-leftovers` | 7 | Sửa rồi biên tập rồi sửa tiếp trên trang scan, dấu chưa áp dụng, ô đen bị dời hoặc chép, báo về trang và chỗ chưa tìm |
+| Giao diện `37-form-fields`, `38-saved-text-box` | 6 | Tệp tải về đọc lại bằng poppler: lựa chọn trong biểu mẫu, chữ mới của ô chữ có sẵn; không có phông thì không giao tệp, không trừ trang |
+| Giao diện `08`, `22`, `25`, `26`, `28`, `33` | 10 | Tài liệu cấm sửa, bộ nhớ sau 60 trang scan, chữ đang lưu lúc biên tập, bấm đúp, phím lúc đang xử lý, trang nhân bản, trang xoay giữa lúc vẽ |
+
+Tổng sau đợt 3, chạy tại máy ngày 31/12/2026: unit 197/197, API 199/199, giao diện 307/307 (299 trên Chromium, 8 trên WebKitGTK).
+
+### Kiểm ngoài bộ test
+
+- **Bản tĩnh:** chạy cả bộ test giao diện trên một bản xuất miễn phí phát dưới `/web-pdf-edit/`. Mọi lần đỏ đều do bản này không có phần tương ứng (tính trang, thanh toán, tài khoản, trang giới thiệu, header của máy chủ); không có lỗi riêng của bản tĩnh. Trên WebKitGTK: mở có mật khẩu, sửa chữ, ô chữ, ký, biểu mẫu, gộp, tách, in, biên tập 4 loại ảnh scan, không lỗi trang nào.
+- **Thao tác ngẫu nhiên:** 56 lượt, mỗi lượt 240 thao tác có hạt giống cố định; so trạng thái trước và sau hoàn tác, mở tệp tải về bằng poppler và pypdf. 24 lượt đầu tìm ra D12 và D28; 32 lượt sau khi sửa không ra thêm lỗi.
+- **Biên tập:** 11 tệp × 60 vùng ngẫu nhiên: không vùng nào còn chữ bên trong khi đọc bằng poppler. "Tìm và biên tập" trên chữ ở 20 tư thế (xoay, nghiêng, kéo giãn, lật): 18 đúng; hai tư thế còn lại ở mục giới hạn.
+- **12 văn bản scan thật:** độ chính xác nhận dạng không đổi so với trước đợt này (đúng 98,3–99,3 % ký tự).
+- **60 trang scan:** mở 1,1 giây; đọc một trang 3,1–3,3 giây; đổi thẻ, đóng, rời chế độ Sửa giữa lúc đọc đều không sao; tải xuống 34 MB trong 0,6 giây.
+
+### Giới hạn và phần chưa kiểm được
+
+- "Tìm kiếm" và "Tìm và biên tập" không thấy từ được viết giãn chữ (H Ợ P  Đ Ồ N G): phải tô vùng bằng tay. Với chữ lật gương, biên tập lấy thêm vài chữ bên cạnh.
+- Chữ trùng với phần đã biên tập trong mục lục, thuộc tính tài liệu, tên tệp đính kèm, trường biểu mẫu không tự bị xóa; "Tìm và biên tập" báo còn ở đâu. Chưa xử lý và chưa báo: mã JavaScript của trang, tên điểm đến.
+- Trang nhiễu nặng đọc mất 15–19 giây. Nền in chấm (halftone) có thể hiện thành vài dòng chấm sửa được.
+- Trên WebKit, biên tập một trang scan JPEG 2000 mất khoảng 9,5 giây.
+- Sau khi trang được cập nhật, thẻ đang mở từ trước mà chưa dùng tới bộ nhận dạng chữ phải tải lại trang mới dùng được.
+- Đổi nhiều ảnh lớn thành trang không hiện "Đang xử lý".
+- Vẫn chưa thử trên điện thoại thật và Safari thật; con số bộ nhớ đo trên Chromium máy tính.
+
+### Đề xuất cho chủ dự án
+
+1. **Nên xuất lại `docs/`:** các lỗi nghiêm trọng ở trên đang có trên trang mọi người dùng.
+2. Đưa hai cách kiểm đã ra kết quả vào CI: bộ test giao diện chạy trên bản tĩnh, và thao tác ngẫu nhiên có hạt giống.
 
 ## Bổ sung 30/12/2026 – sửa chữ trên bản scan
 
