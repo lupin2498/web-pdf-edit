@@ -172,8 +172,8 @@ test('a double click with the Select tool opens a text, a text box, a note and a
   await doubleClick(page, at(ids.note));
   await page.waitForTimeout(200);
   assert.equal((await open()).note, true, 'the note opens');
-  await page.evaluate(() => window.__app.activeDoc.overlay.clearSelection());
-  await page.waitForTimeout(500);
+  await close();
+  assert.equal((await open()).note, false, 'the note is closed again: it would lie on the link');
   await doubleClick(page, at(ids.link));
   await page.waitForTimeout(200);
   assert.equal((await open()).dialog, 'https://example.com/', 'the address of the link can be changed');
