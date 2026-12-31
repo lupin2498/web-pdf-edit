@@ -326,8 +326,57 @@ test('text typed while the fonts cannot be fetched is kept, said, and downloaded
     const had = downloadCount(off, 'standard.pdf');
     await page.keyboard.press('Control+s');
     assert.match(textOf(await waitNewDownload(off, 'standard.pdf', had)), /Hợp đồng số 7/);
+    // What is typed from now on is shown in its own font on the page as well.
+    await typeOnPage(page, 'Hợp đồng số 8', 200, 420);
+    await page.keyboard.press('Escape');
+    await waitUntil(page, () => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.text === 'Hợp đồng số 8'));
+    await waitUntil(page, () => [...document.fonts].some((f) => /pe-font-/.test(f.family) && f.status === 'loaded'));
     assert.deepEqual(appErrors(off.logs).filter((l) => !/ERR_FAILED/.test(l)), []);
   } finally {
     await off.close();
+  }
+});
+
+test('a text that is still being stored when the redactions are applied is redacted as well', async () => {
+  // It is stored once its font is there. "Apply" did not wait for it: the
+  // text came into the document afterwards, on top of the black box.
+  let release;
+  const fonts = new Promise((resolve) => {
+    release = resolve;
+  });
+  const own = await launchApp({ env: { FREE_PAGES: '100' } });
+  try {
+    const { page, context } = own;
+    await openDoc(page, path.join(FIXTURES, 'standard.pdf'));
+    await page.click('.ribbon-tab[data-rtab="protect"]');
+    await page.click('.rb-btn[data-cmd="redact"]:not([disabled])');
+    const at = await pageBox(page);
+    await page.mouse.move(at.x + 150, at.y + 250);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 250, at.y + 300, { steps: 4 });
+    await page.mouse.move(at.x + 480, at.y + 380, { steps: 4 });
+    await page.mouse.up();
+    await waitUntil(page, () => window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'redact'));
+    await context.route('**/assets/fonts/**', async (route) => {
+      await fonts;
+      await route.continue();
+    });
+    await page.evaluate(() => window.__app.activeDoc.setTool('addText'));
+    await page.mouse.click(at.x + 200, at.y + 300);
+    await page.keyboard.type('SECRETNAME');
+    await page.click('.rb-btn[data-cmd="applyRedact"]:not([disabled])');
+    await page.waitForTimeout(500);
+    release();
+    await page.click('.modal .btn.danger');
+    await waitUntil(page, () => !window.__app.activeDoc.session.state.pages[0].objects.some((o) => o.type === 'redact'));
+    await page.evaluate(() => window.__app.activeDoc.session.settled());
+    const had = downloadCount(own, 'standard.pdf');
+    await page.keyboard.press('Control+s');
+    const file = await waitNewDownload(own, 'standard.pdf', had);
+    assert.doesNotMatch(textOf(file), /SECRET/);
+    assert.deepEqual(appErrors(own.logs), []);
+  } finally {
+    release();
+    await own.close();
   }
 });
