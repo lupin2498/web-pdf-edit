@@ -37,10 +37,41 @@ export function collectGarbage(doc, extraRoots = []) {
   return removed;
 }
 
-// Names of the XObjects a content stream draws.
+// The parts of a resource dictionary whose entries bring content of their own:
+// pictures and forms, patterns, and the masks among the graphics states.
+const DRAWN = ['XObject', 'Pattern', 'ExtGState'];
+
+// What an entry of these parts draws with: the reference of a picture, form
+// or pattern; the group of the mask of a graphics state.
+function drawnRef(ctx, part, value) {
+  if (part !== 'ExtGState') return value instanceof PDFRef ? value : null;
+  const state = resolve(ctx, value);
+  const mask = state instanceof PDFDict && getDict(ctx, state, 'SMask');
+  const group = mask && mask.get(N('G'));
+  return group instanceof PDFRef ? group : null;
+}
+
+// seen: dictionaries that are left out, and the ones that were gone through.
+function* drawnEntries(ctx, resources, seen) {
+  for (const part of DRAWN) {
+    const dict = resources && getDict(ctx, resources, part);
+    if (seen && seen.has(dict)) continue;
+    if (seen) seen.add(dict);
+    for (const [key, value] of dict ? dict.entries() : []) {
+      const ref = drawnRef(ctx, part, value);
+      if (ref) yield { dict, key, ref, name: `${part}/${key.decodeText()}` };
+    }
+  }
+}
+
+// What a content stream draws with, as "part/name".
+const OPERATORS = { Do: 'XObject', gs: 'ExtGState', scn: 'Pattern', SCN: 'Pattern', sc: 'Pattern', SC: 'Pattern' };
 function drawnNames(bytes) {
   const names = new Set();
-  for (const op of parseContentStream(bytes)) if (op.op === 'Do' && op.args[0] instanceof PdfName) names.add(op.args[0].name);
+  for (const op of parseContentStream(bytes)) {
+    const name = OPERATORS[op.op] && op.args.at(-1);
+    if (name instanceof PdfName) names.add(`${OPERATORS[op.op]}/${name.name}`);
+  }
   return names;
 }
 
@@ -64,17 +95,17 @@ function drawer(ctx, obj) {
   return null;
 }
 
-// Names of what a drawer draws; a form without resources of its own draws
-// with those of whoever draws it. null: its content cannot be read.
+// Names of what a drawer draws ("part/name"); a form without resources of its
+// own draws with those of whoever draws it. null: its content cannot be read.
 function namesDrawnBy(ctx, { resources, contents }) {
-  const xobj = getDict(ctx, resources, 'XObject');
+  const entries = new Map([...drawnEntries(ctx, resources)].map((e) => [e.name, e.ref]));
   const names = new Set();
   const read = (bytes, depth) => {
     for (const name of drawnNames(bytes)) {
       if (names.has(name)) continue;
       names.add(name);
-      const form = resolve(ctx, xobj.get(N(name)));
-      if (depth < 12 && form instanceof PDFStream && nameOf(resolve(ctx, form.dict.get(N('Subtype')))) === 'Form' && !getDict(ctx, form.dict, 'Resources')) read(streamContents(form), depth + 1);
+      const form = entries.has(name) && ctx.lookup(entries.get(name));
+      if (depth < 12 && form instanceof PDFStream && nameOf(resolve(ctx, form.dict.get(N('Subtype')))) !== 'Image' && !getDict(ctx, form.dict, 'Resources')) read(streamContents(form), depth + 1);
     }
   };
   try {
@@ -86,7 +117,7 @@ function namesDrawnBy(ctx, { resources, contents }) {
 }
 
 /**
- * Lets go of pictures and forms a page drew before it was edited, or that
+ * Lets go of pictures, forms, patterns and masks a page drew before it was edited, or that
  * were on a page that is gone (`refs`), when nothing draws them any more, and
  * removes what is not needed then. The resources of a page, or of all pages
  * together, go on naming them: the whole picture would stay in the file, and
@@ -101,12 +132,9 @@ export function dropReplaced(doc, refs, renewed = new Map()) {
   if (![...refs].some((r) => ctx.lookup(r))) return;
   const drawnBy = new Map();
   const namedIn = [];
-  const xobjects = new Set();
+  const looked = new Set();
   const collect = (dict) => {
-    const xobj = dict && getDict(ctx, dict, 'XObject');
-    if (!xobj || xobjects.has(xobj)) return;
-    xobjects.add(xobj);
-    for (const [key, v] of xobj.entries()) if (v instanceof PDFRef && old.has(v.tag)) namedIn.push({ dict: xobj, key, tag: v.tag });
+    for (const e of drawnEntries(ctx, dict, looked)) if (old.has(e.ref.tag)) namedIn.push({ dict: e.dict, key: e.key, tag: e.ref.tag });
   };
   const objects = ctx.enumerateIndirectObjects();
   for (const [ref, obj] of objects) {
@@ -125,12 +153,10 @@ export function dropReplaced(doc, refs, renewed = new Map()) {
       }
     }
     const d = drawer(ctx, obj);
-    const xobj = d && d.resources ? getDict(ctx, d.resources, 'XObject') : null;
-    const mine = [];
-    if (xobj) for (const [key, v] of xobj.entries()) if (v instanceof PDFRef && old.has(v.tag)) mine.push([key, v]);
+    const mine = d && d.resources ? [...drawnEntries(ctx, d.resources)].filter((e) => old.has(e.ref.tag)) : [];
     if (!mine.length) continue;
     const names = namesDrawnBy(ctx, d);
-    drawnBy.set(ref.tag, mine.filter(([key]) => !names || names.has(key.decodeText())).map(([, v]) => v.tag));
+    drawnBy.set(ref.tag, mine.filter((e) => !names || names.has(e.name)).map((e) => e.ref.tag));
   }
   // What is drawn by something that is itself drawn, or by none of the old ones.
   const alive = new Set();
@@ -149,11 +175,10 @@ export function dropReplaced(doc, refs, renewed = new Map()) {
   }
 }
 
-/** The pictures and forms the resources of a page name, with those inside the forms. */
+/** The pictures, forms, patterns and masks the resources of a page name, with those inside them. */
 export function xobjectsOf(ctx, resources, out = new Map(), depth = 0) {
-  const xobj = getDict(ctx, resources, 'XObject');
-  for (const ref of xobj ? xobj.values() : []) {
-    if (!(ref instanceof PDFRef) || out.has(ref.tag)) continue;
+  for (const { ref } of drawnEntries(ctx, resources)) {
+    if (out.has(ref.tag)) continue;
     out.set(ref.tag, ref);
     const o = ctx.lookup(ref);
     if (o instanceof PDFStream && depth < 12) xobjectsOf(ctx, getDict(ctx, o.dict, 'Resources'), out, depth + 1);

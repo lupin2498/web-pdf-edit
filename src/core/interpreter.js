@@ -2,33 +2,15 @@
 // placement of text glyphs, images, form XObjects and vector paths in user
 // space. The result is used for text editing, redaction and image editing.
 import { parseContentStream, PdfName, PdfString, PdfDictValue } from './content-stream.js';
-import { multiply, applyPoint, IDENTITY, boundsOfPoints } from './matrix.js';
+import { multiply, applyPoint, IDENTITY, boundsOfPoints, intersectionRect, transformRect } from './matrix.js';
 import { FontInfoCache, defaultFontInfo } from './font-info.js';
 import { N, get, getDict, getArray, resolve, streamContents, nameOf, numberOf, refOf } from './pdf-objects.js';
 import { PDFStream, PDFArray, PDFDict, PDFName as PDFLibName, PDFRef } from '@cantoo/pdf-lib';
 
 const MAX_FORM_DEPTH = 12;
 
-function cloneState(s) {
-  return {
-    ctm: s.ctm,
-    fillSpace: s.fillSpace,
-    fill: s.fill,
-    strokeSpace: s.strokeSpace,
-    stroke: s.stroke,
-    fontRef: s.fontRef,
-    fontName: s.fontName,
-    fontInfo: s.fontInfo,
-    fontSize: s.fontSize,
-    tc: s.tc,
-    tw: s.tw,
-    th: s.th,
-    tl: s.tl,
-    rise: s.rise,
-    render: s.render,
-    fillAlpha: s.fillAlpha,
-  };
-}
+// (every value of the state is replaced, never changed in place)
+const cloneState = (s) => ({ ...s });
 
 function colorSpaceComponents(context, resources, name) {
   if (name === 'DeviceGray' || name === 'CalGray' || name === 'G') return { space: 'gray', n: 1 };
@@ -98,7 +80,7 @@ export function interpretContent(opts) {
   } = opts;
 
   const ops = parseContentStream(bytes);
-  const model = { bytes, ops, resources, textRuns: [], images: [], forms: [], paths: [], marked: [] };
+  const model = { bytes, ops, resources, textRuns: [], images: [], forms: [], paints: [], paths: [], clips: [], marked: [] };
 
   let gs = initialState
     ? { ...cloneState(initialState), ctm: baseCtm }
@@ -120,6 +102,11 @@ export function interpretContent(opts) {
         render: 0,
         fillAlpha: 1,
         blend: false,
+        // Bounds of what can be drawn on (null: everything), and the tiling
+        // patterns painted with: entries of a model's `paints`.
+        clip: null,
+        fillPattern: null,
+        strokePattern: null,
       };
   const stack = [];
   let tm = IDENTITY;
@@ -131,6 +118,10 @@ export function interpretContent(opts) {
   let pathSegments = [];
   let lastPoint = null;
   let subpathStart = null;
+  // The pieces of the current path: { startOp, endOp, bbox }; whether it
+  // becomes the clipping path.
+  let subpaths = [];
+  let clipping = false;
 
   const fontDict = resources ? getDict(context, resources, 'Font') : undefined;
   const xobjDict = resources ? getDict(context, resources, 'XObject') : undefined;
@@ -145,6 +136,73 @@ export function interpretContent(opts) {
   };
 
   const currentMc = () => (mcStack.length ? mcStack.map((m) => m) : null);
+
+  // Reads content that is drawn by this one; null when that is not possible.
+  const readInside = (stream, options) => {
+    if (depth >= MAX_FORM_DEPTH) return null;
+    try {
+      return interpretContent({
+        context,
+        bytes: streamContents(stream),
+        resources: getDict(context, stream.dict, 'Resources') || resources,
+        fontCache,
+        depth: depth + 1,
+        formStack: [...formStack, stream],
+        collectPaths,
+        ...options,
+      });
+    } catch {
+      return null;
+    }
+  };
+  const matrixOf = (dict) => {
+    const m = getArray(context, dict, 'Matrix');
+    return m && m.size() >= 6 ? [0, 1, 2, 3, 4, 5].map((k) => numberOf(context, m.get(k), k === 0 || k === 3 ? 1 : 0)) : IDENTITY;
+  };
+  const boxOf = (dict) => {
+    const b = getArray(context, dict, 'BBox');
+    return b && b.size() >= 4 ? [0, 1, 2, 3].map((k) => numberOf(context, b.get(k), 0)) : null;
+  };
+
+  // The cell of a tiling pattern or the group of a soft mask: content that
+  // is neither text nor a picture of the page and shows all the same. Read
+  // by those who need to know (redaction), when they need it.
+  const addPaint = (kind, opIndex, name, ref, stream, base, more = {}) => {
+    if (!(stream instanceof PDFStream) || formStack.includes(stream)) return null;
+    const matrix = multiply(matrixOf(stream.dict), base);
+    let read;
+    const paint = {
+      kind,
+      opIndex,
+      name,
+      ref: ref instanceof PDFRef ? ref : null,
+      stream,
+      matrix,
+      bbox: boxOf(stream.dict),
+      ...more,
+      read: () => (read === undefined ? (read = readInside(stream, { baseCtm: matrix })) : read),
+    };
+    model.paints.push(paint);
+    return paint;
+  };
+  const patternOf = (opIndex, name) => {
+    const patterns = resources ? getDict(context, resources, 'Pattern') : undefined;
+    const ref = patterns ? patterns.get(N(name)) : undefined;
+    const stream = resolve(context, ref);
+    if (!(stream instanceof PDFStream)) return null; // (a shading)
+    const steps = { xstep: numberOf(context, stream.dict.get(N('XStep')), 0), ystep: numberOf(context, stream.dict.get(N('YStep')), 0) };
+    return addPaint('pattern', opIndex, name, ref, stream, baseCtm, { ...steps, areas: [] });
+  };
+  const painted = (bbox, fill, stroke) => {
+    if (!(fill && gs.fillPattern) && !(stroke && gs.strokePattern)) return;
+    const area = gs.clip ? intersectionRect(gs.clip, bbox) : bbox;
+    if (!area) return;
+    if (fill && gs.fillPattern) gs.fillPattern.areas.push(area);
+    if (stroke && gs.strokePattern) gs.strokePattern.areas.push(area);
+  };
+  const clipTo = (bbox) => {
+    gs.clip = gs.clip ? intersectionRect(gs.clip, bbox) || [0, 0, 0, 0] : bbox;
+  };
 
   const showText = (elements, opIndex, opName) => {
     const fi = gs.fontInfo || defaultFontInfo();
@@ -238,6 +296,7 @@ export function interpretContent(opts) {
           : g.bbox.slice();
       }
       run.bbox = bb;
+      painted(bb, [0, 2, 4, 6].includes(gs.render), [1, 2, 5, 6].includes(gs.render));
     } else {
       run.bbox = null;
     }
@@ -245,29 +304,50 @@ export function interpretContent(opts) {
     model.textRuns.push(run);
   };
 
-  const recordPath = (opIndex, kind) => {
-    if (collectPaths && pathPoints.length) {
-      model.paths.push({
-        startOp: pathStartOp,
-        endOp: opIndex,
-        bbox: boundsOfPoints(pathPoints),
-        segments: pathSegments,
-        kind,
-        ctm: gs.ctm,
-        mc: currentMc(),
-      });
+  const endPath = (opIndex = -1) => {
+    if (clipping && pathPoints.length) {
+      const bbox = boundsOfPoints(pathPoints);
+      clipTo(bbox);
+      if (collectPaths && opIndex >= 0) model.clips.push({ startOp: pathStartOp, endOp: opIndex, bbox, subpaths, kind: 'clip', clips: true });
     }
+    clipping = false;
     pathPoints = [];
     pathStartOp = -1;
     pathSegments = [];
+    subpaths = [];
     lastPoint = null;
     subpathStart = null;
   };
 
-  const addPathPoint = (opIndex, x, y) => {
+  const recordPath = (opIndex, kind) => {
+    if (pathPoints.length) {
+      const bbox = boundsOfPoints(pathPoints);
+      painted(bbox, kind !== 'stroke', kind !== 'fill');
+      if (collectPaths) {
+        model.paths.push({
+          startOp: pathStartOp,
+          endOp: opIndex,
+          bbox,
+          segments: pathSegments,
+          subpaths,
+          kind,
+          clips: clipping,
+          ctm: gs.ctm,
+          mc: currentMc(),
+        });
+      }
+    }
+    endPath();
+  };
+
+  const addPathPoint = (opIndex, x, y, starts = false) => {
     if (pathStartOp < 0) pathStartOp = opIndex;
     const p = applyPoint(gs.ctm, x, y);
     pathPoints.push(p);
+    if (starts || !subpaths.length) subpaths.push({ startOp: opIndex, endOp: opIndex, bbox: [p[0], p[1], p[0], p[1]] });
+    const sub = subpaths[subpaths.length - 1];
+    sub.endOp = opIndex;
+    sub.bbox = [Math.min(sub.bbox[0], p[0]), Math.min(sub.bbox[1], p[1]), Math.max(sub.bbox[2], p[0]), Math.max(sub.bbox[3], p[1])];
     return p;
   };
   const addSegment = (a, b) => {
@@ -305,30 +385,37 @@ export function interpretContent(opts) {
           if (bm) gs.blend = !/^\/(Normal|Compatible)$/.test(String(bm));
           const mask = get(context, egs, 'SMask');
           if (mask) gs.masked = String(mask) !== '/None';
+          if (mask instanceof PDFDict) addPaint('mask', i, n, mask.get(N('G')), get(context, mask, 'G'), gs.ctm);
         }
         break;
       }
       case 'g':
+        gs.fillPattern = null;
         gs.fillSpace = 'gray';
         gs.fill = [num(0)];
         break;
       case 'G':
+        gs.strokePattern = null;
         gs.strokeSpace = 'gray';
         gs.stroke = [num(0)];
         break;
       case 'rg':
+        gs.fillPattern = null;
         gs.fillSpace = 'rgb';
         gs.fill = [num(0), num(1), num(2)];
         break;
       case 'RG':
+        gs.strokePattern = null;
         gs.strokeSpace = 'rgb';
         gs.stroke = [num(0), num(1), num(2)];
         break;
       case 'k':
+        gs.fillPattern = null;
         gs.fillSpace = 'cmyk';
         gs.fill = [num(0), num(1), num(2), num(3)];
         break;
       case 'K':
+        gs.strokePattern = null;
         gs.strokeSpace = 'cmyk';
         gs.stroke = [num(0), num(1), num(2), num(3)];
         break;
@@ -338,9 +425,11 @@ export function interpretContent(opts) {
         const info = colorSpaceComponents(context, resources, n);
         const init = info.space === 'cmyk' ? [0, 0, 0, 1] : info.space === 'rgb' ? [0, 0, 0] : [info.space === 'separation' ? 1 : 0];
         if (op === 'cs') {
+          gs.fillPattern = null;
           gs.fillSpace = info.space;
           gs.fill = init;
         } else {
+          gs.strokePattern = null;
           gs.strokeSpace = info.space;
           gs.stroke = init;
         }
@@ -351,6 +440,10 @@ export function interpretContent(opts) {
       case 'SC':
       case 'SCN': {
         const comps = args.filter((a) => typeof a === 'number');
+        const named = args[args.length - 1];
+        const pattern = named instanceof PdfName ? patternOf(i, named.name) : null;
+        if (op === 'sc' || op === 'scn') gs.fillPattern = pattern;
+        else gs.strokePattern = pattern;
         if (op === 'sc' || op === 'scn') {
           if (comps.length) {
             gs.fill = comps;
@@ -446,7 +539,7 @@ export function interpretContent(opts) {
         break;
       }
       case 'm':
-        lastPoint = subpathStart = addPathPoint(i, num(0), num(1));
+        lastPoint = subpathStart = addPathPoint(i, num(0), num(1), true);
         break;
       case 'l': {
         const p = addPathPoint(i, num(0), num(1));
@@ -457,6 +550,7 @@ export function interpretContent(opts) {
       case 'h':
         addSegment(lastPoint, subpathStart);
         lastPoint = subpathStart;
+        if (subpaths.length) subpaths[subpaths.length - 1].endOp = i;
         break;
       case 'c':
         addPathPoint(i, num(0), num(1));
@@ -473,7 +567,7 @@ export function interpretContent(opts) {
         const y = num(1);
         const w = num(2);
         const h = num(3);
-        const a = addPathPoint(i, x, y);
+        const a = addPathPoint(i, x, y, true);
         const c = addPathPoint(i, x + w, y + h);
         const b = addPathPoint(i, x + w, y);
         const d = addPathPoint(i, x, y + h);
@@ -500,13 +594,15 @@ export function interpretContent(opts) {
         recordPath(i, 'fillstroke');
         break;
       case 'n':
-        pathPoints = [];
-        pathStartOp = -1;
-        pathSegments = [];
-        lastPoint = subpathStart = null;
+        endPath(i);
+        break;
+      case 'W':
+      case 'W*':
+        clipping = true;
         break;
       case 'BI': {
         const quad = [applyPoint(gs.ctm, 0, 0), applyPoint(gs.ctm, 1, 0), applyPoint(gs.ctm, 1, 1), applyPoint(gs.ctm, 0, 1)];
+        painted(boundsOfPoints(quad), true, false);
         model.images.push({
           opIndex: i,
           name: null,
@@ -528,6 +624,7 @@ export function interpretContent(opts) {
         const subtype = nameOf(xobj.dict.get(N('Subtype')));
         if (subtype === 'Image') {
           const quad = [applyPoint(gs.ctm, 0, 0), applyPoint(gs.ctm, 1, 0), applyPoint(gs.ctm, 1, 1), applyPoint(gs.ctm, 0, 1)];
+          if (String(get(context, xobj.dict, 'ImageMask')) === 'true') painted(boundsOfPoints(quad), true, false);
           model.images.push({
             opIndex: i,
             name,
@@ -544,28 +641,15 @@ export function interpretContent(opts) {
             height: numberOf(context, xobj.dict.get(N('Height')), 0),
           });
         } else if (subtype === 'Form') {
-          if (depth >= MAX_FORM_DEPTH || formStack.includes(xobj)) break;
-          const mArr = getArray(context, xobj.dict, 'Matrix');
-          const matrix = mArr && mArr.size() >= 6 ? [0, 1, 2, 3, 4, 5].map((k) => numberOf(context, mArr.get(k), k === 0 || k === 3 ? 1 : 0)) : [1, 0, 0, 1, 0, 0];
-          const formResources = getDict(context, xobj.dict, 'Resources') || resources;
+          if (formStack.includes(xobj)) break;
+          const matrix = matrixOf(xobj.dict);
           const ctm = multiply(matrix, gs.ctm);
-          let sub = null;
-          try {
-            sub = interpretContent({
-              context,
-              bytes: streamContents(xobj),
-              resources: formResources,
-              fontCache,
-              baseCtm: ctm,
-              initialState: gs,
-              depth: depth + 1,
-              formStack: [...formStack, xobj],
-              collectPaths,
-            });
-          } catch {
-            sub = null;
-          }
-          const bboxArr = getArray(context, xobj.dict, 'BBox');
+          const box = boxOf(xobj.dict);
+          const outside = gs;
+          gs = cloneState(gs);
+          if (box) clipTo(transformRect(ctm, box));
+          const sub = readInside(xobj, { baseCtm: ctm, initialState: gs });
+          gs = outside;
           model.forms.push({
             opIndex: i,
             name,
@@ -575,7 +659,8 @@ export function interpretContent(opts) {
             ctm: gs.ctm,
             model: sub,
             ownResources: !!getDict(context, xobj.dict, 'Resources'),
-            bbox: bboxArr ? bboxArr : null,
+            // (on the page)
+            box: box && transformRect(ctm, box),
             mc: currentMc(),
           });
         }

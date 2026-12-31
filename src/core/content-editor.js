@@ -7,7 +7,7 @@ import { inlineImageStream } from './image-stream.js';
 import { PdfDictValue, PdfName, PdfString, serializeValue, buildContentStream, formatNumber } from './content-stream.js';
 import { interpretContent } from './interpreter.js';
 import { FontInfoCache } from './font-info.js';
-import { multiply, invert, rectContainsPoint, rectContainsRect, rectsIntersect, intersectionRect, transformRect } from './matrix.js';
+import { multiply, invert, rectContainsPoint, rectContainsRect, rectsIntersect, intersectionRect, normRect, transformRect } from './matrix.js';
 import { lineBounds } from './scan-ink.js';
 import { N, get, getDict, getNumber, resolve, pageContentBytes, shallowCloneDict } from './pdf-objects.js';
 import { STAND_INS, dropStandIns } from './structure.js';
@@ -120,6 +120,18 @@ class ModTree {
     }
     return tree.map.has(path[path.length - 1]);
   }
+  /** Whether the operator at `path`, or what draws it, was taken out. */
+  gone(path) {
+    let tree = this;
+    for (let i = 0; i < path.length; i++) {
+      const entry = tree.map.get(path[i]);
+      if (!entry) return false;
+      if (entry.replace) return i < path.length - 1 || !entry.replace.length;
+      if (!entry.form) return false;
+      tree = entry.form;
+    }
+    return false;
+  }
   get size() {
     return this.map.size;
   }
@@ -132,16 +144,44 @@ function uniqueKey(dict, base) {
   return name;
 }
 
-function cloneResourcesWithXObject(context, resources) {
-  const res = resources ? shallowCloneDict(context, resources) : context.obj({});
-  const xo = getDict(context, res, 'XObject');
-  const newXo = xo ? shallowCloneDict(context, xo) : context.obj({});
-  res.set(N('XObject'), newXo);
-  return { res, xobj: newXo };
+// The parts of a resource dictionary that get new names, each part cloned
+// once: names('Pattern') -> dictionary to write into.
+function resourceWriter(context, resources) {
+  const parts = new Map();
+  let cloned = null;
+  return {
+    get resources() {
+      return cloned || resources;
+    },
+    add(part, base, value) {
+      if (!cloned) cloned = resources ? shallowCloneDict(context, resources) : context.obj({});
+      if (!parts.has(part)) {
+        const old = getDict(context, cloned, part);
+        parts.set(part, old ? shallowCloneDict(context, old) : context.obj({}));
+        cloned.set(N(part), parts.get(part));
+      }
+      const key = uniqueKey(parts.get(part), base);
+      parts.get(part).set(N(key), value);
+      return key;
+    },
+  };
 }
+
+// What other programs keep for themselves about a form, often a copy of its
+// content, or files that belong to it: not true any more of a changed one.
+const NOT_COPIED = new Set(['Length', 'Filter', 'DecodeParms', 'PieceInfo', 'Metadata', 'LastModified', 'AF']);
 
 function findForm(model, opIndex) {
   return model.forms.find((f) => f.opIndex === opIndex);
+}
+
+// The form, pattern or mask an operator brings into the content, with what
+// is in it: { stream, ref, model } or undefined.
+function contentAt(model, opIndex) {
+  const form = findForm(model, opIndex);
+  if (form) return form;
+  const paint = model.paints.find((p) => p.opIndex === opIndex);
+  return paint && { kind: paint.kind, name: paint.name, ref: paint.ref, stream: paint.stream, model: paint.read() };
 }
 
 /**
@@ -158,7 +198,7 @@ function planStandIns(context, model, tree, owner, changed) {
   if (!ops.length) return;
   ops.sort((a, b) => a - b);
   for (const index of ops) {
-    const drawn = [...model.images, ...model.forms].find((x) => x.opIndex === index);
+    const drawn = model.images.find((x) => x.opIndex === index) || contentAt(model, index);
     if (drawn && drawn.stream) changed.push({ owner: drawn.stream.dict });
     const sub = tree.map.get(index).form;
     if (sub && drawn && drawn.model) planStandIns(context, drawn.model, sub, drawn.stream.dict, changed);
@@ -184,16 +224,7 @@ function planStandIns(context, model, tree, owner, changed) {
 }
 
 function rewriteModel(context, model, tree, state) {
-  let resources = model.resources;
-  let xobj = null;
-  const ensureXObjectDict = () => {
-    if (!xobj) {
-      const cloned = cloneResourcesWithXObject(context, resources);
-      resources = cloned.res;
-      xobj = cloned.xobj;
-    }
-    return xobj;
-  };
+  const names = resourceWriter(context, model.resources);
   const items = [];
   for (let i = 0; i < model.ops.length; i++) {
     const entry = tree.map.get(i);
@@ -212,45 +243,38 @@ function rewriteModel(context, model, tree, state) {
     }
     if (entry.wrap) {
       if (entry.wrap.before) items.push(entry.wrap.before);
-      if (entry.wrap.newName) {
-        const dict = ensureXObjectDict();
-        const key = uniqueKey(dict, entry.wrap.newName.base);
-        dict.set(N(key), entry.wrap.newName.ref);
-        items.push(serializeValue(new PdfName(key)) + ' Do');
-      } else {
-        items.push(op);
-      }
+      if (entry.wrap.newName) items.push(serializeValue(new PdfName(names.add('XObject', entry.wrap.newName.base, entry.wrap.newName.ref))) + ' Do');
+      else items.push(op);
       if (entry.wrap.after) items.push(entry.wrap.after);
       continue;
     }
-    if (entry.form) {
-      const form = findForm(model, i);
-      if (!form || !form.model) {
-        items.push(op);
-        continue;
-      }
-      const sub = rewriteModel(context, form.model, entry.form, state);
-      const dictObj = {};
-      for (const [k, v] of form.stream.dict.entries()) {
-        const key = k.decodeText();
-        if (key === 'Length' || key === 'Filter' || key === 'DecodeParms') continue;
-        dictObj[key] = v;
-      }
-      const newStream = context.flateStream(sub.bytes, {});
-      for (const [k, v] of Object.entries(dictObj)) newStream.dict.set(N(k), v);
-      if (sub.resources) newStream.dict.set(N('Resources'), sub.resources);
-      const newRef = context.register(newStream);
-      if (form.ref) state.renewed.set(form.ref.tag, newRef);
-      const dict = ensureXObjectDict();
-      const key = uniqueKey(dict, `${form.name}e`);
-      dict.set(N(key), newRef);
-      items.push(serializeValue(new PdfName(key)) + ' Do');
-      state.formsRewritten++;
+    const inside = entry.form && contentAt(model, i);
+    if (!inside || !inside.model) {
+      items.push(op);
       continue;
     }
-    items.push(op);
+    const sub = rewriteModel(context, inside.model, entry.form, state);
+    const newStream = context.flateStream(sub.bytes, {});
+    for (const [k, v] of inside.stream.dict.entries()) if (!NOT_COPIED.has(k.decodeText())) newStream.dict.set(k, v);
+    if (sub.resources) newStream.dict.set(N('Resources'), sub.resources);
+    const newRef = context.register(newStream);
+    if (inside.ref) state.renewed.set(inside.ref.tag, newRef);
+    if (inside.kind && inside.ref) state.replaced.push(inside.ref);
+    if (inside.kind === 'pattern') {
+      const args = [...op.args.slice(0, -1), new PdfName(names.add('Pattern', `${inside.name}e`, newRef))];
+      items.push(`${args.map(serializeValue).join(' ')} ${op.op}`);
+    } else if (inside.kind === 'mask') {
+      const gs = shallowCloneDict(context, getDict(context, getDict(context, model.resources, 'ExtGState'), inside.name));
+      const mask = shallowCloneDict(context, getDict(context, gs, 'SMask'));
+      mask.set(N('G'), newRef);
+      gs.set(N('SMask'), mask);
+      items.push(serializeValue(new PdfName(names.add('ExtGState', `${inside.name}e`, gs))) + ' gs');
+    } else {
+      items.push(serializeValue(new PdfName(names.add('XObject', `${inside.name}e`, newRef))) + ' Do');
+    }
+    state.formsRewritten++;
   }
-  return { bytes: buildContentStream(items, model.bytes), resources };
+  return { bytes: buildContentStream(items, model.bytes), resources: names.resources };
 }
 
 /**
@@ -259,7 +283,8 @@ function rewriteModel(context, model, tree, state) {
  */
 function planTextRemoval(model, regions, tree, prefix = [], stats, filter) {
   for (const run of model.textRuns) {
-    if (!run.glyphs.length || !run.bbox) continue;
+    const path = [...prefix, run.opIndex];
+    if (!run.glyphs.length || !run.bbox || tree.gone(path)) continue;
     let any = false;
     const flags = new Array(run.glyphs.length);
     for (let gi = 0; gi < run.glyphs.length; gi++) {
@@ -269,10 +294,10 @@ function planTextRemoval(model, regions, tree, prefix = [], stats, filter) {
       if (inside) any = true;
     }
     if (!any) continue;
-    const elements = buildRunElements(run, flags);
-    if (!elements) continue;
+    // (letters of no size are all in one place, and take nothing along)
+    const elements = buildRunElements(run, flags) || [];
     const op = model.ops[run.opIndex];
-    tree.setReplace([...prefix, run.opIndex], runReplacementItems(run, op, elements));
+    tree.setReplace(path, runReplacementItems(run, op, elements));
     stats.glyphsRemoved += flags.filter(Boolean).length;
   }
   for (const f of model.forms) {
@@ -291,7 +316,7 @@ function planImagePixels(context, model, regions, scans, moved, tree, prefix, st
   for (const img of model.images) {
     const path = [...prefix, img.opIndex];
     const edit = moved.get(path.join('/'));
-    if (edit && edit.deleted) continue;
+    if ((edit && edit.deleted) || tree.gone(path)) continue;
     const matrix = edit && edit.matrix;
     const image = matrix || (edit && edit.stream) || img.inline ? { ...img } : img;
     if (matrix) {
@@ -332,27 +357,120 @@ function planArtifactRemoval(model, subtypes, tree, prefix, stats) {
   }
 }
 
-const PATH_OPS = new Set(['m', 'l', 'c', 'v', 'y', 're', 'h', 'S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'n']);
+const PATH_OPS = new Set(['m', 'l', 'c', 'v', 'y', 're', 'h']);
 
+// Takes shapes out of a page: text a program turned into outlines is one
+// path with a piece for every letter, so the pieces that are covered go and
+// the others stay.
 function planPathRedaction(model, regions, tree, prefix, stats) {
-  for (const p of model.paths) {
-    if (p.startOp < 0) continue;
-    let covered = false;
-    for (const r of regions) if (rectContainsRect(r, p.bbox, 0.5)) covered = true;
-    if (!covered) continue;
-    let clean = true;
-    for (let k = p.startOp; k <= p.endOp; k++) {
-      if (!PATH_OPS.has(model.ops[k].op) || tree.has([...prefix, k])) {
-        clean = false;
-        break;
-      }
+  const covered = (bbox) => regions.some((r) => rectContainsRect(r, bbox, 0.5));
+  const drop = (from, to) => {
+    for (let k = from; k <= to; k++) if (PATH_OPS.has(model.ops[k].op) && !tree.gone([...prefix, k])) tree.setReplace([...prefix, k], []);
+  };
+  for (const p of [...model.paths, ...model.clips]) {
+    if (p.startOp < 0 || tree.gone([...prefix, p.startOp])) continue;
+    if (!covered(p.bbox)) {
+      const inside = p.subpaths.filter((sub) => covered(sub.bbox));
+      for (const sub of inside) drop(sub.startOp, sub.endOp);
+      if (inside.length) stats.pathsRemoved++;
+      continue;
     }
-    if (!clean) continue;
-    for (let k = p.startOp; k <= p.endOp; k++) tree.setReplace([...prefix, k], []);
+    drop(p.startOp, p.endOp);
+    if (p.clips) {
+      // Nothing shows through what was cut out by these shapes.
+      tree.setReplace([...prefix, p.startOp], ['0 0 0 0 re']);
+      if (p.kind !== 'clip') tree.setReplace([...prefix, p.endOp], ['n']);
+    } else {
+      tree.setReplace([...prefix, p.endOp], []);
+    }
     stats.pathsRemoved++;
   }
   for (const f of model.forms) {
     if (f.model) planPathRedaction(f.model, regions, tree, [...prefix, f.opIndex], stats);
+  }
+}
+
+const MAX_TILES = 2000;
+
+// The parts of the cell of a tiling pattern that show nowhere but under the
+// regions, as rectangles on the first cell. What also shows beside them (the
+// background of a page, a logo on every line) is no secret, and stays.
+function regionsOfCell(paint, regions) {
+  const { matrix } = paint;
+  const inv = invert(matrix);
+  if (!inv || !paint.bbox) return [];
+  const xstep = Math.abs(paint.xstep) || paint.bbox[2] - paint.bbox[0];
+  const ystep = Math.abs(paint.ystep) || paint.bbox[3] - paint.bbox[1];
+  if (!(xstep > 0) || !(ystep > 0)) return [];
+  const [x0, y0, x1, y1] = normRect(paint.bbox);
+  // Tiles (i, j) of which a part lies in a rectangle of the page.
+  const tilesIn = (rect) => {
+    const r = transformRect(inv, rect);
+    const from = [Math.floor((r[0] - x1) / xstep) + 1, Math.floor((r[1] - y1) / ystep) + 1];
+    const to = [Math.ceil((r[2] - x0) / xstep) - 1, Math.ceil((r[3] - y0) / ystep) - 1];
+    return { from, to, count: Math.max(0, to[0] - from[0] + 1) * Math.max(0, to[1] - from[1] + 1) };
+  };
+  const shift = (i, j) => [matrix[0] * i * xstep + matrix[2] * j * ystep, matrix[1] * i * xstep + matrix[3] * j * ystep];
+  const moved = (r, [dx, dy]) => [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy];
+  const cell = transformRect(matrix, [x0, y0, x1, y1]);
+  const showsBeside = (part) =>
+    paint.areas.some((area) => {
+      const { from, to } = tilesIn(area);
+      let tried = 0;
+      for (let j = from[1]; j <= to[1]; j++)
+        for (let i = from[0]; i <= to[0]; i++) {
+          if (++tried > MAX_TILES) return false;
+          const there = moved(part, shift(i, j));
+          if (rectContainsRect(area, there, 0.01) && !regions.some((r) => rectsIntersect(r, there))) return true;
+        }
+      return false;
+    });
+  const parts = new Map();
+  for (const area of paint.areas) {
+    for (const region of regions) {
+      const both = intersectionRect(area, region);
+      if (!both) continue;
+      const { from, to, count } = tilesIn(both);
+      const whole = count > MAX_TILES;
+      for (let j = from[1]; j <= (whole ? from[1] : to[1]); j++)
+        for (let i = from[0]; i <= (whole ? from[0] : to[0]); i++) {
+          const [dx, dy] = shift(i, j);
+          const part = whole ? cell : intersectionRect(cell, moved(region, [-dx, -dy]));
+          if (part) parts.set(part.map((v) => v.toFixed(2)).join(' '), part);
+        }
+    }
+  }
+  return [...parts.values()].filter((part) => !showsBeside(part));
+}
+
+/**
+ * Takes what lies under the regions out of everything a page draws: text,
+ * shapes, pictures, and the patterns and masks these are drawn with. Throws
+ * when something under them cannot be looked into.
+ */
+function planRedaction(context, model, regions, scans, moved, tree, prefix, stats) {
+  planPathRedaction(model, regions, tree, prefix, stats);
+  planImagePixels(context, model, regions, scans, moved, tree, prefix, stats);
+  planInside(context, model, regions, tree, prefix, stats);
+}
+
+function planInside(context, model, regions, tree, prefix, stats) {
+  for (const f of model.forms) {
+    const path = [...prefix, f.opIndex];
+    if (tree.gone(path)) continue;
+    if (f.model) planInside(context, f.model, regions, tree, path, stats);
+    else if (!f.box || regions.some((r) => rectsIntersect(r, f.box))) throw new Error(`form ${f.name} cannot be read`);
+  }
+  for (const paint of model.paints) {
+    const path = [...prefix, paint.opIndex];
+    if (tree.gone(path)) continue;
+    const box = paint.bbox && transformRect(paint.matrix, paint.bbox);
+    const inside = paint.kind === 'pattern' ? regionsOfCell(paint, regions) : regions.filter((r) => !box || rectsIntersect(r, box));
+    if (!inside.length) continue;
+    const sub = paint.read();
+    if (!sub) throw new Error(`${paint.kind} ${paint.name} cannot be read`);
+    planTextRemoval(sub, inside, tree, path, stats);
+    planRedaction(context, sub, inside, [], new Map(), tree, path, stats);
   }
 }
 
@@ -433,12 +551,10 @@ export async function applyContentEdits(doc, page, edits, model = null) {
   }
 
   if (artifacts.length) planArtifactRemoval(model, artifacts, tree, [], stats);
-  if (removeRegions.length) planTextRemoval(model, removeRegions, tree, [], stats);
-  if (redactRegions.length) {
-    planTextRemoval(model, redactRegions, tree, [], stats);
-    planPathRedaction(model, redactRegions, tree, [], stats);
-  }
-  if (redactRegions.length || scanEdits.length) planImagePixels(context, model, redactRegions, scanEdits, moved, tree, [], stats);
+  // (all at once: what is written for a run replaces what was written before)
+  planTextRemoval(model, [...removeRegions, ...redactRegions], tree, [], stats);
+  if (redactRegions.length) planRedaction(context, model, redactRegions, scanEdits, moved, tree, [], stats);
+  else if (scanEdits.length) planImagePixels(context, model, [], scanEdits, moved, tree, [], stats);
   if (edits.imageReplacer) {
     for (const pi of stats.partialImages) {
       try {

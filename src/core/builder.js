@@ -725,9 +725,13 @@ export async function buildPdf(opts) {
         else warnings.push(`content-edit:${i + 1}:${detail}`);
       }
       if (problem) throw refusal(problem, i + 1);
-      // A small picture of the page as it was, and what other programs keep
-      // about it for themselves (often a copy of its content).
-      if (edits.redactRegions.length) for (const key of ['Thumb', 'PieceInfo', 'Metadata']) page.node.delete(N(key));
+      // A small picture of the page as it was, what other programs keep about
+      // it or about the whole document for themselves (often a copy of the
+      // content), and files that belong to it.
+      if (edits.redactRegions.length) {
+        for (const key of ['Thumb', 'PieceInfo', 'Metadata', 'AF']) page.node.delete(N(key));
+        base.catalog.delete(N('PieceInfo'));
+      }
     }
     // 2. Rotation and crop.
     if (e.rotate) {
@@ -754,7 +758,9 @@ export async function buildPdf(opts) {
     try {
       applyAnnotationEdits(base, page, e.annotEdits, gone);
     } catch (err) {
-      warnings.push(`annot-edit:${i + 1}:${err && err.message ? err.message : err}`);
+      const detail = err && err.message ? err.message : String(err);
+      if (edits.redactRegions.length) throw refusal({ code: 'redactPage', detail }, i + 1);
+      warnings.push(`annot-edit:${i + 1}:${detail}`);
     }
     // 4. New content objects (sorted so redaction boxes are on top).
     const objects = (e.objects || []).slice();

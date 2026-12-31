@@ -14,30 +14,7 @@ import { annotationsUnder, goesWithRedaction } from '../../src/core/annotations.
 import { pageContentBytes } from '../../src/core/pdf-objects.js';
 import { ROOT, pdfText, hasPoppler } from './helpers.mjs';
 import { leftIn, nodeFontRegistry, assetStore } from './node-env.mjs';
-
-const N = (s) => PDFName.of(s);
-let uid = 0;
-const entry = (index, extra = {}) => ({ uid: `p${++uid}`, src: { doc: 'a', index }, rotate: 0, objects: [], removals: [], imageEdits: [], annotEdits: {}, ...extra });
-const redaction = (region) => ({ id: `r${++uid}`, kind: 'redact', region });
-
-/** A picture of one colour whose data carries a word to look for. */
-const picture = (ctx, word) => {
-  const data = new Uint8Array(20 * 20);
-  data.set(new TextEncoder().encode(word));
-  return ctx.register(ctx.stream(data, { Type: 'XObject', Subtype: 'Image', Width: 20, Height: 20, ColorSpace: 'DeviceGray', BitsPerComponent: 8 }));
-};
-// Stands for the code that changes pixels in the browser.
-const imageReplacer = async (doc) => picture(doc.context, 'BLACKED');
-
-const build = async (doc, pages) =>
-  buildPdf({ registry: nodeFontRegistry(), assets: assetStore(), sources: { a: { bytes: await doc.save({ useObjectStreams: false }) } }, baseId: 'a', pages, imageReplacer });
-
-function page(doc, resources, content) {
-  const p = doc.addPage([400, 400]);
-  p.node.set(N('Resources'), resources);
-  p.node.set(N('Contents'), doc.context.register(doc.context.flateStream(content)));
-  return p;
-}
+import { N, build, entry, newId, page, picture, redaction } from './redact-env.mjs';
 
 test('the original of a picture that was redacted in part is not in the file', async () => {
   const doc = await PDFDocument.create();
@@ -223,8 +200,8 @@ test('the structure of the document refers to the form as it is after the redact
 });
 
 // The black box a redaction leaves (applyRedactions() in doc-view.js).
-const blackBox = (rect) => ({ id: `o${++uid}`, type: 'box', rect, fill: [0, 0, 0], redaction: true });
-const typed = (text, rect, extra = {}) => ({ id: `o${++uid}`, type: 'text', rect, rot: 0, text, size: 14, font: { family: 'Liberation Serif' }, color: [0, 0, 0], align: 'left', wrap: true, ...extra });
+const blackBox = (rect) => ({ id: newId('o'), type: 'box', rect, fill: [0, 0, 0], redaction: true });
+const typed = (text, rect, extra = {}) => ({ id: newId('o'), type: 'text', rect, rot: 0, text, size: 14, font: { family: 'Liberation Serif' }, color: [0, 0, 0], align: 'left', wrap: true, ...extra });
 
 test('letters the user typed are not in the file where a redaction covers them', { skip: !hasPoppler() && 'poppler not installed' }, async () => {
   const doc = await PDFDocument.create();

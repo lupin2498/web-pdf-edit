@@ -12,7 +12,7 @@ import { drawableCanvas, imageDataToBytes, jpegAsStored } from './image-tools.js
 
 // Entries of an image dictionary that say how its data is written, and
 // those that belong to the old data only.
-const DATA_KEYS = ['Length', 'Filter', 'DecodeParms', 'F', 'FFilter', 'FDecodeParms', 'DL', 'Decode', 'ColorSpace', 'BitsPerComponent', 'Width', 'Height', 'SMaskInData', 'Alternates', 'OPI', 'Metadata', 'ID'];
+const DATA_KEYS = ['Length', 'Filter', 'DecodeParms', 'F', 'FFilter', 'FDecodeParms', 'DL', 'Decode', 'ColorSpace', 'BitsPerComponent', 'Width', 'Height', 'SMaskInData', 'Alternates', 'OPI', 'Metadata', 'PieceInfo', 'AF', 'ID'];
 
 // Number of colour channels of a plain colour space, 0 for others (indexed,
 // separations... are left to pdf.js).
