@@ -67,6 +67,9 @@ export async function toImages(doc) {
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, canvas, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
           const bytes = await canvasToBytes(canvas, res.format === 'png' ? 'image/png' : 'image/jpeg', 0.9);
+          // (a long document must not hold every page in memory at once)
+          page.cleanup();
+          canvas.width = canvas.height = 0;
           await window.api.file.write(joinPath(folder, `${base}_${String(i + 1).padStart(3, '0')}.${res.format === 'png' ? 'png' : 'jpg'}`), bytes);
           busy.set((k + 1) / res.idx.length);
         }

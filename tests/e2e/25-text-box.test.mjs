@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { launchApp, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, openDoc, appErrors, downloadCount, waitNewDownload, quota } from './launch.mjs';
+import { launchApp, closeBrowser, ensureFixtures, FIXTURES, OUT, ACTIVE, openDoc, pageBox, appErrors, downloadCount, waitNewDownload, waitUntil, quota } from './launch.mjs';
 
 let ctx;
 // Font files are held back while `hold` is a promise that is not settled.
@@ -306,6 +306,21 @@ test('text typed while the fonts cannot be fetched is kept, said, and downloaded
     await page.waitForSelector('.toast.error:has-text("Không tải được phông chữ")', { timeout: 5000 });
     assert.deepEqual(await page.evaluate(() => window.__app.activeDoc.session.state.pages[0].objects.map((o) => o.text)), ['Hợp đồng số 7']);
     assert.match(await page.textContent(`${ACTIVE} .page .text-svg`), /Hợp đồng số 7/);
+    // The box can be made wider all the same (the change was lost, with an
+    // error on the page).
+    const width = () => page.evaluate(() => { const r = window.__app.activeDoc.session.state.pages[0].objects[0].rect; return r[2] - r[0]; });
+    const wide = await width();
+    await page.click('.rb-btn[data-cmd="select"]');
+    const placed = await pageBox(page);
+    if (!(await page.$(`${ACTIVE} .sel-box .handle.se`))) await page.mouse.click(placed.x + 203, placed.y + 306);
+    const handle = await (await page.waitForSelector(`${ACTIVE} .sel-box .handle.se`, { timeout: 5000 })).boundingBox();
+    const [hx, hy] = [handle.x + handle.width / 2, handle.y + handle.height / 2];
+    await page.mouse.move(hx, hy);
+    await page.mouse.down();
+    await page.mouse.move(hx + 40, hy + 10, { steps: 5 });
+    await page.mouse.move(hx + 80, hy + 20, { steps: 5 });
+    await page.mouse.up();
+    await waitUntil(page, (w) => { const r = window.__app.activeDoc.session.state.pages[0].objects[0].rect; return r[2] - r[0] > w + 30; }, wide, 5000);
     // The connection is back: the font is fetched again, the file has the text.
     await context.unroute('**/assets/fonts/**', refuse);
     const had = downloadCount(off, 'standard.pdf');

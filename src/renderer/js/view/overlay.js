@@ -648,7 +648,7 @@ export class Overlay {
         return;
       }
       if (obj && patch) {
-        if ((obj.type === 'text' || obj.type === 'freetext') && patch.rect) this.docView.commitTextResize(obj, patch);
+        if ((obj.type === 'text' || obj.type === 'freetext') && patch.rect) this.session.track(this.docView.commitTextResize(obj, patch));
         else this.session.updateObject(obj.id, patch, mode === 'move' ? 'moveObject' : 'resizeObject');
       } else if (annot && annotDelta) {
         this.docView.moveExistingAnnotation(pv.entry.uid, annot, annotDelta[0], annotDelta[1]);

@@ -557,7 +557,14 @@ export class DocView {
 
   async commitTextResize(obj, patch) {
     const next = { ...obj, ...patch };
-    const rect = await this.fitTextRect(next, next.text || '');
+    let { rect } = patch;
+    try {
+      rect = await this.fitTextRect(next, next.text || '');
+    } catch (e) {
+      // Without its font the text cannot be measured: the box is as tall as
+      // it was made by hand.
+      console.warn('text box resized without its font', e);
+    }
     this.session.updateObject(obj.id, { ...patch, rect }, 'resizeObject');
   }
 
