@@ -120,17 +120,21 @@ export function openDialog({ title, content, buttons = [], width, onClose, class
   };
   openStack.push(api);
   // Keys go to the dialog from the first moment, not to the button behind it
-  // that opened it (Enter would press that button again). Where to start is
-  // picked a frame later, when the caller has filled the dialog in; a dialog
-  // without a field or a main button keeps the focus on itself.
+  // that opened it (Enter would press that button again), and to its first
+  // field when it has one: letters typed before the next frame were lost, and
+  // Ctrl+A there selected the page. The rest is picked a frame later, when the
+  // caller has filled the dialog in; a dialog without a field or a main button
+  // keeps the focus on itself.
+  const takeFocus = (target) => {
+    target.focus();
+    if (target.select && target.matches('input, textarea')) target.select();
+  };
+  const firstField = () => initialFocus || modal.querySelector('input:not([type=hidden]):not([disabled]), select, textarea');
   modal.focus();
+  if (firstField()) takeFocus(firstField());
   requestAnimationFrame(() => {
     if (closed || (modal.contains(document.activeElement) && document.activeElement !== modal)) return;
-    const target = initialFocus || modal.querySelector('input:not([type=hidden]):not([disabled]), select, textarea') || btnEls.find((b) => b.classList.contains('primary')) || modal;
-    if (target && target.focus) {
-      target.focus();
-      if (target.select && target.tagName === 'INPUT') target.select();
-    }
+    takeFocus(firstField() || btnEls.find((b) => b.classList.contains('primary')) || modal);
   });
   return api;
 }
@@ -189,7 +193,6 @@ export function promptDialog(label, value = '', { title = t('app.name'), type = 
       },
     ],
   });
-  if (multiline) input.addEventListener('focus', () => input.select(), { once: true });
   if (enterIsDone) {
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.shiftKey || composing(e)) return;

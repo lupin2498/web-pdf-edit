@@ -96,8 +96,15 @@ test('the comments panel changes the text of a box, one just typed and one of th
   const { page } = ctx;
   const edit = async (old, now) => {
     await page.locator('.comment-item', { hasText: old }).click({ button: 'right' });
-    await page.locator('.menu-item').first().click();
-    await page.waitForSelector('.modal textarea');
+    // The field takes the keys from the very moment the dialog is there, its
+    // text selected: a frame later the first letters were gone.
+    const start = await page.evaluate(() => {
+      document.querySelector('.menu-item').click();
+      const el = document.activeElement;
+      return { field: el.matches('.modal textarea'), selected: el.value?.slice(el.selectionStart, el.selectionEnd) };
+    });
+    assert.equal(start.field, true, 'the field has the focus at once');
+    assert.ok(start.selected.includes(old), 'and its text is selected');
     assert.ok((await page.$eval('.modal textarea', (el) => el.value)).includes(old), 'the dialog shows the text of the box');
     await page.keyboard.press('Control+a');
     await page.keyboard.type(now);
