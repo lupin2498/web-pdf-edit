@@ -162,12 +162,15 @@ export function choiceDialog(message, choices, { title = t('app.name') } = {}) {
   }).promise;
 }
 
-export function promptDialog(label, value = '', { title = t('app.name'), type = 'text', placeholder = '', okLabel = t('common.ok'), validate = null } = {}) {
-  const input = h('input', { class: 'input', type, value, placeholder, style: { width: '100%' } });
+export function promptDialog(label, value = '', { title = t('app.name'), type = 'text', placeholder = '', okLabel = t('common.ok'), validate = null, multiline = false } = {}) {
+  // (A text of several lines loses its line breaks in a field of one line.
+  // The keyboard of a phone has no Shift+Enter: there Enter breaks the line.)
+  const enterIsDone = multiline && !window.matchMedia('(pointer: coarse)').matches;
+  const input = multiline ? h('textarea', { class: 'input', rows: 5, placeholder, style: { width: '100%' } }, value) : h('input', { class: 'input', type, value, placeholder, style: { width: '100%' } });
   const err = h('div', { class: 'error-text' });
   const dlg = openDialog({
     title,
-    content: [h('div', { class: 'form-row' }, label ? h('label', null, label) : null, input), err],
+    content: [h('div', { class: 'form-row' }, label ? h('label', null, label) : null, input, enterIsDone ? h('div', { class: 'hint' }, t('dialog.lineBreak')) : null), err],
     buttons: [
       { label: t('common.cancel'), value: null },
       {
@@ -186,6 +189,14 @@ export function promptDialog(label, value = '', { title = t('app.name'), type = 
       },
     ],
   });
+  if (multiline) input.addEventListener('focus', () => input.select(), { once: true });
+  if (enterIsDone) {
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || composing(e)) return;
+      e.preventDefault();
+      dlg.buttons[1].click();
+    });
+  }
   return dlg.promise.then((v) => (v === undefined ? null : v));
 }
 

@@ -273,13 +273,12 @@ export class PropertiesPanel {
   renderAnnot(sel) {
     const a = sel.annot;
     this.title.textContent = t('props.existingAnnot');
-    const page = this.session.page(sel.pageUid);
-    const edit = (page && page.annotEdits && page.annotEdits[a.id]) || {};
     this.body.appendChild(propRow(t('props.type'), h('div', null, a.subtype)));
     if (a.titleObj && a.titleObj.str) this.body.appendChild(propRow(t('props.author'), h('div', null, a.titleObj.str)));
-    const ta = h('textarea', { class: 'input', rows: 5 }, edit.contents ?? a.contentsObj?.str ?? '');
+    const now = () => this.session.page(sel.pageUid)?.annotEdits?.[a.id]?.contents ?? a.contentsObj?.str ?? '';
+    const ta = h('textarea', { class: 'input', rows: 5 }, now());
     ta.addEventListener('keydown', keepPlainKeys);
-    ta.addEventListener('change', () => this.docView.setAnnotEdit(sel.pageUid, a.id, { contents: ta.value }));
+    ta.addEventListener('change', () => this.docView.changeAnnotContents(sel.pageUid, a.id, ta.value, now()));
     this.body.appendChild(propRow(t('props.comment'), ta));
     this.body.appendChild(h('button', { class: 'btn small danger', onclick: () => this.docView.deleteSelection() }, icon('trash'), t('common.delete')));
   }

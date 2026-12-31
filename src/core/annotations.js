@@ -17,7 +17,7 @@ import {
 } from './graphics.js';
 import { frameForRect, localToUser } from './text-layout.js';
 import { rectContainsRect } from './matrix.js';
-import { N, arrayToNumbers, get, getArray, getRect, nameOf, refToString } from './pdf-objects.js';
+import { N, arrayToNumbers, get, getArray, getRect, nameOf, refToString, textOf } from './pdf-objects.js';
 
 export const ANNOTATION_SUBTYPES = {
   highlight: 'Highlight',
@@ -135,6 +135,105 @@ export function redactionMarks(context, page, pageIndex, edits) {
     marks.push({ id, rects, fill: fill.length === 3 ? fill : [0, 0, 0] });
   }
   return marks;
+}
+
+/**
+ * The text box `id` that is in the file (written in another program, or here
+ * before a download) as an object of the editor, or null when the annotation
+ * is none. A text box is drawn by an appearance of its own: with another text
+ * in `Contents` alone every reader went on showing the old one, so a text
+ * that is changed is written anew. Boxes made here say how they were made
+ * (`PDFEditData`); of others the default appearance tells it.
+ * edit: what was done to it here (`annotEdits`).
+ */
+export function freeTextObject(context, page, pageIndex, id, edit) {
+  const list = getArray(context, page.node, 'Annots');
+  for (let k = 0; list && k < list.size(); k++) {
+    const direct = list.get(k) instanceof PDFDict;
+    if ((direct ? directAnnotationId(pageIndex, k) : refToString(list.get(k))) !== id) continue;
+    const dict = context.lookup(list.get(k));
+    if (!(dict instanceof PDFDict) || nameOf(get(context, dict, 'Subtype')) !== 'FreeText') return null;
+    const at = getRect(context, dict, 'Rect');
+    if (!at) return null;
+    const [dx, dy] = [edit?.dx || 0, edit?.dy || 0];
+    const box = { type: 'freetext', wrap: true, ...drawnAs(context, dict), ...madeAs(dict) };
+    return { ...box, rect: [at[0] + dx, at[1] + dy, at[2] + dx, at[3] + dy], text: (edit?.contents ?? textOf(get(context, dict, 'Contents')) ?? '').replace(/\r\n?/g, '\n'), author: textOf(get(context, dict, 'T')) || '' };
+  }
+  return null;
+}
+
+// How a text box of another program looks, as far as its entries say it.
+function drawnAs(context, dict) {
+  const da = textOf(get(context, dict, 'DA')) || '';
+  const before = (op, n) => {
+    const m = new RegExp(`((?:[-+.\\d]+\\s+){${n}})${op}(?![A-Za-z])`).exec(da);
+    const v = m ? m[1].trim().split(/\s+/).map(Number) : [];
+    return v.length && v.every(Number.isFinite) ? v : null;
+  };
+  const gray = before('g', 1);
+  const cmyk = before('k', 4);
+  const color = before('rg', 3) || (gray && [gray[0], gray[0], gray[0]]) || (cmyk && cmyk.slice(0, 3).map((v) => (1 - v) * (1 - cmyk[3])));
+  const three = (key) => {
+    const v = arrayToNumbers(context, get(context, dict, key));
+    return v.length === 3 ? v : v.length === 1 ? [v[0], v[0], v[0]] : undefined;
+  };
+  // (the fill of a text box is its `C` where there is no `IC`)
+  const inner = three('IC');
+  const bs = get(context, dict, 'BS');
+  const width = bs instanceof PDFDict ? get(context, bs, 'W') : null;
+  const borderWidth = width instanceof PDFNumber ? width.asNumber() : 1;
+  const ap = get(context, dict, 'AP');
+  const normal = ap instanceof PDFDict ? get(context, ap, 'N') : null;
+  const m = normal?.dict ? arrayToNumbers(context, get(context, normal.dict, 'Matrix')) : [];
+  const turned = get(context, dict, 'Rotate');
+  const angle = turned instanceof PDFNumber ? turned.asNumber() : m.length === 6 ? (Math.atan2(m[1], m[0]) * 180) / Math.PI : 0;
+  const q = get(context, dict, 'Q');
+  const opacity = get(context, dict, 'CA');
+  const pdfFont = (/\/([^\s/]+)\s+[-+.\d]+\s+Tf/.exec(da) || [])[1] || '';
+  const size = Math.abs((before('Tf', 1) || [])[0]) || 12;
+  return {
+    pdfFont,
+    font: { bold: /bold|^(hebo|tibo|cobo|hebi)$/i.test(pdfFont), italic: /italic|oblique|^(heob|tiit|coob|hebi)$/i.test(pdfFont) },
+    size,
+    color: (color || [0, 0, 0]).map(unit),
+    border: inner && borderWidth ? three('C')?.map(unit) : undefined,
+    fill: (inner || three('C'))?.map(unit),
+    borderWidth: borderWidth || 1,
+    rot: (((Math.round(angle / 90) * 90) % 360) + 360) % 360,
+    align: ['left', 'center', 'right'][q instanceof PDFNumber ? q.asNumber() : 0] || 'left',
+    opacity: opacity instanceof PDFNumber ? unit(opacity.asNumber()) : 1,
+    padding: 4,
+  };
+}
+
+const unit = (v) => Math.min(1, Math.max(0, v));
+
+// How a box that was made here was made. The file may have been changed by
+// anyone: only what has the right form is taken from it.
+function madeAs(dict) {
+  let made;
+  try {
+    made = JSON.parse(textOf(dict.get(N('PDFEditData'))));
+  } catch {
+    return null;
+  }
+  if (made?.type !== 'freetext') return null;
+  const number = (key, from, to) => (typeof made[key] === 'number' && made[key] >= from && made[key] <= to ? { [key]: made[key] } : {});
+  const color = (key) => (Array.isArray(made[key]) && made[key].length === 3 && made[key].every((v) => typeof v === 'number') ? { [key]: made[key].map(unit) } : { [key]: undefined });
+  return {
+    pdfFont: '',
+    font: { family: typeof made.font?.family === 'string' ? made.font.family.slice(0, 100) : '', bold: made.font?.bold === true, italic: made.font?.italic === true },
+    ...number('size', 1, 1000),
+    ...number('lineHeight', 0.5, 5),
+    ...number('padding', 0, 100),
+    ...number('borderWidth', 0, 50),
+    ...number('opacity', 0, 1),
+    ...([0, 90, 180, 270].includes(made.rot) ? { rot: made.rot } : {}),
+    ...(['left', 'center', 'right'].includes(made.align) ? { align: made.align } : {}),
+    color: color('color').color || [0, 0, 0],
+    ...color('border'),
+    ...color('fill'),
+  };
 }
 
 /**

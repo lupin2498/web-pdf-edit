@@ -58,6 +58,7 @@ export default {
   'combine.run': 'Gộp tệp',
   'combine.running': 'Đang gộp tệp...',
   'combine.summary': '{files} tệp, tổng {pages} trang',
+  'dialog.lineBreak': 'Enter: xong. Shift+Enter: xuống dòng.',
   'comments.edit': 'Sửa ghi chú',
   'comments.empty': 'Chưa có bình luận nào.',
   'common.apply': 'Áp dụng',

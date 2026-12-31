@@ -58,6 +58,7 @@ export default {
   'combine.run': 'Combine',
   'combine.running': 'Combining files...',
   'combine.summary': '{files} files, {pages} pages in total',
+  'dialog.lineBreak': 'Enter: done. Shift+Enter: new line.',
   'comments.edit': 'Edit comment',
   'comments.empty': 'No comments yet.',
   'common.apply': 'Apply',

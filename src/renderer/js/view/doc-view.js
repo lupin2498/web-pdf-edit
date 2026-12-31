@@ -13,7 +13,7 @@ import { PageGrid } from './page-grid.js';
 import { ThumbnailService } from './thumbnails.js';
 import { OutlinePanel, CommentsPanel, SearchPanel, AttachmentsPanel } from './panels.js';
 import { viewRect } from './viewport.js';
-import { getShaper } from '../pdf/fonts.js';
+import { getShaper, registry } from '../pdf/fonts.js';
 import { layoutTextBox, frameForRect, rectFromLocal } from '../../../core/text-layout.js';
 import { rectContainsRect } from '../../../core/matrix.js';
 import { ANNOTATION_SUBTYPES, annotationsUnder, goesWithRedaction, isAnnotationObject } from '../../../core/annotations.js';
@@ -577,10 +577,44 @@ export class DocView {
   }
 
   async annotDoubleClicked(pv, annot) {
+    if (this.isReadOnly()) return this.warnReadOnly();
     const page = this.session.page(pv.entry.uid);
     const cur = page?.annotEdits?.[annot.id]?.contents ?? annot.contentsObj?.str ?? '';
-    const v = await promptDialog(t('props.comment'), cur, { title: t('comments.edit') });
-    if (v !== null) this.setAnnotEdit(pv.entry.uid, annot.id, { contents: v });
+    const v = await promptDialog(t('props.comment'), cur, { title: t('comments.edit'), multiline: true });
+    if (v !== null) await this.changeAnnotContents(pv.entry.uid, annot.id, v, cur);
+  }
+
+  /**
+   * Another text for an annotation of the file. A text box shows its text on
+   * the page: it is written anew as a box of the editor, in one step, and can
+   * be typed in from then on. before: the text as it was shown.
+   */
+  async changeAnnotContents(pageUid, id, contents, before) {
+    if (contents === before) return;
+    if (this.isReadOnly()) return this.warnReadOnly();
+    await this.session.track(this.rewriteAnnot(pageUid, id, contents));
+  }
+
+  async rewriteAnnot(pageUid, id, contents) {
+    const entry = this.session.page(pageUid);
+    const box = entry && (await this.session.getFreeText(entry, id).catch(() => null));
+    if (!box) return this.setAnnotEdit(pageUid, id, { contents });
+    if (!contents.trim()) return this.setAnnotEdit(pageUid, id, { deleted: true });
+    const { pdfFont, font, ...look } = box;
+    const family = registry.hasFamily(font.family) ? font.family : registry.matchFamily(pdfFont, { serif: /^ti|serif|roman/i.test(pdfFont), mono: /^co|mono/i.test(pdfFont) });
+    const now = new Date().toISOString();
+    const obj = { created: now, modified: now, ...look, font: { ...font, family }, text: contents, id: uid('o') };
+    try {
+      obj.rect = await this.fitTextRect(obj, contents);
+    } catch (e) {
+      console.warn('text box rewritten without its font', e);
+    }
+    const done = this.session.updatePage(pageUid, 'editAnnotation', (p) => {
+      if (p.annotEdits?.[id]?.deleted) return false;
+      p.annotEdits = { ...p.annotEdits, [id]: { ...p.annotEdits?.[id], deleted: true } };
+      p.objects = [...(p.objects || []), obj];
+    });
+    if (done && this.overlay.selection?.id === id) this.overlay.select(pageUid, obj.id);
   }
 
   setAnnotEdit(pageUid, id, patch) {
@@ -955,18 +989,24 @@ export class DocView {
   }
 
   async editItemContents(pageUid, it) {
+    if (this.isReadOnly()) return this.warnReadOnly();
     if (it.kind === 'object') {
       const found = this.session.findObject(it.id);
       if (!found) return;
-      const v = await promptDialog(t('props.comment'), found.object.contents || '', { title: t('comments.edit') });
-      if (v !== null) this.session.updateObject(it.id, { contents: v }, 'editComment');
+      // The words of a text box are its text, not a comment about it.
+      const box = found.object.type === 'freetext';
+      const v = await promptDialog(t('props.comment'), (box ? found.object.text : found.object.contents) || '', { title: t('comments.edit'), multiline: true });
+      if (v === null) return;
+      if (box) await this.session.track(this.finishTextEdit(pageUid, it.id, v));
+      else this.session.updateObject(it.id, { contents: v }, 'editComment');
     } else {
-      const v = await promptDialog(t('props.comment'), it.text || '', { title: t('comments.edit') });
-      if (v !== null) this.setAnnotEdit(pageUid, it.id, { contents: v });
+      const v = await promptDialog(t('props.comment'), it.text || '', { title: t('comments.edit'), multiline: true });
+      if (v !== null) await this.changeAnnotContents(pageUid, it.id, v, it.text || '');
     }
   }
 
   deleteItem(pageUid, it) {
+    if (this.isReadOnly()) return this.warnReadOnly();
     if (it.kind === 'object') this.session.removeObjects([it.id]);
     else this.setAnnotEdit(pageUid, it.id, { deleted: true });
   }

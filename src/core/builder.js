@@ -360,6 +360,8 @@ function applyAnnotationEdits(doc, page, edits, gone = new Set()) {
     if (edit.contents !== undefined) {
       e.dict.set(N('Contents'), pdfText(edit.contents));
       e.dict.delete(N('RC'));
+      // (written here before a download, it says the old text once more)
+      e.dict.delete(N('PDFEditData'));
       e.dict.set(N('M'), PDFString.of(pdfDate()));
     }
   }

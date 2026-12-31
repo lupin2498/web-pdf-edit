@@ -3,7 +3,7 @@ import { openPdfjs, destroyPdf } from '../pdf/pdfjs.js';
 import { registry } from '../pdf/fonts.js';
 import { buildPdf, buildPagePreview, contentEditsOf, loadPdf } from '../../../core/builder.js';
 import { allTextRuns } from '../../../core/interpreter.js';
-import { isNumberedByViewer, nameDirectAnnotations, redactionMarks } from '../../../core/annotations.js';
+import { freeTextObject, isNumberedByViewer, nameDirectAnnotations, redactionMarks } from '../../../core/annotations.js';
 import { rectContainsPoint } from '../../../core/matrix.js';
 import { analyzePageContent } from '../../../core/content-editor.js';
 import { checkPassword } from '../../../core/security.js';
@@ -317,6 +317,13 @@ export class DocSession extends EventTarget {
     if (!entry.src) return marks;
     const doc = await this.getLibDoc(entry.src.doc);
     return [...marks, ...redactionMarks(doc.context, doc.getPage(entry.src.index), entry.src.index, entry.annotEdits)];
+  }
+
+  /** The text box `id` of the file as an object of the editor, null when that annotation is none. */
+  async getFreeText(entry, id) {
+    if (!entry.src) return null;
+    const doc = await this.getLibDoc(entry.src.doc);
+    return freeTextObject(doc.context, doc.getPage(entry.src.index), entry.src.index, id, entry.annotEdits?.[id]);
   }
 
   // Basic geometry of an entry: { view: [x0,y0,x1,y1], rotation, width, height } in points.
