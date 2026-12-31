@@ -66,10 +66,18 @@ const click = async (css) => {
     }
   }
 };
+/**
+ * Asks the page again and again. A question that falls into the moment in
+ * which one page makes way for the next gets no answer, and WebDriver says so:
+ * that is "not yet", and the next page is asked. Any other error is one.
+ */
 async function until(script, timeout = 60000, what = script) {
   const start = Date.now();
   for (;;) {
-    const value = await run(script);
+    const value = await run(script).catch((e) => {
+      if (/was not called before the unload event/.test(e.message)) return null;
+      throw e;
+    });
     if (value) return value;
     if (Date.now() - start > timeout) assert.fail(`WebKit: waited ${timeout} ms for: ${what.slice(0, 120)}`);
     await sleep(150);
