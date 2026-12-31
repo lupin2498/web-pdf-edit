@@ -95,6 +95,17 @@ test('double click on a text box of the file: the new words are on the page and 
 test('the comments panel changes the text of a box, one just typed and one of the file', async () => {
   const { page } = ctx;
   const edit = async (old, now) => {
+    // The list is drawn anew a moment after the document changed. A
+    // card that is left from before a download is about an object that is gone.
+    await waitUntil(
+      page,
+      ([sel, words]) => {
+        const card = [...document.querySelectorAll('.comment-item')].find((el) => el.textContent.includes(words));
+        const object = window.__app.activeDoc.session.state.pages[0].objects.find((o) => o.text === words);
+        return card && card.dataset.item === (object ? object.id : document.querySelector(sel)?.dataset.annot);
+      },
+      [`${ACTIVE} .obj.existing-annot[title*="${old}"]`, old]
+    );
     await page.locator('.comment-item', { hasText: old }).click({ button: 'right' });
     // The field takes the keys from the very moment the dialog is there, its
     // text selected: a frame later the first letters were gone.

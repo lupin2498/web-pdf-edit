@@ -301,7 +301,7 @@ export class CommentsPanel {
         const selected = sel && sel.id === it.id;
         const card = h(
           'div',
-          { class: `comment-item ${selected ? 'selected' : ''}` },
+          { class: `comment-item ${selected ? 'selected' : ''}`, 'data-item': it.id },
           h('div', { class: 'ci-head' }, h('span', { class: 'ci-dot', style: { background: cssColor(it.color) } }), h('span', { class: 'ci-type' }, it.type), h('span', { class: 'ci-date' }, formatDate(parsePdfDate(it.date)))),
           it.author ? h('div', { class: 'ci-author' }, it.author) : null,
           it.text ? h('div', { class: 'ci-text' }, it.text.slice(0, 400)) : null,
