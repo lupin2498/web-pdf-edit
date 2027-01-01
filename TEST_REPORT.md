@@ -12,7 +12,7 @@ npm run test:e2e    # build rồi chạy test giao diện
 
 Soát lại khoảng 12.400 dòng mã mới chưa ai đọc lại (sửa chữ trên bản scan, biên tập xóa vĩnh viễn, ứng dụng cài đặt, bản tĩnh), chạy bản tĩnh như người dùng GitHub Pages dùng, và săn lỗi bằng thao tác ngẫu nhiên. **Sửa 28 lỗi: 4 nghiêm trọng, 8 cao, 7 trung bình, 9 thấp.** Tệp giao ra được kiểm bằng công cụ độc lập (poppler, pypdf), không chỉ bằng hàm của dự án.
 
-**Cả 28 lỗi đều có trong bản đang chạy trên GitHub Pages** (xuất từ `af2f8f7`), và chỉ hết khi xuất lại `docs/` (README, mục GitHub Pages). Đợt này không động tới `docs/`.
+**Cả 28 lỗi đều có trong bản chạy trên GitHub Pages trước ngày 02/01/2027** (xuất từ `af2f8f7`). `docs/` được xuất lại ngày đó với mọi bản sửa dưới đây. Tệp đã biên tập bằng bản trước phải làm lại từ tệp gốc.
 
 ### Lỗi đã sửa
 
@@ -81,7 +81,7 @@ Tổng sau đợt 3, chạy tại máy ngày 31/12/2026: unit 197/197, API 199/1
 
 ### Đề xuất cho chủ dự án
 
-1. **Nên xuất lại `docs/`:** các lỗi nghiêm trọng ở trên đang có trên trang mọi người dùng.
+1. Xuất lại `docs/`: đã làm ngày 02/01/2027.
 2. Đưa hai cách kiểm đã ra kết quả vào CI: bộ test giao diện chạy trên bản tĩnh, và thao tác ngẫu nhiên có hạt giống.
 
 ## Bổ sung 30/12/2026 – sửa chữ trên bản scan
